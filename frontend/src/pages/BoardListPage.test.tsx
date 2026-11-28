@@ -1668,6 +1668,19 @@ describe('BoardListPage Gruppierung und Filter (#980)', () => {
       await zeige()
       const zeile = screen.getByText('7 von 7 Karten')
       expect(zeile).toHaveAttribute('aria-live', 'polite')
+      // Issue #2301: Die Zeile steht unter der Filterleiste — hinter jedem ihrer Bedienelemente bis
+      // zur Gruppierung am rechten Ende — und vor der Liste, nicht darüber.
+      const leiste = [
+        screen.getByRole('group', { name: 'Status-Filter' }),
+        screen.getByRole('button', { name: 'Filter Überfällig' }),
+        taste('Sonstige'),
+        screen.getByRole('group', { name: 'Gruppieren' }),
+      ]
+      for (const element of leiste) {
+        expect(element.compareDocumentPosition(zeile) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      }
+      const liste = screen.getByRole('region', { name: 'Karten als Liste' })
+      expect(zeile.compareDocumentPosition(liste) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
       fireEvent.click(taste('Ideen'))
       expect(screen.getByText('2 von 7 Karten')).toBe(zeile)
