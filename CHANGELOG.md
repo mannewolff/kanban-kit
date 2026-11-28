@@ -17,6 +17,14 @@ Was ein Versionssprung von Hand verlangt, steht an genau einer Stelle: [UPGRADIN
 Die Anmeldung per Einmalcode beendet einmal alle Sitzungen, löscht gespeicherte Passwörter und
 benennt Variablen der Zählbremse um — Einzelheiten dort.
 
+## [3.23.0] – 2026-11-28
+
+- chore: v3.22.1
+- Sandbox-Schreibfreigabe auf den eigenen Arbeitsbereich begrenzt ([#2293](https://github.com/mannewolff/kanban-kit/issues/2293))
+- Zählzeile: Lage unter der Filterleiste per Test belegt ([#2301](https://github.com/mannewolff/kanban-kit/issues/2301))
+- Zählzeile folgt Label- und Zuständig-Filter: Test nachgezogen ([#2300](https://github.com/mannewolff/kanban-kit/issues/2300))
+- Listenansicht: Filter nach Kartenart und Zählzeile ([#2299](https://github.com/mannewolff/kanban-kit/issues/2299))
+
 ## [3.22.0] – 2026-11-27
 
 - chore: v3.21.2
