@@ -1683,6 +1683,45 @@ describe('BoardListPage Gruppierung und Filter (#980)', () => {
       expect(screen.getByText('1 von 7 Karten')).toBeInTheDocument()
     })
 
+    // Issue #2300: Die Zahlen folgen auch dem Label- und dem Zuständig-Filter, nicht nur den Titeln.
+    it('zählt nach jedem Wechsel von Label- und Zuständig-Filter neu, die Gesamtzahl bleibt', async () => {
+      mLabels.list.mockResolvedValue([{ id: 5, boardId: 1, name: 'Bug', color: '#f00', countOnEpicTile: false }])
+      renderPage([
+        { ...idee, labels: [5], assignees: [3] },
+        altIdee,
+        requirement,
+        { ...plan, labels: [5], assignees: [4] },
+        { ...task, assignees: [4] },
+        mensch,
+        ohnePraefix,
+        { ...archiviertePlan, labels: [5], assignees: [4] },
+      ])
+      await screen.findByText('[Task] Eine Aufgabe')
+      expect(screen.getByText('7 von 7 Karten')).toBeInTheDocument()
+
+      const zustaendig = await screen.findByRole('combobox', { name: 'Zuständig' })
+      fireEvent.change(zustaendig, { target: { value: '4' } })
+      expect(titel()).toEqual(['[Plan] Ein Plan', '[Task] Eine Aufgabe'])
+      expect(screen.getByText('2 von 7 Karten')).toBeInTheDocument()
+      fireEvent.change(zustaendig, { target: { value: '3' } })
+      expect(screen.getByText('1 von 7 Karten')).toBeInTheDocument()
+      fireEvent.change(zustaendig, { target: { value: '' } })
+      expect(screen.getByText('7 von 7 Karten')).toBeInTheDocument()
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Label-Filter' }))
+      fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Label-Filter Bug' }))
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+      expect(titel()).toEqual(['[Idea] Eine Idee', '[Plan] Ein Plan'])
+      expect(screen.getByText('2 von 7 Karten')).toBeInTheDocument()
+
+      fireEvent.change(zustaendig, { target: { value: '4' } })
+      expect(screen.getByText('1 von 7 Karten')).toBeInTheDocument()
+      fireEvent.click(screen.getByLabelText('Filter Archiv'))
+      expect(titel()).toEqual(['[Plan] Ein Plan', '[Plan] Archivierter Plan'])
+      expect(screen.getByText('2 von 8 Karten')).toBeInTheDocument()
+    })
+
     it('zeigt die Zählzeile auch bei leerer Trefferliste', async () => {
       await zeige()
       fireEvent.click(taste('Fachpläne'))
