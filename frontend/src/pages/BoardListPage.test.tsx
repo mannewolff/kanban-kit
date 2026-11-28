@@ -1575,6 +1575,162 @@ describe('BoardListPage Gruppierung und Filter (#980)', () => {
     })
   })
 
+  describe('Kartenart-Filter und Zählzeile (Issue #2299)', () => {
+    const karte = (id: number, title: string, extra: Partial<Card> = {}): Card =>
+      ({ ...base, id, columnId: 10, number: id, positionInColumn: id, title, description: '', archived: false, ...extra })
+    const idee = karte(301, '[Idea] Eine Idee')
+    const altIdee = karte(302, '  [idee] Alte Idee', { columnId: 20 })
+    const requirement = karte(303, '[Requirement] Ein Fachplan')
+    const plan = karte(304, '[Plan] Ein Plan', { dueDate: '2000-01-01' })
+    const task = karte(305, '[Task] Eine Aufgabe')
+    const mensch = karte(306, '[Human] Ein Menschenschritt')
+    const ohnePraefix = karte(307, 'Karte ohne Präfix', { dueDate: '2000-01-01' })
+    const archiviertePlan = karte(308, '[Plan] Archivierter Plan', { archived: true })
+    const alle = [idee, altIdee, requirement, plan, task, mensch, ohnePraefix, archiviertePlan]
+    const titel = () => screen.queryAllByRole('button', { name: /^Detail öffnen: / })
+      .map((z) => z.getAttribute('aria-label')?.replace('Detail öffnen: ', ''))
+    const taste = (name: string) => screen.getByRole('button', { name: `Filter ${name}` })
+
+    const zeige = async () => {
+      renderPage(alle)
+      await screen.findByText('[Task] Eine Aufgabe')
+    }
+
+    beforeEach(() => {
+      localStorage.setItem('manban.listGruppierung', 'keine')
+    })
+
+    it('zeigt die vier Tasten in der Reihenfolge Ideen, Fachpläne, Pläne, Sonstige, alle aus', async () => {
+      await zeige()
+      const namen = ['Ideen', 'Fachpläne', 'Pläne', 'Sonstige']
+      const tasten = namen.map(taste)
+      tasten.forEach((t, i) => {
+        expect(t).toHaveTextContent(namen[i])
+        expect(t).toHaveAttribute('aria-pressed', 'false')
+      })
+      // Direkt hinter „Überfällig“, in der genannten Reihenfolge.
+      const folge = [taste('Überfällig'), ...tasten]
+      for (let i = 1; i < folge.length; i++) {
+        expect(folge[i - 1].compareDocumentPosition(folge[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      }
+    })
+
+    it.each([
+      ['Ideen', ['[Idea] Eine Idee', '  [idee] Alte Idee']],
+      ['Fachpläne', ['[Requirement] Ein Fachplan']],
+      ['Pläne', ['[Plan] Ein Plan']],
+      ['Sonstige', ['[Task] Eine Aufgabe', '[Human] Ein Menschenschritt', 'Karte ohne Präfix']],
+    ])('zeigt mit der Taste „%s“ nur Karten dieser Art', async (name, erwartet) => {
+      await zeige()
+      fireEvent.click(taste(name))
+      expect(taste(name)).toHaveAttribute('aria-pressed', 'true')
+      expect(titel()).toEqual(erwartet)
+      fireEvent.click(taste(name))
+      expect(taste(name)).toHaveAttribute('aria-pressed', 'false')
+      expect(titel()).toHaveLength(7)
+    })
+
+    it('zeigt bei mehreren gewählten Tasten die Vereinigung', async () => {
+      await zeige()
+      fireEvent.click(taste('Ideen'))
+      fireEvent.click(taste('Pläne'))
+      expect(titel()).toEqual(['[Idea] Eine Idee', '[Plan] Ein Plan', '  [idee] Alte Idee'])
+      fireEvent.click(taste('Sonstige'))
+      expect(titel()).toEqual([
+        '[Idea] Eine Idee', '[Plan] Ein Plan', '[Task] Eine Aufgabe', '[Human] Ein Menschenschritt',
+        'Karte ohne Präfix', '  [idee] Alte Idee',
+      ])
+    })
+
+    it('zeigt ohne Auswahl alle nicht archivierten Karten', async () => {
+      await zeige()
+      expect(titel()).toEqual([
+        '[Idea] Eine Idee', '[Requirement] Ein Fachplan', '[Plan] Ein Plan', '[Task] Eine Aufgabe',
+        '[Human] Ein Menschenschritt', 'Karte ohne Präfix', '  [idee] Alte Idee',
+      ])
+    })
+
+    it('wirkt gemeinsam mit „Überfällig“ und dem Status-Filter', async () => {
+      await zeige()
+      fireEvent.click(taste('Sonstige'))
+      fireEvent.click(taste('Pläne'))
+      fireEvent.click(taste('Überfällig'))
+      expect(titel()).toEqual(['[Plan] Ein Plan', 'Karte ohne Präfix'])
+      expect(screen.getByText('2 von 7 Karten')).toBeInTheDocument()
+
+      fireEvent.click(taste('Überfällig'))
+      fireEvent.click(taste('Ideen'))
+      fireEvent.click(screen.getByLabelText('Filter Backlog'))
+      expect(titel()).toEqual(['  [idee] Alte Idee'])
+    })
+
+    it('zählt unter der Filterleiste die übrigen und alle Karten, archivierte nur mit Archiv-Filter', async () => {
+      await zeige()
+      const zeile = screen.getByText('7 von 7 Karten')
+      expect(zeile).toHaveAttribute('aria-live', 'polite')
+
+      fireEvent.click(taste('Ideen'))
+      expect(screen.getByText('2 von 7 Karten')).toBe(zeile)
+
+      fireEvent.click(screen.getByLabelText('Filter Archiv'))
+      expect(screen.getByText('2 von 8 Karten')).toBeInTheDocument()
+      fireEvent.click(taste('Ideen'))
+      fireEvent.click(taste('Pläne'))
+      expect(titel()).toEqual(['[Plan] Ein Plan', '[Plan] Archivierter Plan'])
+      expect(screen.getByText('2 von 8 Karten')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByLabelText('Filter Archiv'))
+      expect(screen.getByText('1 von 7 Karten')).toBeInTheDocument()
+    })
+
+    it('zeigt die Zählzeile auch bei leerer Trefferliste', async () => {
+      await zeige()
+      fireEvent.click(taste('Fachpläne'))
+      fireEvent.click(screen.getByLabelText('Filter Backlog'))
+      expect(screen.getByText('Keine Karten')).toBeInTheDocument()
+      expect(screen.getByText('0 von 7 Karten')).toHaveAttribute('aria-live', 'polite')
+    })
+
+    it('beginnt nach erneutem Öffnen ohne Auswahl', async () => {
+      const { unmount } = renderPage(alle)
+      fireEvent.click(await screen.findByRole('button', { name: 'Filter Ideen' }))
+      fireEvent.click(taste('Sonstige'))
+      unmount()
+
+      renderPage(alle)
+      for (const name of ['Ideen', 'Fachpläne', 'Pläne', 'Sonstige']) {
+        expect(await screen.findByRole('button', { name: `Filter ${name}` })).toHaveAttribute('aria-pressed', 'false')
+      }
+      expect(titel()).toHaveLength(7)
+    })
+
+    it.each([
+      ['lädt', { status: 'laden' } as KitNamenZustand],
+      ['nicht geladen werden konnte', { status: 'fehler', fehler: new Error('503') } as KitNamenZustand],
+    ])('zeigt keine Kartenart-Taste, solange das Register %s, die Zählzeile aber schon', async (_, zustand) => {
+      kitNamen.zustand = zustand
+      await zeige()
+      for (const name of ['Ideen', 'Fachpläne', 'Pläne', 'Sonstige']) {
+        expect(screen.queryByRole('button', { name: `Filter ${name}` })).not.toBeInTheDocument()
+      }
+      expect(screen.getByText('7 von 7 Karten')).toBeInTheDocument()
+    })
+
+    it('lässt eine Auswahl nicht mehr wirken, wenn das Register danach fehlt', async () => {
+      await zeige()
+      fireEvent.click(taste('Ideen'))
+      expect(titel()).toHaveLength(2)
+
+      kitNamen.zustand = { status: 'fehler', fehler: new Error('503') }
+      fireEvent.click(taste('Überfällig'))
+      fireEvent.click(taste('Überfällig'))
+
+      expect(screen.queryByRole('button', { name: 'Filter Ideen' })).not.toBeInTheDocument()
+      expect(titel()).toHaveLength(7)
+      expect(screen.getByText('7 von 7 Karten')).toBeInTheDocument()
+    })
+  })
+
   // Wie in der Werkzeugleiste des Boards steht die Benennung im Wert, nicht über dem Feld
   // (Entwurf `.waehler`, Z. 833–842; Issue #986).
   it('benennt den Zuständig-Filter im Wert statt über einer Beschriftung', async () => {
@@ -1903,6 +2059,17 @@ describe('BoardListPage auf Englisch', () => {
     expect(await screen.findByText('Archive', { selector: '[data-testid="zustand-101"]' })).toBeInTheDocument()
     fireEvent.click(screen.getByLabelText('Restore card AlteKarte'))
     await erwarteFehlerToast('Restoring the card failed.')
+  })
+
+  it('beschriftet Kartenart-Tasten und Zählzeile auf Englisch (Issue #2299)', async () => {
+    renderEn([active, archived, { ...active, id: 104, number: 4, title: '[Idea] Idee' }])
+    await screen.findByLabelText('Open details: Aufgabe')
+    for (const name of ['Ideas', 'Requirements', 'Plans', 'Other']) {
+      expect(screen.getByRole('button', { name: `Filter ${name}` })).toHaveTextContent(name)
+    }
+    expect(screen.getByText('2 of 2 cards')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Filter Ideas' }))
+    expect(screen.getByText('1 of 2 cards')).toBeInTheDocument()
   })
 
   it('zählt Karten und gewählte Labels auf Englisch', async () => {

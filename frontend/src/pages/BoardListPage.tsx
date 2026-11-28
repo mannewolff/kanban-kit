@@ -74,6 +74,15 @@ import { useSprache, useT } from '../i18n/SpracheContext'
 const ARCHIVED = 'archived'
 type FilterKey = number | typeof ARCHIVED
 
+/**
+ * Die Kartenarten der Filtertasten in ihrer Reihenfolge (Issue #2299). `SONSTIGE` fasst jede
+ * andere Art (`TASK`, `MENSCH`) und Karten ohne Präfix; die Präfixe selbst kennt allein das
+ * Namen-Register (`artAusTitel`, Issue #2045).
+ */
+const KARTENARTEN = ['IDEE', 'FACHLICH', 'PLAN', 'SONSTIGE'] as const
+type Kartenart = (typeof KARTENARTEN)[number]
+const KARTENART_TEXT = { IDEE: 'IDEEN', FACHLICH: 'FACHPLAENE', PLAN: 'PLAENE', SONSTIGE: 'SONSTIGE' } as const
+
 /** Breiten der Spalten; die Beschriftungen stehen im Wörterbuch unter `LISTE.SPALTE`. */
 const COLUMN_META: Record<ColumnKey, { sx: SxProps<Theme> }> = {
   number: { sx: { flexShrink: 0, width: 48 } },
@@ -314,8 +323,8 @@ export function BoardListPage() {
   const [members, setMembers] = useState<Member[]>([])
   const [gruppierung, setGruppierung] = useState<Gruppierung>(() => readGruppierung())
   const [nurUeberfaellig, setNurUeberfaellig] = useState(false)
-  // Wie „Überfällig“ nicht gespeichert (Issue #2045).
-  const [nurFachplaene, setNurFachplaene] = useState(false)
+  // Wie „Überfällig“ nicht gespeichert (Issue #2045, #2299): leer heißt ungefiltert.
+  const [kartenarten, setKartenarten] = useState<ReadonlySet<Kartenart>>(new Set())
   const kitNamen = useKitNamen()
   const [zustaendig, setZustaendig] = useState<number | null>(null)
   const [filters, setFilters] = useState<Set<FilterKey> | null>(null)
@@ -530,13 +539,25 @@ export function BoardListPage() {
   const istUeberfaellig = (c: Card) =>
     !c.archived && isOverdue(c.dueDate, effektivDone(c, columnById.get(c.columnId)?.name ?? ''))
   const ueberfaelligZahl = cards.filter((c) => istUeberfaellig(c)).length
-  // Die Taste gibt es erst mit dem Register; ohne es ist der Schalter nie gesetzt.
-  const istFachplan = (c: Card) => kitNamen.status === 'fertig' && artAusTitel(kitNamen.daten, c.title) === 'FACHLICH'
+  // Die Tasten gibt es erst mit dem Register; ohne es wirkt auch keine Auswahl.
+  const passtZurKartenart = (c: Card) => {
+    if (kartenarten.size === 0 || kitNamen.status !== 'fertig') return true
+    const art = artAusTitel(kitNamen.daten, c.title)
+    return kartenarten.has(KARTENARTEN.find((k) => k === art) ?? 'SONSTIGE')
+  }
+  const toggleKartenart = (art: Kartenart) =>
+    setKartenarten((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(art)) next.add(art)
+      return next
+    })
+  // Die Zählzeile nennt alle Karten des Boards, archivierte nur mit gewähltem Archiv-Filter.
+  const gesamtZahl = cards.filter((c) => !c.archived || archiveActive).length
   const inBoardOrder = cards
     .filter((c) => (c.archived ? archiveActive : activeFilters.has(c.columnId)))
     .filter((c) => labelFilter.size === 0 || c.labels.some((l) => labelFilter.has(l)))
     .filter((c) => !nurUeberfaellig || istUeberfaellig(c))
-    .filter((c) => !nurFachplaene || istFachplan(c))
+    .filter(passtZurKartenart)
     .filter((c) => zustaendig === null || c.assignees.includes(zustaendig))
     .sort((a, b) => {
       const pa = columnById.get(a.columnId)?.position ?? 0
@@ -772,11 +793,16 @@ export function BoardListPage() {
             size="small"
             sx={chipSx(nurUeberfaellig)}
           />
-          {/* Erst mit dem Namen-Register: Es ist die eine Quelle der Titel-Präfixe (Issue #2045). */}
-          {kitNamen.status === 'fertig' && (
-            <Chip label={t.LISTE.FACHPLAENE} aria-label={t.LISTE.FILTER(t.LISTE.FACHPLAENE)} aria-pressed={nurFachplaene}
-              onClick={() => setNurFachplaene((v) => !v)} size="small" sx={chipSx(nurFachplaene)} />
-          )}
+          {/* Erst mit dem Namen-Register: Es ist die eine Quelle der Titel-Präfixe (Issue #2045, #2299). */}
+          {kitNamen.status === 'fertig' &&
+            KARTENARTEN.map((art) => {
+              const name = t.LISTE[KARTENART_TEXT[art]]
+              const aktiv = kartenarten.has(art)
+              return (
+                <Chip key={art} label={name} aria-label={t.LISTE.FILTER(name)} aria-pressed={aktiv}
+                  onClick={() => toggleKartenart(art)} size="small" sx={chipSx(aktiv)} />
+              )
+            })}
         </Box>
         {members.length > 0 && (
           /* Wähler ohne sichtbare Beschriftung (Entwurf `.waehler`, Z. 833–842): Die Benennung trägt
@@ -811,6 +837,10 @@ export function BoardListPage() {
           </Box>
         </Box>
       </Box>
+
+      <Typography variant="caption" color="text.secondary" aria-live="polite" sx={{ display: 'block', mb: 1 }}>
+        {t.LISTE.ZAEHLUNG(visible.length, gesamtZahl)}
+      </Typography>
 
       {listHint !== null && (
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
