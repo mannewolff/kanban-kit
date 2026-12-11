@@ -548,7 +548,8 @@ class CardController {
           Anlage, Bearbeitung, Verschieben, Zuordnungen. origin sagt, über welchen Zugang \
           die Änderung kam (Anmeldung oder Projekt-Token), tokenName nennt dann das \
           Token; beides prüft der Leitstand. agent ist die Selbstauskunft des Aufrufers, \
-          welcher Agent schrieb, und wird nicht geprüft.""")
+          welcher Agent schrieb, und wird nicht geprüft. kitZugang ist wahr, wenn ein \
+          Zugang des Kits die Änderung schrieb; tokenName nennt dann seinen Namen.""")
   @ApiResponse(responseCode = "200", description = "Die Einträge, ältester zuerst.")
   @ApiResponse(
       responseCode = "404",
@@ -577,7 +578,8 @@ class CardController {
         a.createdAt(),
         a.origin(),
         a.tokenName(),
-        a.agent());
+        a.agent(),
+        a.kitZugang());
   }
 
   // Nur `title` ist Pflicht. Die übrigen Felder sind optional: Jackson lässt sie bei fehlendem
@@ -716,7 +718,8 @@ class CardController {
   /**
    * Ein Eintrag des Aktivitätsverlaufs. Die Felder {@code origin} und {@code tokenName} sind
    * serverseitig verifiziert, {@code agent} ist dagegen eine Selbstauskunft des Clients — siehe
-   * Issue #517. Bei Alt-Einträgen aus der Zeit vor Migration V23 sind alle drei Felder null.
+   * Issue #517. Bei Alt-Einträgen aus der Zeit vor Migration V23 sind alle drei Felder null. {@code
+   * kitZugang} kennzeichnet Einträge des Kit-Kontos (Issue #2316, Plan #2310 E3).
    */
   @Schema(description = "Ein Eintrag des Aktivitätsverlaufs einer Karte.")
   record ActivityView(
@@ -746,5 +749,12 @@ class CardController {
       @Schema(
               description = "Selbstauskunft des Aufrufers, welcher Agent schrieb; nicht geprüft.",
               example = "claude-opus-5-5")
-          @Nullable String agent) {}
+          @Nullable String agent,
+      @Schema(
+              description =
+                  """
+                  Ob ein Zugang des Kits die Änderung schrieb, vom Leitstand geprüft; der Name \
+                  des Zugangs steht dann in tokenName.""",
+              example = "false")
+          boolean kitZugang) {}
 }

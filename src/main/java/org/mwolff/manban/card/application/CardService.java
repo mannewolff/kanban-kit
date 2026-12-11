@@ -396,9 +396,24 @@ public class CardService {
   @Transactional(readOnly = true)
   public List<ActivityView> listActivityViews(long userId, long cardId) {
     Map<Long, @Nullable String> namen = new HashMap<>();
+    Map<Long, Boolean> kitKonten = new HashMap<>();
     return doListActivity(userId, cardId).stream()
-        .map(a -> activityView(a, anzeigename(a.actorUserId(), namen)))
+        .map(
+            a ->
+                activityView(
+                    a,
+                    anzeigename(a.actorUserId(), namen),
+                    istKitKonto(a.actorUserId(), kitKonten)))
         .toList();
+  }
+
+  /**
+   * Ob der Handelnde das Kit-Konto ist (Issue #2316, Plan #2310 E3): beim Lesen bestimmt, je
+   * Handelndem genau ein Nachschlagen. Am Anzeigenamen hängt es nie — ein Mensch namens „Kit“
+   * bekommt das Kennzeichen nicht.
+   */
+  private boolean istKitKonto(@Nullable Long actorUserId, Map<Long, Boolean> kitKonten) {
+    return actorUserId != null && kitKonten.computeIfAbsent(actorUserId, users::istSystemkonto);
   }
 
   // S3824 abgelehnt (Issue #1844): computeIfAbsent legt bei null keinen Eintrag an; containsKey/put
@@ -437,7 +452,8 @@ public class CardService {
         .orElse(null);
   }
 
-  private static ActivityView activityView(CardActivity a, @Nullable String actorName) {
+  private static ActivityView activityView(
+      CardActivity a, @Nullable String actorName, boolean kitZugang) {
     CardActivityOrigin origin = a.origin();
     return new ActivityView(
         a.id(),
@@ -449,7 +465,8 @@ public class CardService {
         a.tokenName(),
         a.agent(),
         spaltenSchluessel(a),
-        actorName);
+        actorName,
+        kitZugang);
   }
 
   /**
@@ -464,6 +481,9 @@ public class CardService {
    * <p>{@code columnKey} ist bei {@code MOVED} der Spaltenschlüssel der Zielspalte ({@code
    * BACKLOG}, {@code READY}, …), {@code actorName} der Anzeigename von {@code actorUserId}; beide
    * {@code null}, wenn sie sich nicht sicher bestimmen lassen (Issue #1621).
+   *
+   * <p>{@code kitZugang} ist wahr, wenn der Handelnde das Kit-Konto ist (Issue #2316, Plan #2310
+   * E3); der Name des Zugangs steht dann in {@code tokenName}.
    */
   public record ActivityView(
       @Nullable Long id,
@@ -475,5 +495,33 @@ public class CardService {
       @Nullable String tokenName,
       @Nullable String agent,
       @Nullable String columnKey,
-      @Nullable String actorName) {}
+      @Nullable String actorName,
+      boolean kitZugang) {
+
+    /** Ohne Kennzeichen des Kits: die Parameterliste vor Issue #2316. */
+    public ActivityView(
+        @Nullable Long id,
+        @Nullable Long actorUserId,
+        String type,
+        String detail,
+        Instant createdAt,
+        @Nullable String origin,
+        @Nullable String tokenName,
+        @Nullable String agent,
+        @Nullable String columnKey,
+        @Nullable String actorName) {
+      this(
+          id,
+          actorUserId,
+          type,
+          detail,
+          createdAt,
+          origin,
+          tokenName,
+          agent,
+          columnKey,
+          actorName,
+          false);
+    }
+  }
 }

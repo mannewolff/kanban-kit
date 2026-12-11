@@ -304,6 +304,25 @@ class CardControllerTest {
   }
 
   @Test
+  void activity_reichtKennzeichenUndNamenDesKitZugangsDurch() {
+    // Issue #2316, Plan #2310 E3: Der Name des Zugangs steht in tokenName.
+    var entry =
+        new CardService.ActivityView(
+            5L, 9L, "MOVED", "Verschoben", INSTANT, "TOKEN", "Keller", null, null, "Kit", true);
+    when(service.listActivityViews(3L, 8L)).thenReturn(List.of(entry));
+
+    List<CardController.ActivityView> result = controller.activity(3L, 8L);
+
+    assertThat(result)
+        .singleElement()
+        .satisfies(
+            v -> {
+              assertThat(v.kitZugang()).isTrue();
+              assertThat(v.tokenName()).isEqualTo("Keller");
+            });
+  }
+
+  @Test
   void activity_mapsLegacyEntryWithoutOrigin() {
     // Alt-Eintrag vor V23: kein Herkunfts-Stempel — die View trägt null statt eines Platzhalters.
     var entry =

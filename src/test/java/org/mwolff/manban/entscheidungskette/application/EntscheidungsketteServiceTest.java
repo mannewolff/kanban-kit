@@ -399,6 +399,99 @@ class EntscheidungsketteServiceTest {
   }
 
   /**
+   * Einträge des Kit-Kontos heißen „Kit · &lt;Name des Zugangs&gt;“ (Issue #2316, Plan #2310 E4):
+   * Zug, Label-Ereignis und Kommentar; ein gewöhnlicher Zugang behält seinen Namen.
+   */
+  @Test
+  void eintraegeDesKitKontosHeissenKitMitDemNamenDesZugangs() {
+    long kitKonto = 99;
+    when(users.istSystemkonto(kitKonto)).thenReturn(true);
+    KettenKarte paket = karte(PAKET, 30, "Paket", "ARBEITSPAKET");
+    KettenKarte plan = karte(PLAN, 20, "[Plan] Weg", "PLAN");
+    when(leser.lade(PAKET))
+        .thenReturn(
+            new KartenKette(
+                paket,
+                List.of(new KettenGlied(GliedZustand.VORHANDEN, 20, plan)),
+                List.of(),
+                List.of(),
+                List.of(
+                    new KettenAktivitaet(
+                        PAKET,
+                        kitKonto,
+                        "MOVED",
+                        "",
+                        T0.plusSeconds(60),
+                        "TOKEN",
+                        "Keller",
+                        MODELL,
+                        "READY",
+                        T0.plusSeconds(30),
+                        null)),
+                List.of(
+                    new KettenLabelEreignis(
+                        PLAN, "ziel:umsetzung", T0, ERIKA, "SESSION", null, null))));
+    when(comments.kettenKommentare(anyLong(), anyLong(), anyCollection()))
+        .thenReturn(
+            List.of(
+                new KettenKommentarView(
+                    1,
+                    PAKET,
+                    "Kit",
+                    "## Code-Review (Schritt 6)\n",
+                    T0.plusSeconds(90),
+                    "TOKEN",
+                    "Keller",
+                    MODELL,
+                    null,
+                    null,
+                    true)));
+
+    EntscheidungsketteView sicht = service.kette(NUTZER, PAKET);
+
+    GliedView freigabe = glieder(sicht, Dokumentart.PAKET, Gliedart.FREIGABE).getFirst();
+    assertThat(freigabe.ausgefuehrtVon())
+        .isEqualTo(new AkteurView(Akteurtyp.WERKZEUG, "Kit · Keller", MODELL, false));
+    assertThat(glieder(sicht, Dokumentart.PAKET, Gliedart.CODE_REVIEW).getFirst().ausgefuehrtVon())
+        .isEqualTo(new AkteurView(Akteurtyp.WERKZEUG, "Kit · Keller", MODELL, false));
+  }
+
+  @Test
+  void einGewoehnlicherZugangBehaeltSeinenNamen_auchWennErKitHeisst() {
+    KettenKarte paket = karte(PAKET, 30, "Paket", "ARBEITSPAKET");
+    KettenKarte plan = karte(PLAN, 20, "[Plan] Weg", "PLAN");
+    when(leser.lade(PAKET))
+        .thenReturn(
+            new KartenKette(
+                paket,
+                List.of(new KettenGlied(GliedZustand.VORHANDEN, 20, plan)),
+                List.of(),
+                List.of(),
+                List.of(
+                    new KettenAktivitaet(
+                        PAKET,
+                        ERIKA,
+                        "MOVED",
+                        "",
+                        T0.plusSeconds(60),
+                        "TOKEN",
+                        "Kit",
+                        MODELL,
+                        "READY",
+                        T0.plusSeconds(30),
+                        null)),
+                List.of(
+                    new KettenLabelEreignis(
+                        PLAN, "ziel:umsetzung", T0, ERIKA, "SESSION", null, null))));
+
+    EntscheidungsketteView sicht = service.kette(NUTZER, PAKET);
+
+    GliedView freigabe = glieder(sicht, Dokumentart.PAKET, Gliedart.FREIGABE).getFirst();
+    assertThat(freigabe.ausgefuehrtVon())
+        .isEqualTo(new AkteurView(Akteurtyp.WERKZEUG, "Kit", MODELL, false));
+  }
+
+  /**
    * Bei fremdem Board ist der Zug des Kit-Kontos ohne Laufkennung die Ausführung, und der Benutzer
    * in GitLab, der das Ziel setzte, der Freigeber (Issue #2165, Plan #2152 A11).
    */

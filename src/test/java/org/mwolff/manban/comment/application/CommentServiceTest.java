@@ -937,6 +937,45 @@ class CommentServiceTest {
     verifyNoInteractions(permissions);
   }
 
+  @Test
+  void kettenKommentare_kennzeichnetKommentareDesKitKontos() {
+    // Given (Issue #2316, Plan #2310 E4): Autor 9 ist das Kit-Konto, Autor 1 ein Mensch.
+    when(users.istSystemkonto(9L)).thenReturn(true);
+    when(comments.findKettenKommentare(List.of(5L)))
+        .thenReturn(
+            List.of(
+                new Comment(4L, 5L, 9L, "Kit", "Text", FIXED, FIXED, null, "TOKEN", "Keller", null),
+                comment(1L)));
+
+    // When / Then
+    assertThat(service.kettenKommentare(2L, 1L, List.of(5L)))
+        .extracting(CommentService.KettenKommentarView::kitZugang)
+        .containsExactly(true, false);
+  }
+
+  @Test
+  void list_kennzeichnetKommentareDesKitKontos_undFragtJeAutorEinmal() {
+    // Given
+    when(users.istSystemkonto(9L)).thenReturn(true);
+    when(comments.findByCardId(5L))
+        .thenReturn(
+            List.of(
+                new Comment(4L, 5L, 9L, "Kit", "a", FIXED, FIXED, null, "TOKEN", "Keller", null),
+                new Comment(6L, 5L, 9L, "Kit", "b", FIXED, FIXED, null, "TOKEN", "Keller", null),
+                comment(1L),
+                comment(null)));
+
+    // When
+    List<CommentService.CommentView> liste = service.list(2L, 5L);
+
+    // Then
+    assertThat(liste)
+        .extracting(CommentService.CommentView::kitZugang)
+        .containsExactly(true, true, false, false);
+    verify(users).istSystemkonto(9L);
+    verify(users).istSystemkonto(1L);
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void projektTraegtKitKommentar_reichtDasErgebnisDerAbfrageDurch(boolean vorhanden) {
