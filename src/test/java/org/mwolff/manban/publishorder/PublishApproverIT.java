@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.mwolff.manban.AbstractIntegrationTest;
 import org.mwolff.manban.TestAnmeldung;
 import org.mwolff.manban.TransactionRace;
+import org.mwolff.manban.auth.application.AuthProperties;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.mwolff.manban.project.application.MembershipService;
 import org.mwolff.manban.project.application.ProjectMembershipRepository;
@@ -64,6 +65,7 @@ class PublishApproverIT extends AbstractIntegrationTest {
   @Autowired private PublishApproverService approvers;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private DataSource dataSource;
+  @Autowired private AuthProperties authProperties;
 
   /** Ein Projekt mit Board und je einer Person jeder Rolle. */
   private record Welt(
@@ -95,6 +97,45 @@ class PublishApproverIT extends AbstractIntegrationTest {
     assertThat(code).isEqualTo(403);
     // Und die Liste bleibt unverändert
     assertThat(liste(welt.projekt(), welt.owner())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Szenario: Niemand steht auf der Liste")
+  void niemandStehtAufDerListe() throws Exception {
+    // Angenommen die Liste der Freigabeberechtigten des Projekts ist leer
+    Welt welt = welt("niemand");
+    String kit =
+        token(
+            welt.owner(),
+            "/api/access-tokens/kit",
+            "{\"projectId\":%d,\"boardId\":%d,\"name\":\"Rechner\"}"
+                .formatted(welt.projekt(), welt.board()));
+    erfolgreich(
+        post("/api/kanban/publish-orders")
+            .header(TOKEN_HEADER, kit)
+            .contentType(JSON)
+            .content(
+                """
+                {"runId":"lauf-niemand","commit":"3f2c1a9e","mergeProduction":false,\
+                "requestedOn":"rechner-1","requestedAt":"2026-12-11T10:00:00Z",\
+                "expiresAt":"2026-12-11T11:00:00Z"}"""));
+
+    // Wenn das Kit den Eintrag eines Auftrags liest
+    JsonNode eintrag =
+        lesen(
+            mvc.perform(get("/api/kanban/publish-orders/lauf-niemand").header(TOKEN_HEADER, kit))
+                .andExpect(status().isOk()));
+
+    // Dann erfährt es, dass niemand festgelegt ist, und wo die Liste steht
+    assertThat(eintrag.get("approversDefined").asBoolean()).isFalse();
+    assertThat(eintrag.get("approversUrl").asText())
+        .isEqualTo(
+            authProperties.baseUrl().replaceAll("/+$", "")
+                + "/projects/"
+                + welt.projekt()
+                + "/publish-approvers");
+    // Und auf der Seite der Liste steht, wie man Berechtigte festlegt — belegt das Frontend-Paket
+    // der Seite (Issue #2325).
   }
 
   @Test

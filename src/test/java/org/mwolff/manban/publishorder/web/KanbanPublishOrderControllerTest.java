@@ -1,0 +1,226 @@
+package org.mwolff.manban.publishorder.web;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.SerializationFeature;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mwolff.manban.accesstoken.application.KanbanPrincipal;
+import org.mwolff.manban.publishorder.application.GelesenerAuftrag;
+import org.mwolff.manban.publishorder.application.PublishOrderService;
+import org.mwolff.manban.publishorder.domain.AnlegenderZugang;
+import org.mwolff.manban.publishorder.domain.Auftragsangaben;
+import org.mwolff.manban.publishorder.domain.Auftragszustand;
+import org.mwolff.manban.publishorder.domain.Bestaetigung;
+import org.mwolff.manban.publishorder.domain.PublishOrder;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+/**
+ * Die Verträge V2 und V3 an HTTP (Issue #2319), Dienst gemockt — Muster {@code
+ * PublishApproverControllerTest} mit standalone MockMvc; der Zugang steht wie beim {@code
+ * PatAuthenticationFilter} in den Details der Authentication, die als Principal der Anfrage kommt.
+ */
+class KanbanPublishOrderControllerTest {
+
+  private static final long USER = 7L;
+  private static final long PROJECT = 1L;
+  private static final long BOARD = 3L;
+  private static final String PFAD = "/api/kanban/publish-orders";
+  private static final String RUMPF =
+      """
+      {"runId":"lauf-1","commit":"3f2c","mergeProduction":true,"requestedOn":"rechner",\
+      "requestedAt":"2026-12-11T10:00:00Z","expiresAt":"2026-12-11T11:00:00+01:00"}""";
+  private static final Auftragsangaben ANGABEN =
+      new Auftragsangaben(
+          "lauf-1", "3f2c", true, "rechner", "2026-12-11T10:00:00Z", "2026-12-11T11:00:00+01:00");
+
+  private PublishOrderService service;
+  private MockMvc mvc;
+  private Authentication anmeldung;
+
+  @BeforeEach
+  void setUp() {
+    service = mock(PublishOrderService.class);
+    MappingJackson2HttpMessageConverter jackson =
+        new MappingJackson2HttpMessageConverter(
+            Jackson2ObjectMapperBuilder.json()
+                .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+                .build());
+    mvc =
+        MockMvcBuilders.standaloneSetup(new KanbanPublishOrderController(service))
+            .setMessageConverters(jackson)
+            .build();
+  }
+
+  private void zugang(KanbanPrincipal principal) {
+    var authentication = new UsernamePasswordAuthenticationToken(USER, null, List.of());
+    authentication.setDetails(principal);
+    anmeldung = authentication;
+  }
+
+  private MockHttpServletRequestBuilder anlegen(String rumpf) {
+    return post(PFAD).principal(anmeldung).contentType(MediaType.APPLICATION_JSON).content(rumpf);
+  }
+
+  private MockHttpServletRequestBuilder lesen(String runId) {
+    return get(PFAD + "/" + runId).principal(anmeldung);
+  }
+
+  private static KanbanPrincipal gebunden(boolean app, boolean kit) {
+    return new KanbanPrincipal(USER, 11L, PROJECT, BOARD, "Rechner", app, kit);
+  }
+
+  // --- V2 --------------------------------------------------------------------
+
+  @Test
+  void derKitZugangLegtAnUndBekommtDieIdAlsZeichenkette() throws Exception {
+    zugang(gebunden(false, true));
+    when(service.anlegen(
+            USER,
+            PROJECT,
+            BOARD,
+            ANGABEN,
+            new AnlegenderZugang(AnlegenderZugang.Art.KIT, "Rechner")))
+        .thenReturn(42L);
+
+    mvc.perform(anlegen(RUMPF))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.id").value("42"));
+  }
+
+  @Test
+  void einGewoehnlicherZugangLegtAlsStandardAn() throws Exception {
+    zugang(gebunden(false, false));
+    when(service.anlegen(any(Long.class), any(Long.class), any(Long.class), any(), any()))
+        .thenReturn(43L);
+
+    mvc.perform(anlegen(RUMPF)).andExpect(status().isCreated());
+
+    verify(service)
+        .anlegen(
+            USER,
+            PROJECT,
+            BOARD,
+            ANGABEN,
+            new AnlegenderZugang(AnlegenderZugang.Art.STANDARD, "Rechner"));
+  }
+
+  @Test
+  void derZugangDerDesktopAppLegtNichtAn() throws Exception {
+    zugang(gebunden(true, false));
+
+    mvc.perform(anlegen(RUMPF)).andExpect(status().isForbidden());
+
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void einUngebundenerZugangLegtNichtAn() throws Exception {
+    zugang(new KanbanPrincipal(USER, 11L, null, null, "Laptop"));
+
+    mvc.perform(anlegen(RUMPF)).andExpect(status().isConflict());
+
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void ohneZugangInDenDetailsIstEsKeinGebundenerZugang() throws Exception {
+    anmeldung = new UsernamePasswordAuthenticationToken(USER, null, List.of());
+
+    mvc.perform(lesen("lauf-1")).andExpect(status().isConflict());
+
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void einRumpfMitVerboteneZeichenImLaufIstUngueltig() throws Exception {
+    zugang(gebunden(false, true));
+
+    mvc.perform(anlegen(RUMPF.replace("lauf-1", "lauf/1"))).andExpect(status().isBadRequest());
+
+    verifyNoInteractions(service);
+  }
+
+  // --- V3 --------------------------------------------------------------------
+
+  @Test
+  void lesenLiefertAlleFelderAusV3() throws Exception {
+    zugang(gebunden(true, false));
+    Bestaetigung bestaetigung =
+        new Bestaetigung(
+            9L, "Erika", Instant.parse("2026-12-11T19:30:00Z"), Bestaetigung.Weg.APP, true);
+    PublishOrder auftrag =
+        new PublishOrder(
+            42L,
+            PROJECT,
+            BOARD,
+            ANGABEN,
+            new AnlegenderZugang(AnlegenderZugang.Art.KIT, "Rechner"),
+            Auftragszustand.CONFIRMED,
+            bestaetigung);
+    when(service.lesen(USER, PROJECT, BOARD, "lauf-1"))
+        .thenReturn(
+            new GelesenerAuftrag(
+                auftrag, "", true, "https://board.example.org/projects/1/publish-approvers"));
+
+    mvc.perform(lesen("lauf-1"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value("42"))
+        .andExpect(jsonPath("$.runId").value("lauf-1"))
+        .andExpect(jsonPath("$.commit").value("3f2c"))
+        .andExpect(jsonPath("$.mergeProduction").value(true))
+        .andExpect(jsonPath("$.requestedOn").value(""))
+        .andExpect(jsonPath("$.requestedAt").value("2026-12-11T10:00:00Z"))
+        .andExpect(jsonPath("$.expiresAt").value("2026-12-11T11:00:00+01:00"))
+        .andExpect(jsonPath("$.state").value("confirmed"))
+        .andExpect(jsonPath("$.confirmation.userId").value(9))
+        .andExpect(jsonPath("$.confirmation.name").value("Erika"))
+        .andExpect(jsonPath("$.confirmation.at").value("2026-12-11T19:30:00Z"))
+        .andExpect(jsonPath("$.confirmation.access").value("APP"))
+        .andExpect(jsonPath("$.confirmation.eligible").value(true))
+        .andExpect(jsonPath("$.approversDefined").value(true))
+        .andExpect(
+            jsonPath("$.approversUrl")
+                .value("https://board.example.org/projects/1/publish-approvers"));
+  }
+
+  @Test
+  void ohneBestaetigungStehtConfirmationAufNull() throws Exception {
+    zugang(gebunden(false, true));
+    PublishOrder auftrag =
+        new PublishOrder(
+            42L,
+            PROJECT,
+            BOARD,
+            ANGABEN,
+            new AnlegenderZugang(AnlegenderZugang.Art.KIT, "Rechner"),
+            Auftragszustand.OPEN,
+            null);
+    when(service.lesen(USER, PROJECT, BOARD, "lauf-1"))
+        .thenReturn(new GelesenerAuftrag(auftrag, "rechner", false, "u"));
+
+    mvc.perform(lesen("lauf-1"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.state").value("open"))
+        .andExpect(jsonPath("$.requestedOn").value("rechner"))
+        .andExpect(jsonPath("$.confirmation").isEmpty())
+        .andExpect(jsonPath("$.approversDefined").value(false));
+  }
+}

@@ -1,0 +1,24 @@
+package org.mwolff.manban.publishorder.domain;
+
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Ein Veröffentlichungsauftrag (Issue #2319, Plan #2310 E9; fachlich #2306 Kriterien 7 bis 10): die
+ * unveränderlichen Angaben aus V2, wer ihn angelegt hat, sein Zustand und die Bestätigung.
+ *
+ * @param id Kennung des Eintrags
+ * @param projectId Projekt des Boards
+ * @param boardId Board, an dem der Eintrag steht
+ * @param angaben die Angaben aus V2, wörtlich
+ * @param anleger Art und Name des anlegenden Zugangs
+ * @param zustand Zustand des Eintrags
+ * @param bestaetigung die Bestätigung; {@code null}, solange keine steht
+ */
+public record PublishOrder(
+    long id,
+    long projectId,
+    long boardId,
+    Auftragsangaben angaben,
+    AnlegenderZugang anleger,
+    Auftragszustand zustand,
+    @Nullable Bestaetigung bestaetigung) {}
