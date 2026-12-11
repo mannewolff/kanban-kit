@@ -258,6 +258,7 @@
   "pacer": {
     "enabled": true,
     "machine": "manne",
-    "stage2": "true"
+    "stage2": true,
+    "dailyCostUsd": 50
   }
 }
