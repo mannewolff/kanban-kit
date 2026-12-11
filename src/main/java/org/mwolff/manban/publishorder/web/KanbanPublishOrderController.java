@@ -18,11 +18,15 @@ import org.mwolff.manban.common.web.api.ApiVertrag;
 import org.mwolff.manban.common.web.api.Stabilitaet;
 import org.mwolff.manban.publishorder.application.GelesenerAuftrag;
 import org.mwolff.manban.publishorder.application.PublishOrderCreateDeniedException;
+import org.mwolff.manban.publishorder.application.PublishOrderReportDeniedException;
 import org.mwolff.manban.publishorder.application.PublishOrderService;
 import org.mwolff.manban.publishorder.application.TokenNotBoundForPublishOrderException;
 import org.mwolff.manban.publishorder.domain.AnlegenderZugang;
 import org.mwolff.manban.publishorder.domain.Auftragsangaben;
+import org.mwolff.manban.publishorder.domain.Auftragszustand;
 import org.mwolff.manban.publishorder.domain.Bestaetigung;
+import org.mwolff.manban.publishorder.domain.Meldegrund;
+import org.mwolff.manban.publishorder.domain.Meldung;
 import org.mwolff.manban.publishorder.domain.PublishOrder;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -35,12 +39,12 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Den Veröffentlichungsauftrag anlegen und lesen (Issue #2319, Plan #2310 E8, E9, E10, E12, E14,
- * E19; Verträge V2 und V3; fachlich #2306 Kriterien 7, 9 und 12).
+ * Den Veröffentlichungsauftrag anlegen, lesen und seinen Stand melden (Issues #2319 und #2320, Plan
+ * #2310 E8 bis E12, E14, E19; Verträge V2, V3 und V5; fachlich #2306 Kriterien 7 und 9 bis 12).
  *
  * <p>Der Weg ohne Menschen über die {@code /api/kanban/**}-Strecke: Projekt und Board kommen aus
- * der Bindung des Zugangs, nicht aus dem Aufruf. Anlegen dürfen der Zugang des Kits und ein
- * gewöhnlicher gebundener Zugang, lesen zusätzlich der Zugang der Desktop-App; ein Zugang ohne
+ * der Bindung des Zugangs, nicht aus dem Aufruf. Anlegen und melden dürfen der Zugang des Kits und
+ * ein gewöhnlicher gebundener Zugang, lesen zusätzlich der Zugang der Desktop-App; ein Zugang ohne
  * Bindung wird mit {@code 409} abgewiesen. {@link KanbanPrincipal} bleibt in {@code web}; der
  * Helfer {@code principal} ist eine bewusste kleine Kopie (E15).
  */
@@ -48,10 +52,11 @@ import org.springframework.web.bind.annotation.RestController;
     name = "Veröffentlichungsauftrag",
     description =
         """
-        Veröffentlichungsaufträge des Workflow-Kits anlegen und lesen. Das Kit legt den Eintrag \
-        an, wenn ein Mensch eine Veröffentlichung ohne Aufsicht in Auftrag gibt; eine \
-        freigabeberechtigte Person bestätigt ihn im Board, und das Kit liest beim Start, ob die \
-        Bestätigung zählt.""")
+        Veröffentlichungsaufträge des Workflow-Kits anlegen, lesen und ihren Stand melden. Das \
+        Kit legt den Eintrag an, wenn ein Mensch eine Veröffentlichung ohne Aufsicht in Auftrag \
+        gibt; eine freigabeberechtigte Person bestätigt ihn im Board, das Kit liest beim Start, \
+        ob die Bestätigung zählt, und meldet, ob der Auftrag wartet, gestartet, abgelehnt oder \
+        verfallen ist.""")
 @RestController
 @RequestMapping("/api/kanban/publish-orders")
 class KanbanPublishOrderController {
@@ -70,6 +75,17 @@ class KanbanPublishOrderController {
    * Unicode, damit das Muster in der API-Beschreibung auch außerhalb von Java gilt.
    */
   static final String RUN_ID_MUSTER = "[^/\\\\;\\s]*";
+
+  /** Längengrenze des Satzes einer Meldung — {@code ck_publish_order_text} aus {@code V84}. */
+  static final int SATZ_MAX = 500;
+
+  /** Die Zustände, die das Kit melden darf; „confirmed“ setzt nur das Board (V5). */
+  static final String ZUSTAND_MUSTER = "open|started|rejected|expired";
+
+  /** Die Gründe aus V5. */
+  static final String GRUND_MUSTER =
+      "confirmation-missing|confirmation-mismatch|confirmer-not-eligible|no-approvers"
+          + "|shared-login|expired";
 
   private static final String NICHT_GEBUNDEN =
       "Der Zugang ist an kein Board gebunden; nichts wird gespeichert.";
@@ -204,6 +220,83 @@ class KanbanPublishOrderController {
     return PublishOrderView.of(gelesen);
   }
 
+  @Operation(
+      summary = "Stand eines Veröffentlichungsauftrags melden",
+      description =
+          """
+          Meldet an den Eintrag mit der id aus V2 am Board des Zugangs, ob der Auftrag offen, \
+          gestartet, abgelehnt oder verfallen ist, dazu einen Grund und einen Satz; das Board \
+          zeigt beides am Eintrag, den Satz als reinen Text. Melden dürfen der Zugang des Kits \
+          und ein gewöhnlicher gebundener Zugang, nicht der Zugang der Desktop-App.
+
+          open mit Grund nimmt die Bestätigung vom Eintrag und setzt ihn auf offen; open ohne \
+          Grund ändert nur Grund und Satz, ein bestätigter Eintrag bleibt bestätigt. started, \
+          rejected und expired sind endgültig und behalten die Bestätigung. confirmed setzt nur \
+          das Board beim Klick.
+
+          Jede angenommene Meldung antwortet 204 ohne Rumpf, auch die wortgleich wiederholte \
+          Endmeldung. Eine abweichende Meldung an einem beendeten Eintrag antwortet 409.""")
+  @ApiResponse(responseCode = "204", description = "Die Meldung ist angenommen.")
+  @ApiResponse(
+      responseCode = "400",
+      description =
+          "Zustand oder Grund ist unbekannt, der Zustand ist confirmed, oder der Satz hat mehr"
+              + " als 500 Zeichen (Details in fieldErrors).",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "403",
+      description =
+          "Der Zugang der Desktop-App meldet nicht, oder die Person hinter dem Zugang darf im"
+              + " Projekt keine Karten anlegen.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "404",
+      description =
+          "Am Board des Zugangs steht kein Eintrag mit dieser id, oder die Person hinter dem"
+              + " Zugang ist kein Mitglied des Projekts.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "409",
+      description =
+          "Der Auftrag ist gestartet, abgelehnt oder verfallen, und die Meldung weicht von seinem"
+              + " Stand ab, oder der Zugang ist an kein Board gebunden; nichts wird gespeichert.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiVertrag(stabilitaet = Stabilitaet.VERLAESSLICH)
+  @PostMapping("/{id}/state")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void melden(
+      @Nullable Authentication authentication,
+      @Parameter(description = "Kennung des Eintrags aus V2.", example = "42") @PathVariable
+          long id,
+      @Valid @RequestBody PublishOrderStateRequest request) {
+    KanbanPrincipal zugang = principal(authentication);
+    if (zugang.appZugang()) {
+      throw new PublishOrderReportDeniedException();
+    }
+    String grund = request.reason();
+    service.melden(
+        zugang.userId(),
+        projektId(zugang),
+        boardId(zugang),
+        id,
+        new Meldung(
+            Auftragszustand.ausWert(request.state()),
+            grund == null ? null : Meldegrund.ausWert(grund),
+            request.text()));
+  }
+
   private static KanbanPrincipal principal(@Nullable Authentication authentication) {
     if (authentication != null && authentication.getDetails() instanceof KanbanPrincipal p) {
       return p;
@@ -263,6 +356,37 @@ class KanbanPublishOrderController {
               example = "2026-12-11T21:30:00Z")
           @NotNull
           String expiresAt) {}
+
+  /** Die Meldung des Kits (Vertrag V5). */
+  @Schema(description = "Stand, Grund und Satz, die das Kit an den Eintrag meldet.")
+  record PublishOrderStateRequest(
+      @Schema(
+              description = "Gemeldeter Zustand; confirmed setzt nur das Board.",
+              allowableValues = {"open", "started", "rejected", "expired"},
+              example = "expired")
+          @NotNull
+          @Pattern(regexp = ZUSTAND_MUSTER)
+          String state,
+      @Schema(
+              description = "Grund; null, wenn das Kit keinen nennt.",
+              allowableValues = {
+                "confirmation-missing",
+                "confirmation-mismatch",
+                "confirmer-not-eligible",
+                "no-approvers",
+                "shared-login",
+                "expired"
+              },
+              example = "expired")
+          @Nullable
+          @Pattern(regexp = GRUND_MUSTER)
+          String reason,
+      @Schema(
+              description = "Satz für den Menschen, als reiner Text; höchstens 500 Zeichen.",
+              example = "Der Auftrag ist verfallen; bitte neu in Auftrag geben.")
+          @Nullable
+          @Size(max = SATZ_MAX)
+          String text) {}
 
   /** Antwort von V2. */
   @Schema(description = "Die Kennung des Eintrags.")

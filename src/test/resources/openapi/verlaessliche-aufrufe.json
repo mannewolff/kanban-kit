@@ -736,6 +736,32 @@
     },
     "abgekuendigtSeit" : null
   }, {
+    "pfad" : "/api/kanban/publish-orders/{id}/state",
+    "methode" : "POST",
+    "parameter" : [ {
+      "in" : "path",
+      "name" : "id",
+      "required" : true,
+      "schema" : {
+        "format" : "int64",
+        "type" : "integer"
+      }
+    } ],
+    "rumpf" : {
+      "content" : {
+        "application/json" : {
+          "schema" : {
+            "$ref" : "#/components/schemas/PublishOrderStateRequest"
+          }
+        }
+      },
+      "required" : true
+    },
+    "erfolg" : {
+      "204" : { }
+    },
+    "abgekuendigtSeit" : null
+  }, {
     "pfad" : "/api/kanban/items/{id}",
     "methode" : "PUT",
     "parameter" : [ {
@@ -1914,6 +1940,27 @@
         }
       },
       "required" : [ "commit", "expiresAt", "mergeProduction", "requestedAt", "requestedOn", "runId" ],
+      "type" : "object"
+    },
+    "PublishOrderStateRequest" : {
+      "properties" : {
+        "reason" : {
+          "enum" : [ "confirmation-missing", "confirmation-mismatch", "confirmer-not-eligible", "no-approvers", "shared-login", "expired" ],
+          "pattern" : "confirmation-missing|confirmation-mismatch|confirmer-not-eligible|no-approvers|shared-login|expired",
+          "type" : "string"
+        },
+        "state" : {
+          "enum" : [ "open", "started", "rejected", "expired" ],
+          "pattern" : "open|started|rejected|expired",
+          "type" : "string"
+        },
+        "text" : {
+          "maxLength" : 500,
+          "minLength" : 0,
+          "type" : "string"
+        }
+      },
+      "required" : [ "state" ],
       "type" : "object"
     },
     "PublishOrderView" : {

@@ -3,6 +3,7 @@ package org.mwolff.manban.publishorder.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -16,6 +17,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.OptionalLong;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.auth.application.AuthProperties;
@@ -26,11 +28,14 @@ import org.mwolff.manban.project.domain.Permission;
 import org.mwolff.manban.publishorder.domain.AnlegenderZugang;
 import org.mwolff.manban.publishorder.domain.Auftragsangaben;
 import org.mwolff.manban.publishorder.domain.Auftragszustand;
+import org.mwolff.manban.publishorder.domain.Meldegrund;
+import org.mwolff.manban.publishorder.domain.Meldung;
 import org.mwolff.manban.publishorder.domain.PublishOrder;
 
 /**
  * Dienst des Veröffentlichungsauftrags (Issue #2319, Plan #2310 E8, E9, E10, E12, E14): Anlegen mit
- * wörtlichem Vergleich bei Wiederholung, Lesen mit berechneter Auskunft.
+ * wörtlichem Vergleich bei Wiederholung, Lesen mit berechneter Auskunft; Melden nach V5 (Issue
+ * #2320, E10, E11).
  */
 class PublishOrderServiceTest {
 
@@ -69,7 +74,13 @@ class PublishOrderServiceTest {
   }
 
   private static PublishOrder auftrag(Auftragsangaben angaben) {
-    return new PublishOrder(42L, PROJECT, BOARD, angaben, KIT, Auftragszustand.OPEN, null);
+    return new PublishOrder(
+        42L, PROJECT, BOARD, angaben, KIT, Auftragszustand.OPEN, null, null, null);
+  }
+
+  private static PublishOrder imZustand(
+      Auftragszustand zustand, @Nullable Meldegrund grund, @Nullable String satz) {
+    return new PublishOrder(42L, PROJECT, BOARD, angaben(false), KIT, zustand, null, grund, satz);
   }
 
   // --- Anlegen ---------------------------------------------------------------
@@ -186,6 +197,94 @@ class PublishOrderServiceTest {
 
     assertThatThrownBy(() -> service.lesen(USER, PROJECT, BOARD, RUN))
         .isInstanceOf(ProjectNotFoundException.class);
+    verifyNoInteractions(store);
+  }
+
+  // --- Melden (V5) -----------------------------------------------------------
+
+  @Test
+  void offenMitGrundNimmtDieBestaetigung() {
+    when(store.sperre(BOARD, 42L))
+        .thenReturn(Optional.of(imZustand(Auftragszustand.CONFIRMED, null, null)));
+    Meldung meldung = new Meldung(Auftragszustand.OPEN, Meldegrund.CONFIRMATION_MISMATCH, "neu");
+
+    service.melden(USER, PROJECT, BOARD, 42L, meldung);
+
+    verify(permissions).require(USER, PROJECT, Permission.TICKET_CREATE);
+    verify(store).melde(42L, Auftragszustand.OPEN, Meldegrund.CONFIRMATION_MISMATCH, "neu", true);
+  }
+
+  @Test
+  void offenOhneGrundLaesstDenBestaetigtenEintragBestaetigt() {
+    when(store.sperre(BOARD, 42L))
+        .thenReturn(Optional.of(imZustand(Auftragszustand.CONFIRMED, null, null)));
+
+    service.melden(USER, PROJECT, BOARD, 42L, new Meldung(Auftragszustand.OPEN, null, "wartet"));
+
+    verify(store).melde(42L, Auftragszustand.CONFIRMED, null, "wartet", false);
+  }
+
+  @Test
+  void eineEndmeldungSetztDenZustandUndBehaeltDieBestaetigung() {
+    when(store.sperre(BOARD, 42L))
+        .thenReturn(Optional.of(imZustand(Auftragszustand.CONFIRMED, null, null)));
+
+    service.melden(
+        USER, PROJECT, BOARD, 42L, new Meldung(Auftragszustand.STARTED, null, "gestartet"));
+
+    verify(store).melde(42L, Auftragszustand.STARTED, null, "gestartet", false);
+  }
+
+  @Test
+  void eineWortgleichWiederholteEndmeldungAendertNichts() {
+    when(store.sperre(BOARD, 42L))
+        .thenReturn(Optional.of(imZustand(Auftragszustand.EXPIRED, Meldegrund.EXPIRED, "weg")));
+
+    service.melden(
+        USER, PROJECT, BOARD, 42L, new Meldung(Auftragszustand.EXPIRED, Meldegrund.EXPIRED, "weg"));
+
+    verify(store, never()).melde(anyLong(), any(), any(), any(), anyBoolean());
+  }
+
+  @Test
+  void eineAbweichendeMeldungAnEinemBeendetenEintragIstEinKonflikt() {
+    when(store.sperre(BOARD, 42L))
+        .thenReturn(Optional.of(imZustand(Auftragszustand.REJECTED, null, "nein")));
+
+    assertThatThrownBy(
+            () ->
+                service.melden(
+                    USER,
+                    PROJECT,
+                    BOARD,
+                    42L,
+                    new Meldung(Auftragszustand.OPEN, Meldegrund.CONFIRMATION_MISSING, "nein")))
+        .isInstanceOf(PublishOrderFinishedException.class);
+    verify(store, never()).melde(anyLong(), any(), any(), any(), anyBoolean());
+  }
+
+  @Test
+  void ohneEintragAmBoardGibtEs404BeimMelden() {
+    when(store.sperre(BOARD, 42L)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(
+            () ->
+                service.melden(
+                    USER, PROJECT, BOARD, 42L, new Meldung(Auftragszustand.STARTED, null, "x")))
+        .isInstanceOf(PublishOrderNotFoundException.class);
+  }
+
+  @Test
+  void ohneRechtWirdNichtGemeldet() {
+    doThrow(new ProjectAccessDeniedException())
+        .when(permissions)
+        .require(USER, PROJECT, Permission.TICKET_CREATE);
+
+    assertThatThrownBy(
+            () ->
+                service.melden(
+                    USER, PROJECT, BOARD, 42L, new Meldung(Auftragszustand.STARTED, null, "x")))
+        .isInstanceOf(ProjectAccessDeniedException.class);
     verifyNoInteractions(store);
   }
 }

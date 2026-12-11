@@ -13,6 +13,8 @@ import org.jspecify.annotations.Nullable;
  * @param anleger Art und Name des anlegenden Zugangs
  * @param zustand Zustand des Eintrags
  * @param bestaetigung die Bestätigung; {@code null}, solange keine steht
+ * @param grund der zuletzt gemeldete Grund (V5, Issue #2320); {@code null} ohne Grund
+ * @param satz der zuletzt gemeldete Satz als reiner Text (V5); {@code null} ohne Satz
  */
 public record PublishOrder(
     long id,
@@ -21,4 +23,6 @@ public record PublishOrder(
     Auftragsangaben angaben,
     AnlegenderZugang anleger,
     Auftragszustand zustand,
-    @Nullable Bestaetigung bestaetigung) {}
+    @Nullable Bestaetigung bestaetigung,
+    @Nullable Meldegrund grund,
+    @Nullable String satz) {}

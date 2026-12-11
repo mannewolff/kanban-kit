@@ -2,6 +2,7 @@ package org.mwolff.manban.publishorder.infrastructure.persistence;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -9,11 +10,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 import org.jspecify.annotations.Nullable;
+import org.mwolff.manban.publishorder.application.ListenEintrag;
 import org.mwolff.manban.publishorder.application.PublishOrderStore;
 import org.mwolff.manban.publishorder.domain.AnlegenderZugang;
 import org.mwolff.manban.publishorder.domain.Auftragsangaben;
 import org.mwolff.manban.publishorder.domain.Auftragszustand;
 import org.mwolff.manban.publishorder.domain.Bestaetigung;
+import org.mwolff.manban.publishorder.domain.Meldegrund;
 import org.mwolff.manban.publishorder.domain.PublishOrder;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -21,8 +24,8 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * JDBC-Adapter der Veröffentlichungsaufträge (Issue #2319) — Tabelle {@code publish_order} aus
- * {@code V84}. Die Angaben aus V2 stehen wörtlich, {@code expires_at} zusätzlich als Zeitpunkt
+ * JDBC-Adapter der Veröffentlichungsaufträge (Issues #2319, #2320) — Tabelle {@code publish_order}
+ * aus {@code V84}. Die Angaben aus V2 stehen wörtlich, {@code expires_at} zusätzlich als Zeitpunkt
  * (Plan #2310 E9). Die Eindeutigkeit des Laufs je Board hält {@code uq_publish_order_board_run};
  * ein gleichzeitiges zweites Anlegen wartet an ihr und ändert nichts. Ob die Bestätigung zählt,
  * rechnet die Abfrage beim Lesen (E8). Die Transaktion stellt der Dienst.
@@ -41,25 +44,76 @@ class JdbcPublishOrderStore implements PublishOrderStore {
           + " ON CONFLICT (board_id, run_id) DO NOTHING RETURNING id";
 
   /**
-   * Berechtigt ist die bestätigende Person, wenn sie auf der Liste steht, echtes Mitglied ohne
-   * Rolle Viewer ist und ihr Konto nicht gesperrt ist (E8).
+   * Die Spalten eines Eintrags. Berechtigt ist die bestätigende Person, wenn sie auf der Liste
+   * steht, echtes Mitglied ohne Rolle Viewer ist und ihr Konto nicht gesperrt ist (E8).
    */
-  private static final String SELECT =
+  private static final String SPALTEN =
       "SELECT o.id, o.project_id, o.board_id, o.run_id, o.commit_sha, o.merge_production,"
           + " o.requested_on, o.requested_at, o.expires_at_text, o.creator_access_art,"
-          + " o.creator_access_name, o.state, o.confirmed_by, o.confirmed_at, o.confirmed_via,"
-          + " u.display_name AS confirmed_name,"
+          + " o.creator_access_name, o.state, o.reason, o.text, o.confirmed_by, o.confirmed_at,"
+          + " o.confirmed_via, u.display_name AS confirmed_name,"
           + " EXISTS (SELECT 1 FROM project_publish_approver a"
-          + " JOIN project_membership m ON m.project_id = a.project_id AND m.user_id = a.user_id"
+          + " JOIN project_membership am ON am.project_id = a.project_id"
+          + " AND am.user_id = a.user_id"
           + " WHERE a.project_id = o.project_id AND a.user_id = o.confirmed_by"
-          + " AND m.role <> 'VIEWER' AND u.disabled_at IS NULL) AS eligible"
-          + " FROM publish_order o LEFT JOIN app_user u ON u.id = o.confirmed_by"
+          + " AND am.role <> 'VIEWER' AND u.disabled_at IS NULL) AS eligible";
+
+  private static final String BESTAETIGER = " LEFT JOIN app_user u ON u.id = o.confirmed_by";
+
+  private static final String SELECT =
+      SPALTEN
+          + " FROM publish_order o"
+          + BESTAETIGER
           + " WHERE o.board_id = :boardId AND o.run_id = :runId";
+
+  /** Die Zeile wird bis zum Ende der Transaktion gesperrt, nur sie (E11). */
+  private static final String SELECT_GESPERRT =
+      SPALTEN
+          + " FROM publish_order o"
+          + BESTAETIGER
+          + " WHERE o.board_id = :boardId AND o.id = :id FOR UPDATE OF o";
+
+  private static final String UPDATE_MELDUNG =
+      "UPDATE publish_order SET state = :state, reason = :reason, text = :text,"
+          + " confirmed_by = CASE WHEN :loeschen THEN NULL ELSE confirmed_by END,"
+          + " confirmed_at = CASE WHEN :loeschen THEN NULL ELSE confirmed_at END,"
+          + " confirmed_via = CASE WHEN :loeschen THEN NULL ELSE confirmed_via END"
+          + " WHERE id = :id";
+
+  /** Die Spalten eines Listeneintrags: dazu Ort und ob der Lesende echter Kunde ist (E12). */
+  private static final String LISTE =
+      SPALTEN
+          + ", p.name AS project_name, b.name AS board_name,"
+          + " COALESCE(m.role = 'CUSTOMER', false) AS kunde"
+          + " FROM publish_order o"
+          + BESTAETIGER
+          + " JOIN project p ON p.id = o.project_id"
+          + " JOIN board b ON b.id = o.board_id";
+
+  private static final String LISTE_DES_BOARDS =
+      LISTE
+          + " LEFT JOIN project_membership m ON m.project_id = o.project_id"
+          + " AND m.user_id = :userId"
+          + " WHERE o.board_id = :boardId"
+          + " ORDER BY o.created_at DESC, o.id DESC LIMIT :anzahl";
+
+  private static final String LISTE_DER_PERSON =
+      LISTE
+          + " JOIN project_membership m ON m.project_id = o.project_id AND m.user_id = :userId"
+          + " ORDER BY o.created_at DESC, o.id DESC LIMIT :anzahl";
 
   private static final String LISTE_NENNT_JEMANDEN =
       "SELECT EXISTS (SELECT 1 FROM project_publish_approver WHERE project_id = :projectId)";
 
   private static final RowMapper<PublishOrder> EINTRAG = (rs, zeile) -> auftrag(rs);
+
+  private static final RowMapper<ListenEintrag> LISTENEINTRAG =
+      (rs, zeile) ->
+          new ListenEintrag(
+              auftrag(rs),
+              rs.getString("project_name"),
+              rs.getString("board_name"),
+              rs.getBoolean("kunde"));
 
   private final NamedParameterJdbcTemplate jdbc;
 
@@ -113,6 +167,53 @@ class JdbcPublishOrderStore implements PublishOrderStore {
             Boolean.class));
   }
 
+  @Override
+  public Optional<PublishOrder> sperre(long boardId, long id) {
+    return jdbc
+        .query(
+            SELECT_GESPERRT,
+            new MapSqlParameterSource().addValue("boardId", boardId).addValue("id", id),
+            EINTRAG)
+        .stream()
+        .findFirst();
+  }
+
+  @Override
+  public void melde(
+      long id,
+      Auftragszustand zustand,
+      @Nullable Meldegrund grund,
+      @Nullable String satz,
+      boolean bestaetigungLoeschen) {
+    jdbc.update(
+        UPDATE_MELDUNG,
+        new MapSqlParameterSource()
+            .addValue("id", id)
+            .addValue("state", zustand.wert())
+            .addValue("reason", grund == null ? null : grund.wert(), Types.VARCHAR)
+            .addValue("text", satz, Types.VARCHAR)
+            .addValue("loeschen", bestaetigungLoeschen));
+  }
+
+  @Override
+  public List<ListenEintrag> juengsteDesBoards(long userId, long boardId, int anzahl) {
+    return jdbc.query(
+        LISTE_DES_BOARDS,
+        new MapSqlParameterSource()
+            .addValue("userId", userId)
+            .addValue("boardId", boardId)
+            .addValue("anzahl", anzahl),
+        LISTENEINTRAG);
+  }
+
+  @Override
+  public List<ListenEintrag> juengsteDerPerson(long userId, int anzahl) {
+    return jdbc.query(
+        LISTE_DER_PERSON,
+        new MapSqlParameterSource().addValue("userId", userId).addValue("anzahl", anzahl),
+        LISTENEINTRAG);
+  }
+
   private static PublishOrder auftrag(ResultSet rs) throws SQLException {
     return new PublishOrder(
         rs.getLong("id"),
@@ -129,7 +230,13 @@ class JdbcPublishOrderStore implements PublishOrderStore {
             AnlegenderZugang.Art.valueOf(rs.getString("creator_access_art")),
             rs.getString("creator_access_name")),
         Auftragszustand.ausWert(rs.getString("state")),
-        bestaetigung(rs));
+        bestaetigung(rs),
+        grund(rs.getString("reason")),
+        rs.getString("text"));
+  }
+
+  private static @Nullable Meldegrund grund(@Nullable String wert) {
+    return wert == null ? null : Meldegrund.ausWert(wert);
   }
 
   /**

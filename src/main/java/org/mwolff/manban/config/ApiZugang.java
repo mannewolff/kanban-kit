@@ -91,6 +91,11 @@ final class ApiZugang {
           // Lesen. Ein ungebundener Zugang gälte unter /api/** sonst wie eine Anmeldung, und die
           // Liste ändert nur, wer sich im Browser angemeldet hat — auch nicht der Zugang der App.
           new Pfadgruppe(Zugangsart.NUR_SESSION, List.of("/api/projects/*/publish-approvers/**")),
+          // Veröffentlichungsaufträge je Board (Issue #2320, Plan #2310 E13): nur per Session — die
+          // Platte im Board-Leitstand ist eine Anzeige für Angemeldete, und ein ungebundener
+          // Zugang gälte unter /api/** sonst wie eine Anmeldung. Die mobile Liste deckt
+          // /api/mobil/** oben ab.
+          new Pfadgruppe(Zugangsart.NUR_SESSION, List.of("/api/boards/*/publish-orders")),
           // Kanban-Compat-API (tbx.mjs/board.mjs) ausschließlich per PAT. Seit Issue #947 liegt
           // hier auch POST /api/kanban/night-runs: Der Nachtlauf meldet sich mit demselben
           // projektgebundenen Token, ohne Sitzung. Keine Regel ändert sich dadurch — das Muster

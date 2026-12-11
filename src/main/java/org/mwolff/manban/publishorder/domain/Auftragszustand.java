@@ -18,6 +18,14 @@ public enum Auftragszustand {
   /** Vom Kit als verfallen gemeldet. */
   EXPIRED;
 
+  /**
+   * Ob der Zustand endgültig ist (Issue #2320, Plan #2310 E11; fachlich #2306 Kriterium 11):
+   * Gestartet, abgelehnt und verfallen ändern sich nicht mehr.
+   */
+  public boolean endgueltig() {
+    return this == STARTED || this == REJECTED || this == EXPIRED;
+  }
+
   /** Der Wert aus V3, wie ihn auch die Spalte {@code publish_order.state} führt. */
   public String wert() {
     return name().toLowerCase(Locale.ROOT);

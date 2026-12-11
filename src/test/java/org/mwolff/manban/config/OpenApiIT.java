@@ -75,8 +75,8 @@ class OpenApiIT extends AbstractIntegrationTest {
    * einer Karte (Plan #1694, Issue #1699) und das Melden der Auslieferungen samt letztem Stand
    * (Plan #1831 E2, Issue #1834), die Labelliste des Boards (Issue #1855), der Anstoß des fremden
    * Boards (Issue #2167, Plan #2152 A16), das Melden der Messungen der Codeanalyse (Issue #2277,
-   * Plan #2272 V1) sowie Anlegen und Lesen des Veröffentlichungsauftrags (Issue #2319, Plan #2310
-   * V2, V3).
+   * Plan #2272 V1) sowie Anlegen, Lesen und Melden des Veröffentlichungsauftrags (Issues #2319 und
+   * #2320, Plan #2310 V2, V3, V5).
    */
   private static final List<String> VERLAESSLICH_ZUM_START =
       List.of(
@@ -104,6 +104,7 @@ class OpenApiIT extends AbstractIntegrationTest {
           "POST /api/kanban/night-runs",
           "POST /api/kanban/night-runs/ready-assessment",
           "POST /api/kanban/publish-orders",
+          "POST /api/kanban/publish-orders/{id}/state",
           "PUT /api/kanban/items/{id}",
           "PUT /api/kanban/items/{id}/move");
 

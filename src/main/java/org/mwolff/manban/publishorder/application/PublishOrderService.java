@@ -8,13 +8,14 @@ import org.mwolff.manban.project.application.PermissionChecker;
 import org.mwolff.manban.project.domain.Permission;
 import org.mwolff.manban.publishorder.domain.AnlegenderZugang;
 import org.mwolff.manban.publishorder.domain.Auftragsangaben;
+import org.mwolff.manban.publishorder.domain.Meldung;
 import org.mwolff.manban.publishorder.domain.PublishOrder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Anlegen und Lesen eines Veröffentlichungsauftrags (Issue #2319, Plan #2310 E8, E9, E10, E12, E14;
- * Verträge V2 und V3; fachlich #2306 Kriterien 7, 9 und 12).
+ * Anlegen, Lesen und Melden eines Veröffentlichungsauftrags (Issues #2319 und #2320, Plan #2310 E8
+ * bis E12, E14; Verträge V2, V3 und V5; fachlich #2306 Kriterien 7 und 9 bis 12).
  *
  * <p><b>Anlegen (V2):</b> Das Projekt und das Board kommen aus der Bindung des Zugangs. Wer anlegt,
  * braucht im Projekt das Recht, Karten anzulegen — ein Zugang darf nie mehr als die Person, der er
@@ -26,6 +27,10 @@ import org.springframework.transaction.annotation.Transactional;
  * <p><b>Lesen (V3):</b> Lesen darf jedes Mitglied des Projekts. Ob die Bestätigung zählt und ob die
  * Liste jemanden nennt, wird beim Lesen berechnet (E8). Den Rechner bekommt ein echter Kunde des
  * Projekts leer, gleich mit welcher Art Zugang er liest (E12).
+ *
+ * <p><b>Melden (V5):</b> Melden darf, wer anlegen darf. Die Zeile wird gesperrt, damit Meldung und
+ * Klick sich nicht überschreiben; die Regeln aus E11 stehen in {@link Meldung}. An einem beendeten
+ * Eintrag wird nur die wortgleiche Wiederholung angenommen, ohne Wirkung (E10).
  */
 @Service
 public class PublishOrderService {
@@ -90,6 +95,33 @@ public class PublishOrderService {
         permissions.istEchterKunde(userId, projectId) ? "" : auftrag.angaben().requestedOn();
     return new GelesenerAuftrag(
         auftrag, requestedOn, store.listeNenntJemanden(projectId), seiteDerListe(projectId));
+  }
+
+  /**
+   * Schreibt die Meldung des Kits an den Eintrag mit dieser Kennung am Board des Zugangs.
+   *
+   * @throws PublishOrderNotFoundException wenn das Board keinen Eintrag mit dieser Kennung hat
+   *     (404)
+   * @throws PublishOrderFinishedException wenn der Eintrag beendet ist und die Meldung von seinem
+   *     Stand abweicht (409)
+   */
+  @Transactional
+  public void melden(long userId, long projectId, long boardId, long id, Meldung meldung) {
+    permissions.require(userId, projectId, Permission.TICKET_CREATE);
+    PublishOrder auftrag =
+        store.sperre(boardId, id).orElseThrow(PublishOrderNotFoundException::new);
+    if (auftrag.zustand().endgueltig()) {
+      if (meldung.wiederholt(auftrag)) {
+        return;
+      }
+      throw new PublishOrderFinishedException();
+    }
+    store.melde(
+        id,
+        meldung.zustandNach(auftrag.zustand()),
+        meldung.grund(),
+        meldung.satz(),
+        meldung.nimmtBestaetigung());
   }
 
   /** Adresse der Seite mit der Liste der Freigabeberechtigten (E14). */

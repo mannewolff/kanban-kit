@@ -10,11 +10,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.AbstractIntegrationTest;
@@ -33,11 +35,14 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 /**
  * Den Veröffentlichungsauftrag anlegen und lesen (Issue #2319, Plan #2310 E8, E9, E10, E12, E14,
- * E19; Verträge V2 und V3; fachlich #2306 Kriterien 7, 9 und 12).
+ * E19; Verträge V2 und V3; fachlich #2306 Kriterien 7, 9 und 12), seinen Stand melden (Issue #2320,
+ * E10, E11; Vertrag V5; Kriterien 10 bis 12) und die Einträge je Board und mobil lesen (E12, E13,
+ * E14).
  */
-// PMD.TooManyMethods: Je Akzeptanzfall des Vertrags eine @Test-Methode und dazu die kleinen
-// Aufruf-Helfer. Die Breite misst den Umfang der Verträge V2 und V3.
-@SuppressWarnings("PMD.TooManyMethods")
+// PMD.TooManyMethods, PMD.GodClass: Je Akzeptanzfall des Vertrags eine @Test-Methode und dazu die
+// kleinen Aufruf-Helfer. Die Breite misst den Umfang der Verträge V2, V3 und V5 und der beiden
+// Listen; das Akzeptanzkriterium von #2320 verlangt die Fälle in dieser Klasse.
+@SuppressWarnings({"PMD.TooManyMethods", "PMD.GodClass"})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @AutoConfigureMockMvc
 class PublishOrderIT extends AbstractIntegrationTest {
@@ -45,6 +50,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
   private static final String JSON = "application/json";
   private static final String TOKEN_HEADER = "X-Kanban-Token";
   private static final String PFAD = "/api/kanban/publish-orders";
+  private static final String MOBIL_PFAD = "/api/mobil/publish-orders";
   private static final String PLAINTEXT = "plaintext";
   private static final String REQUESTED_ON = "requestedOn";
   private static final String MERGE_PRODUCTION = "mergeProduction";
@@ -54,6 +60,11 @@ class PublishOrderIT extends AbstractIntegrationTest {
   private static final String COMMIT = "commit";
   private static final String CONFIRMATION = "confirmation";
   private static final String ELIGIBLE = "eligible";
+  private static final String STATE = "state";
+  private static final String REASON = "reason";
+  private static final String TEXT = "text";
+  private static final String CONFIRMED = "confirmed";
+  private static final String EXPIRED = "expired";
 
   @Autowired private MockMvc mvc;
   @Autowired private ObjectMapper json;
@@ -70,6 +81,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
       long ownerId,
       Cookie kunde,
       long kundeId,
+      Cookie viewer,
       long viewerId,
       String kit,
       String gewoehnlich,
@@ -404,6 +416,276 @@ class PublishOrderIT extends AbstractIntegrationTest {
     assertThat(lesen(welt.kit(), "lauf-e").get(CONFIRMATION).get(ELIGIBLE).asBoolean()).isFalse();
   }
 
+  // --- V5: Melden ------------------------------------------------------------
+
+  @Test
+  @DisplayName("open mit Grund nimmt die Bestätigung und setzt den Eintrag auf offen (E11)")
+  void offenMitGrundNimmtDieBestaetigung() throws Exception {
+    Welt welt = welt("melden-offen-grund");
+    String id = anlegenId(welt.kit(), "lauf-m1");
+    bestaetigen(welt.board(), "lauf-m1", welt.ownerId(), "SESSION");
+
+    leer(melden(welt.kit(), id, meldung("open", "confirmation-mismatch", "Neu bestätigen")));
+
+    JsonNode eintrag = lesen(welt.kit(), "lauf-m1");
+    assertThat(eintrag.get(STATE).asText()).isEqualTo("open");
+    assertThat(eintrag.get(CONFIRMATION).isNull()).isTrue();
+    JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-m1");
+    assertThat(amBoard.get(REASON).asText()).isEqualTo("confirmation-mismatch");
+    assertThat(amBoard.get(TEXT).asText()).isEqualTo("Neu bestätigen");
+    assertThat(amBoard.get(CONFIRMATION).isNull()).isTrue();
+  }
+
+  @Test
+  @DisplayName("open ohne Grund ändert nur Grund und Satz, ein bestätigter Eintrag bleibt es (E11)")
+  void offenOhneGrundAendertNurGrundUndSatz() throws Exception {
+    Welt welt = welt("melden-offen-ohne");
+    String id = anlegenId(welt.kit(), "lauf-m2");
+    leer(melden(welt.kit(), id, meldung("open", "confirmation-missing", "Bitte bestätigen")));
+    bestaetigen(welt.board(), "lauf-m2", welt.ownerId(), "SESSION");
+
+    leer(melden(welt.kit(), id, meldung("open", null, "Wartet auf den Start")));
+
+    JsonNode eintrag = lesen(welt.kit(), "lauf-m2");
+    assertThat(eintrag.get(STATE).asText()).isEqualTo(CONFIRMED);
+    assertThat(eintrag.get(CONFIRMATION).get("userId").asLong()).isEqualTo(welt.ownerId());
+    JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-m2");
+    assertThat(amBoard.get(REASON).isNull()).isTrue();
+    assertThat(amBoard.get(TEXT).asText()).isEqualTo("Wartet auf den Start");
+  }
+
+  @Test
+  @DisplayName("open ohne Grund an einem offenen Eintrag lässt ihn offen")
+  void offenOhneGrundLaesstOffen() throws Exception {
+    Welt welt = welt("melden-offen-offen");
+    String id = anlegenId(welt.kit(), "lauf-m3");
+
+    leer(melden(welt.kit(), id, meldung("open", null, "Wartet")));
+
+    assertThat(lesen(welt.kit(), "lauf-m3").get(STATE).asText()).isEqualTo("open");
+  }
+
+  @Test
+  @DisplayName("started, rejected und expired setzen ihren Zustand und behalten die Bestätigung")
+  void endmeldungenBehaltenDieBestaetigung() throws Exception {
+    Welt welt = welt("melden-ende");
+    for (String zustand : List.of("started", "rejected", EXPIRED)) {
+      String runId = "lauf-" + zustand;
+      String id = anlegenId(welt.kit(), runId);
+      bestaetigen(welt.board(), runId, welt.ownerId(), "APP");
+
+      leer(melden(welt.kit(), id, meldung(zustand, null, "Ende " + zustand)));
+
+      JsonNode eintrag = lesen(welt.kit(), runId);
+      assertThat(eintrag.get(STATE).asText()).isEqualTo(zustand);
+      assertThat(eintrag.get(CONFIRMATION).get("access").asText()).isEqualTo("APP");
+    }
+  }
+
+  @Test
+  @DisplayName("Die wortgleich wiederholte Endmeldung antwortet 204 ohne Rumpf")
+  void dieWiederholteEndmeldungAntwortet204() throws Exception {
+    Welt welt = welt("melden-wiederholt");
+    String id = anlegenId(welt.kit(), "lauf-w");
+    ObjectNode verfallen = meldung(EXPIRED, EXPIRED, "Der Auftrag ist verfallen.");
+
+    leer(melden(welt.kit(), id, verfallen));
+    leer(melden(welt.kit(), id, verfallen));
+
+    assertThat(lesen(welt.kit(), "lauf-w").get(STATE).asText()).isEqualTo(EXPIRED);
+  }
+
+  @Test
+  @DisplayName("Nach einem Endzustand weist das Board open und jede abweichende Meldung ab (409)")
+  void nachEndzustandWirdAbgewiesen() throws Exception {
+    Welt welt = welt("melden-beendet");
+    String id = anlegenId(welt.kit(), "lauf-b");
+    leer(melden(welt.kit(), id, meldung("started", null, "Gestartet")));
+
+    for (ObjectNode abweichend :
+        List.of(
+            meldung("open", "confirmation-missing", "Gestartet"),
+            meldung("open", null, "Gestartet"),
+            meldung("rejected", null, "Gestartet"),
+            meldung("started", "shared-login", "Gestartet"),
+            meldung("started", null, "Anders"))) {
+      melden(welt.kit(), id, abweichend).andExpect(status().isConflict());
+    }
+    JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-b");
+    assertThat(amBoard.get(STATE).asText()).isEqualTo("started");
+    assertThat(amBoard.get(TEXT).asText()).isEqualTo("Gestartet");
+  }
+
+  @Test
+  @DisplayName("Ein Satz mit 500 Zeichen wird angenommen, einer mit 501 abgewiesen (400)")
+  void derSatzHatHoechstens500Zeichen() throws Exception {
+    Welt welt = welt("melden-satz");
+    String id = anlegenId(welt.kit(), "lauf-s");
+
+    leer(melden(welt.kit(), id, meldung("open", null, "a".repeat(500))));
+    melden(welt.kit(), id, meldung("open", null, "b".repeat(501)))
+        .andExpect(status().isBadRequest());
+
+    assertThat(eintragAmBoard(welt.owner(), welt.board(), "lauf-s").get(TEXT).asText())
+        .isEqualTo("a".repeat(500));
+  }
+
+  @Test
+  @DisplayName("Der Satz kommt unverändert zurück, ohne Umbau von HTML")
+  void derSatzKommtUnveraendertZurueck() throws Exception {
+    Welt welt = welt("melden-html");
+    String id = anlegenId(welt.kit(), "lauf-h");
+    String satz = "<script>alert('x')</script> & <b>fett</b> \"zitiert\"\nzweite Zeile";
+
+    leer(melden(welt.kit(), id, meldung("open", "no-approvers", satz)));
+
+    assertThat(eintragAmBoard(welt.kunde(), welt.board(), "lauf-h").get(TEXT).asText())
+        .isEqualTo(satz);
+  }
+
+  @Test
+  @DisplayName("Unbekannter Zustand, unbekannter Grund und confirmed werden abgewiesen (400)")
+  void ungueltigeMeldungenWerdenAbgewiesen() throws Exception {
+    Welt welt = welt("melden-ungueltig");
+    String id = anlegenId(welt.kit(), "lauf-u");
+
+    for (ObjectNode ungueltig :
+        List.of(
+            meldung(CONFIRMED, null, "x"),
+            meldung("paused", null, "x"),
+            meldung("OPEN", null, "x"),
+            meldung("open", "unbekannt", "x"),
+            meldung("open", "EXPIRED", "x"))) {
+      melden(welt.kit(), id, ungueltig).andExpect(status().isBadRequest());
+    }
+    JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-u");
+    assertThat(amBoard.get(STATE).asText()).isEqualTo("open");
+    assertThat(amBoard.get(TEXT).isNull()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Der Zugang der Desktop-App meldet nicht (403)")
+  void dieDesktopAppMeldetNicht() throws Exception {
+    Welt welt = welt("melden-app");
+    String id = anlegenId(welt.kit(), "lauf-a");
+
+    melden(welt.app(), id, meldung("started", null, "x")).andExpect(status().isForbidden());
+
+    assertThat(lesen(welt.kit(), "lauf-a").get(STATE).asText()).isEqualTo("open");
+  }
+
+  @Test
+  @DisplayName("Ein gewöhnlicher Zugang meldet shared-login")
+  void einGewoehnlicherZugangMeldetSharedLogin() throws Exception {
+    Welt welt = welt("melden-gewoehnlich");
+    String id = anlegenId(welt.gewoehnlich(), "lauf-g");
+
+    leer(
+        melden(
+            welt.gewoehnlich(),
+            id,
+            meldung("open", "shared-login", "Kit und Mensch unter derselben Anmeldung")));
+
+    assertThat(eintragAmBoard(welt.owner(), welt.board(), "lauf-g").get(REASON).asText())
+        .isEqualTo("shared-login");
+  }
+
+  @Test
+  @DisplayName("Ein Eintrag an einem fremden Board nimmt keine Meldung an (404)")
+  void einFremdesBoardNimmtKeineMeldungAn() throws Exception {
+    Welt welt = welt("melden-fremd");
+    Welt fremd = welt("melden-fremd-anderes");
+    String id = anlegenId(fremd.kit(), "lauf-f");
+    String zweitesBoard = kitZugang(welt.owner(), welt.projekt(), welt.zweitesBoard());
+    String eigenesId = anlegenId(welt.kit(), "lauf-e");
+
+    melden(welt.kit(), id, meldung("started", null, "x")).andExpect(status().isNotFound());
+    melden(zweitesBoard, eigenesId, meldung("started", null, "x")).andExpect(status().isNotFound());
+    melden(welt.kit(), "999999999", meldung("started", null, "x")).andExpect(status().isNotFound());
+    assertThat(lesen(fremd.kit(), "lauf-f").get(STATE).asText()).isEqualTo("open");
+  }
+
+  // --- Einträge je Board und mobil -------------------------------------------
+
+  @Test
+  @DisplayName("Die Liste je Board sehen Viewer und Kunde, der Kunde ohne Rechner")
+  void dieListeJeBoardSehenViewerUndKunde() throws Exception {
+    Welt welt = welt("liste-rollen");
+    anlegenId(welt.kit(), "lauf-l");
+
+    JsonNode furViewer = eintragAmBoard(welt.viewer(), welt.board(), "lauf-l");
+    JsonNode furKunde = eintragAmBoard(welt.kunde(), welt.board(), "lauf-l");
+
+    assertThat(furViewer.get(REQUESTED_ON).asText()).isEqualTo("rechner-1");
+    assertThat(furViewer.get("creatorAccess").asText()).isEqualTo("KIT");
+    assertThat(furKunde.has(REQUESTED_ON)).isFalse();
+    assertThat(furKunde.get(COMMIT).asText()).isEqualTo("3f2c1a9e");
+    assertThat(furKunde.get(RUN_ID).asText()).isEqualTo("lauf-l");
+    assertThat(furKunde.get(MERGE_PRODUCTION).asBoolean()).isFalse();
+    assertThat(furKunde.get(STATE).asText()).isEqualTo("open");
+  }
+
+  @Test
+  @DisplayName("Die Liste je Board nennt die 10 jüngsten Einträge, nur dieses Boards")
+  void dieListeJeBoardNenntDieZehnJuengsten() throws Exception {
+    Welt welt = welt("liste-zehn");
+    for (int i = 1; i <= 11; i++) {
+      anlegenId(welt.kit(), "lauf-" + i);
+    }
+    String zweitesBoard = kitZugang(welt.owner(), welt.projekt(), welt.zweitesBoard());
+    anlegenId(zweitesBoard, "lauf-anderes-board");
+
+    JsonNode liste = boardListe(welt.owner(), welt.board());
+
+    assertThat(liste).hasSize(10);
+    assertThat(liste.get(0).get(RUN_ID).asText()).isEqualTo("lauf-11");
+    assertThat(liste.get(9).get(RUN_ID).asText()).isEqualTo("lauf-2");
+  }
+
+  @Test
+  @DisplayName("Ein Nichtmitglied sieht die Liste je Board nicht (404)")
+  void einNichtmitgliedSiehtDieListeNicht() throws Exception {
+    Welt welt = welt("liste-fremd");
+    Cookie fremder = anmeldung.anmelden("auftrag-liste-fremder@example.com", PlatformRole.USER);
+
+    mvc.perform(get(boardPfad(welt.board())).cookie(fremder)).andExpect(status().isNotFound());
+    mvc.perform(get(boardPfad(999_999_999L)).cookie(welt.owner())).andExpect(status().isNotFound());
+  }
+
+  @Test
+  @DisplayName("Mit einem Zugang ist die Liste je Board gesperrt (403), auch ungebunden")
+  void mitZugangIstDieListeGesperrt() throws Exception {
+    Welt welt = welt("liste-zugang");
+    String ungebunden = token(welt.owner(), "/api/access-tokens", "{\"name\":\"Laptop\"}");
+
+    for (String zugang : List.of(ungebunden, welt.gewoehnlich(), welt.kit(), welt.app())) {
+      mvc.perform(get(boardPfad(welt.board())).header(TOKEN_HEADER, zugang))
+          .andExpect(status().isForbidden());
+      mvc.perform(get(MOBIL_PFAD).header(TOKEN_HEADER, zugang)).andExpect(status().isForbidden());
+    }
+  }
+
+  @Test
+  @DisplayName("Die mobile Liste nennt nur Einträge der eigenen Projekte")
+  void dieMobileListeNenntNurEigeneProjekte() throws Exception {
+    Welt welt = welt("mobil-eigen");
+    Welt fremd = welt("mobil-fremd");
+    anlegenId(welt.kit(), "lauf-eigen");
+    String zweitesBoard = kitZugang(welt.owner(), welt.projekt(), welt.zweitesBoard());
+    anlegenId(zweitesBoard, "lauf-zweites");
+    anlegenId(fremd.kit(), "lauf-fremd");
+
+    JsonNode furOwner = mobilListe(welt.owner());
+    JsonNode furKunde = mobilListe(welt.kunde());
+
+    assertThat(runIds(furOwner)).containsExactlyInAnyOrder("lauf-eigen", "lauf-zweites");
+    assertThat(furOwner.get(0).get("projectName").asText()).isEqualTo("Auftrag mobil-eigen");
+    assertThat(furOwner.get(0).get(REQUESTED_ON).asText()).isEqualTo("rechner-1");
+    assertThat(runIds(furKunde)).containsExactlyInAnyOrder("lauf-eigen", "lauf-zweites");
+    assertThat(furKunde.get(0).has(REQUESTED_ON)).isFalse();
+    assertThat(runIds(mobilListe(fremd.viewer()))).containsExactly("lauf-fremd");
+  }
+
   // --- Aufbau ----------------------------------------------------------------
 
   private Welt welt(String kennung) throws Exception {
@@ -424,7 +706,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
     long board = board(owner, projekt, "Board");
     long zweitesBoard = board(owner, projekt, "Zweites Board");
     Cookie kunde = person(kennung, "kunde", projekt, ProjectRole.CUSTOMER);
-    person(kennung, "viewer", projekt, ProjectRole.VIEWER);
+    Cookie viewer = person(kennung, "viewer", projekt, ProjectRole.VIEWER);
     String gewoehnlich =
         token(
             owner,
@@ -438,6 +720,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
         id(ownerEmail),
         kunde,
         id(email(kennung, "kunde")),
+        viewer,
         id(email(kennung, "viewer")),
         kitZugang(owner, projekt, board),
         gewoehnlich,
@@ -554,6 +837,57 @@ class PublishOrderIT extends AbstractIntegrationTest {
     return antwort(
         mvc.perform(get(PFAD + "/" + runId).header(TOKEN_HEADER, zugang))
             .andExpect(status().isOk()));
+  }
+
+  private String anlegenId(String zugang, String runId) throws Exception {
+    return antwort(anlegen(zugang, auftrag(runId)).andExpect(status().isCreated()))
+        .get("id")
+        .asText();
+  }
+
+  private ObjectNode meldung(String zustand, @Nullable String grund, String satz) {
+    ObjectNode meldung = json.createObjectNode().put(STATE, zustand).put(TEXT, satz);
+    return grund == null ? meldung.putNull(REASON) : meldung.put(REASON, grund);
+  }
+
+  private ResultActions melden(String zugang, String id, ObjectNode meldung) throws Exception {
+    return mvc.perform(
+        post(PFAD + "/" + id + "/state")
+            .header(TOKEN_HEADER, zugang)
+            .contentType(JSON)
+            .content(meldung.toString()));
+  }
+
+  private static void leer(ResultActions antwort) throws Exception {
+    antwort.andExpect(status().isNoContent());
+    assertThat(antwort.andReturn().getResponse().getContentAsString()).isEmpty();
+  }
+
+  private static String boardPfad(long board) {
+    return "/api/boards/" + board + "/publish-orders";
+  }
+
+  private JsonNode boardListe(Cookie wer, long board) throws Exception {
+    return antwort(mvc.perform(get(boardPfad(board)).cookie(wer)).andExpect(status().isOk()));
+  }
+
+  private JsonNode eintragAmBoard(Cookie wer, long board, String runId) throws Exception {
+    for (JsonNode eintrag : boardListe(wer, board)) {
+      if (eintrag.get(RUN_ID).asText().equals(runId)) {
+        return eintrag;
+      }
+    }
+    throw new AssertionError("Kein Eintrag " + runId + " am Board " + board);
+  }
+
+  private JsonNode mobilListe(Cookie wer) throws Exception {
+    return antwort(mvc.perform(get(MOBIL_PFAD).cookie(wer)).andExpect(status().isOk()));
+  }
+
+  private static List<String> runIds(JsonNode liste) {
+    List<String> ids = new ArrayList<>();
+    liste.forEach(eintrag -> ids.add(eintrag.get(RUN_ID).asText()));
+    return ids;
   }
 
   private int antwortcode(MockHttpServletRequestBuilder anfrage) throws Exception {

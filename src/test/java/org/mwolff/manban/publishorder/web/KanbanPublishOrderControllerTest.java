@@ -1,12 +1,15 @@
 package org.mwolff.manban.publishorder.web;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -22,6 +25,8 @@ import org.mwolff.manban.publishorder.domain.AnlegenderZugang;
 import org.mwolff.manban.publishorder.domain.Auftragsangaben;
 import org.mwolff.manban.publishorder.domain.Auftragszustand;
 import org.mwolff.manban.publishorder.domain.Bestaetigung;
+import org.mwolff.manban.publishorder.domain.Meldegrund;
+import org.mwolff.manban.publishorder.domain.Meldung;
 import org.mwolff.manban.publishorder.domain.PublishOrder;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
@@ -33,7 +38,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
- * Die Verträge V2 und V3 an HTTP (Issue #2319), Dienst gemockt — Muster {@code
+ * Die Verträge V2, V3 und V5 an HTTP (Issues #2319, #2320), Dienst gemockt — Muster {@code
  * PublishApproverControllerTest} mit standalone MockMvc; der Zugang steht wie beim {@code
  * PatAuthenticationFilter} in den Details der Authentication, die als Principal der Anfrage kommt.
  */
@@ -174,7 +179,9 @@ class KanbanPublishOrderControllerTest {
             ANGABEN,
             new AnlegenderZugang(AnlegenderZugang.Art.KIT, "Rechner"),
             Auftragszustand.CONFIRMED,
-            bestaetigung);
+            bestaetigung,
+            null,
+            null);
     when(service.lesen(USER, PROJECT, BOARD, "lauf-1"))
         .thenReturn(
             new GelesenerAuftrag(
@@ -212,6 +219,8 @@ class KanbanPublishOrderControllerTest {
             ANGABEN,
             new AnlegenderZugang(AnlegenderZugang.Art.KIT, "Rechner"),
             Auftragszustand.OPEN,
+            null,
+            null,
             null);
     when(service.lesen(USER, PROJECT, BOARD, "lauf-1"))
         .thenReturn(new GelesenerAuftrag(auftrag, "rechner", false, "u"));
@@ -222,5 +231,84 @@ class KanbanPublishOrderControllerTest {
         .andExpect(jsonPath("$.requestedOn").value("rechner"))
         .andExpect(jsonPath("$.confirmation").isEmpty())
         .andExpect(jsonPath("$.approversDefined").value(false));
+  }
+
+  // --- V5 --------------------------------------------------------------------
+
+  private MockHttpServletRequestBuilder melden(String rumpf) {
+    return post(PFAD + "/42/state")
+        .principal(anmeldung)
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(rumpf);
+  }
+
+  @Test
+  void eineAngenommeneMeldungAntwortet204OhneRumpf() throws Exception {
+    zugang(gebunden(false, true));
+
+    mvc.perform(melden("{\"state\":\"open\",\"reason\":\"shared-login\",\"text\":\"<b>x</b>\"}"))
+        .andExpect(status().isNoContent())
+        .andExpect(content().string(""));
+
+    verify(service)
+        .melden(
+            USER,
+            PROJECT,
+            BOARD,
+            42L,
+            new Meldung(Auftragszustand.OPEN, Meldegrund.SHARED_LOGIN, "<b>x</b>"));
+  }
+
+  @Test
+  void eineMeldungOhneGrundUndSatzGehtDurch() throws Exception {
+    zugang(gebunden(false, false));
+
+    mvc.perform(melden("{\"state\":\"started\",\"reason\":null}"))
+        .andExpect(status().isNoContent());
+
+    verify(service)
+        .melden(USER, PROJECT, BOARD, 42L, new Meldung(Auftragszustand.STARTED, null, null));
+  }
+
+  @Test
+  void ungueltigeMeldungenWerdenMit400Abgewiesen() throws Exception {
+    zugang(gebunden(false, true));
+
+    for (String rumpf :
+        List.of(
+            "{\"state\":\"confirmed\",\"text\":\"x\"}",
+            "{\"state\":\"OPEN\",\"text\":\"x\"}",
+            "{\"state\":\"paused\",\"text\":\"x\"}",
+            "{\"text\":\"x\"}",
+            "{\"state\":\"open\",\"reason\":\"anders\",\"text\":\"x\"}",
+            "{\"state\":\"open\",\"reason\":\"\",\"text\":\"x\"}",
+            "{\"state\":\"open\",\"text\":\"" + "a".repeat(501) + "\"}")) {
+      mvc.perform(melden(rumpf)).andExpect(status().isBadRequest());
+    }
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void einSatzMit500ZeichenWirdAngenommen() throws Exception {
+    zugang(gebunden(false, true));
+
+    mvc.perform(melden("{\"state\":\"open\",\"text\":\"" + "a".repeat(500) + "\"}"))
+        .andExpect(status().isNoContent());
+  }
+
+  @Test
+  void derZugangDerDesktopAppMeldetNicht() throws Exception {
+    zugang(gebunden(true, false));
+
+    mvc.perform(melden("{\"state\":\"started\",\"text\":\"x\"}")).andExpect(status().isForbidden());
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void einUngebundenerZugangMeldetNicht() throws Exception {
+    zugang(new KanbanPrincipal(USER, 11L, null, null, "Laptop", false, false));
+
+    mvc.perform(melden("{\"state\":\"started\",\"text\":\"x\"}")).andExpect(status().isConflict());
+    verify(service, never()).melden(anyLong(), anyLong(), anyLong(), anyLong(), any());
   }
 }
