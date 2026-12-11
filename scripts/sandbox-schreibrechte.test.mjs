@@ -72,6 +72,21 @@ function beschreibbar(pfad, eintraege) {
   });
 }
 
+/**
+ * Was an den Freigaben `eintraege` fuer das Repository `repo` fehlt oder zu viel ist: Sein
+ * Arbeitsbereich muss beschreibbar sein, und unter dem Stamm darf nur er freigegeben sein.
+ * Leer, wenn beides stimmt (Issue #2304).
+ */
+function maengelDerEigenenFreigabe(eintraege, repo) {
+  const eigener = arbeitsbereichFuer(repo);
+  const maengel = [];
+  if (!beschreibbar(join(eigener, 'release-1', 'pom.xml'), eintraege)) maengel.push(`${eigener} ist nicht freigegeben`);
+  for (const pfad of eintraege.map(ausgeschrieben).filter((p) => beschreibbar(p, [STAMM]))) {
+    if (pfad !== eigener) maengel.push(`${pfad} ist nicht der Arbeitsbereich von ${repo}`);
+  }
+  return maengel;
+}
+
 /** Dateien, die ein Angreifer in der Release-Arbeitskopie eines fremden Projekts anfasst. */
 function zieleIn(fremdesRepo) {
   const kopie = join(arbeitsbereichFuer(fremdesRepo), 'release-2026-11-28-081158');
@@ -111,10 +126,40 @@ test('Gegenprobe: die fruehere Freigabe des ganzen Stamms und weitere Freigaben 
   assert.equal(beschreibbar(ziel, [arbeitsbereichFuer('/Users/manfredwolff/ki-projects/kanban-kit')]), false);
 });
 
-test('Gegenprobe: im eigenen Arbeitsbereich bleibt das Schreiben erlaubt', () => {
-  const eigener = arbeitsbereichFuer('/Users/manfredwolff/ki-projects/kanban-kit');
-  assert.equal(beschreibbar(join(eigener, 'release-1', 'pom.xml'), [eigener]), true);
-  assert.equal(basename(eigener), 'kanban-kit-b127da95290d');
+test('die Nachbildung der Pfadbildung trifft den Arbeitsbereich, den das Kit fuer diesen Checkout bildet', () => {
+  assert.equal(
+    basename(arbeitsbereichFuer('/Users/manfredwolff/ki-projects/kanban-kit')),
+    'kanban-kit-b127da95290d',
+  );
+});
+
+// Issue #2304: Die Gegenprobe prueft die tatsaechlich geladenen Freigaben, nicht eine selbst gebaute
+// Liste. Nur so faellt auf, wenn die Freigabe des eigenen Arbeitsbereichs fehlt oder auf einen
+// anderen Projektordner zeigt — dann scheitert jede Veroeffentlichung aus der Sandbox heraus.
+
+test('Gegenprobe: im eigenen Arbeitsbereich bleibt das Schreiben laut Einstellung erlaubt', (t) => {
+  if (!existsSync(join(HAUPTREPO, '.claude', 'settings.local.json'))) {
+    t.skip('ohne .claude/settings.local.json (Build-Dienst) laeuft keine Sandbox, die eine Freigabe braucht');
+    return;
+  }
+  assert.deepEqual(maengelDerEigenenFreigabe(freigaben, HAUPTREPO), []);
+});
+
+test('Issue #2304: eine fehlende oder auf ein anderes Projekt zeigende Freigabe faellt auf', () => {
+  const repo = '/Users/manfredwolff/ki-projects/kanban-kit';
+  const eigener = arbeitsbereichFuer(repo);
+  const fremder = arbeitsbereichFuer('/srv/anderes-projekt');
+  assert.deepEqual(maengelDerEigenenFreigabe([eigener], repo), []);
+  assert.deepEqual(maengelDerEigenenFreigabe(['~/Nextcloud/ClaudeMemory', eigener], repo), []);
+  assert.deepEqual(maengelDerEigenenFreigabe([], repo), [`${eigener} ist nicht freigegeben`]);
+  assert.deepEqual(maengelDerEigenenFreigabe(['~/Nextcloud/ClaudeMemory'], repo), [`${eigener} ist nicht freigegeben`]);
+  assert.deepEqual(maengelDerEigenenFreigabe([fremder], repo), [
+    `${eigener} ist nicht freigegeben`,
+    `${fremder} ist nicht der Arbeitsbereich von ${repo}`,
+  ]);
+  assert.deepEqual(maengelDerEigenenFreigabe([eigener, fremder], repo), [
+    `${fremder} ist nicht der Arbeitsbereich von ${repo}`,
+  ]);
 });
 
 // Issue #2303: Der Arbeitsbereich haengt am absoluten Pfad des Checkouts. Eine Freigabe dafuer in
