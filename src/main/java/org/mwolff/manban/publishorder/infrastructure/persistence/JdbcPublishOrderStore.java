@@ -24,11 +24,11 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * JDBC-Adapter der Veröffentlichungsaufträge (Issues #2319, #2320) — Tabelle {@code publish_order}
- * aus {@code V84}. Die Angaben aus V2 stehen wörtlich, {@code expires_at} zusätzlich als Zeitpunkt
- * (Plan #2310 E9). Die Eindeutigkeit des Laufs je Board hält {@code uq_publish_order_board_run};
- * ein gleichzeitiges zweites Anlegen wartet an ihr und ändert nichts. Ob die Bestätigung zählt,
- * rechnet die Abfrage beim Lesen (E8). Die Transaktion stellt der Dienst.
+ * JDBC-Adapter der Veröffentlichungsaufträge (Issues #2319 bis #2321) — Tabelle {@code
+ * publish_order} aus {@code V84}. Die Angaben aus V2 stehen wörtlich, {@code expires_at} zusätzlich
+ * als Zeitpunkt (Plan #2310 E9). Die Eindeutigkeit des Laufs je Board hält {@code
+ * uq_publish_order_board_run}; ein gleichzeitiges zweites Anlegen wartet an ihr und ändert nichts.
+ * Ob die Bestätigung zählt, rechnet die Abfrage beim Lesen (E8). Die Transaktion stellt der Dienst.
  */
 @Component
 class JdbcPublishOrderStore implements PublishOrderStore {
@@ -72,6 +72,19 @@ class JdbcPublishOrderStore implements PublishOrderStore {
           + " FROM publish_order o"
           + BESTAETIGER
           + " WHERE o.board_id = :boardId AND o.id = :id FOR UPDATE OF o";
+
+  private static final String SELECT_PROJEKT =
+      "SELECT project_id FROM publish_order WHERE id = :id";
+
+  private static final String SPERRE_ZEILE =
+      "SELECT id FROM publish_order WHERE id = :id FOR UPDATE";
+
+  private static final String SELECT_NACH_ID =
+      SPALTEN + " FROM publish_order o" + BESTAETIGER + " WHERE o.id = :id";
+
+  private static final String UPDATE_BESTAETIGUNG =
+      "UPDATE publish_order SET state = 'confirmed', confirmed_by = :userId,"
+          + " confirmed_at = :zeitpunkt, confirmed_via = :weg WHERE id = :id";
 
   private static final String UPDATE_MELDUNG =
       "UPDATE publish_order SET state = :state, reason = :reason, text = :text,"
@@ -176,6 +189,39 @@ class JdbcPublishOrderStore implements PublishOrderStore {
             EINTRAG)
         .stream()
         .findFirst();
+  }
+
+  @Override
+  public OptionalLong projekt(long id) {
+    return jdbc
+        .queryForList(SELECT_PROJEKT, new MapSqlParameterSource("id", id), Long.class)
+        .stream()
+        .mapToLong(Long::longValue)
+        .findFirst();
+  }
+
+  /**
+   * Sperren und Lesen sind zwei Anweisungen. Nach dem Warten auf eine Sperre liest Postgres nur die
+   * gesperrte Zeile neu; Konto, Mitgliedschaft und Liste blieben in derselben Anweisung auf dem
+   * Stand von vor dem Warten, und die Bestätigung eines gesperrten Kontos gälte als berechtigt. Die
+   * zweite Anweisung sieht den festgeschriebenen Stand von jetzt ({@code READ COMMITTED}).
+   */
+  @Override
+  public Optional<PublishOrder> sperreZumBestaetigen(long id) {
+    MapSqlParameterSource parameter = new MapSqlParameterSource("id", id);
+    jdbc.queryForList(SPERRE_ZEILE, parameter, Long.class);
+    return jdbc.query(SELECT_NACH_ID, parameter, EINTRAG).stream().findFirst();
+  }
+
+  @Override
+  public void bestaetige(long id, long userId, Instant zeitpunkt, Bestaetigung.Weg weg) {
+    jdbc.update(
+        UPDATE_BESTAETIGUNG,
+        new MapSqlParameterSource()
+            .addValue("id", id)
+            .addValue("userId", userId)
+            .addValue("zeitpunkt", utc(zeitpunkt))
+            .addValue("weg", weg.name()));
   }
 
   @Override

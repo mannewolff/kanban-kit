@@ -10,21 +10,25 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.AbstractIntegrationTest;
 import org.mwolff.manban.TestAnmeldung;
+import org.mwolff.manban.TransactionRace;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.mwolff.manban.project.application.ProjectMembershipRepository;
 import org.mwolff.manban.project.domain.ProjectMembership;
 import org.mwolff.manban.project.domain.ProjectRole;
+import org.mwolff.manban.publishorder.application.PublishOrderService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -32,17 +36,26 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * Den Veröffentlichungsauftrag anlegen und lesen (Issue #2319, Plan #2310 E8, E9, E10, E12, E14,
  * E19; Verträge V2 und V3; fachlich #2306 Kriterien 7, 9 und 12), seinen Stand melden (Issue #2320,
- * E10, E11; Vertrag V5; Kriterien 10 bis 12) und die Einträge je Board und mobil lesen (E12, E13,
- * E14).
+ * E10, E11; Vertrag V5; Kriterien 10 bis 12), die Einträge je Board und mobil lesen (E12, E13, E14)
+ * und den Auftrag nach Anmeldung im Browser bestätigen (Issue #2321, E8, E10, E11, E13; Vertrag V4;
+ * Kriterien 8, 9 und 11).
  */
-// PMD.TooManyMethods, PMD.GodClass: Je Akzeptanzfall des Vertrags eine @Test-Methode und dazu die
-// kleinen Aufruf-Helfer. Die Breite misst den Umfang der Verträge V2, V3 und V5 und der beiden
-// Listen; das Akzeptanzkriterium von #2320 verlangt die Fälle in dieser Klasse.
-@SuppressWarnings({"PMD.TooManyMethods", "PMD.GodClass"})
+// PMD.TooManyMethods, PMD.GodClass, PMD.CyclomaticComplexity, PMD.CouplingBetweenObjects: Je
+// Akzeptanzfall des Vertrags eine @Test-Methode und dazu die kleinen Aufruf-Helfer; die höchste
+// Komplexität einer Methode ist 4, erst die Summe liegt über der Schwelle. Die Breite misst den
+// Umfang der Verträge V2 bis V5 und der beiden Listen;
+// die Akzeptanzkriterien von #2320 und #2321 verlangen die Fälle in dieser Klasse.
+@SuppressWarnings({
+  "PMD.TooManyMethods",
+  "PMD.GodClass",
+  "PMD.CyclomaticComplexity",
+  "PMD.CouplingBetweenObjects"
+})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @AutoConfigureMockMvc
 class PublishOrderIT extends AbstractIntegrationTest {
@@ -63,6 +76,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
   private static final String STATE = "state";
   private static final String REASON = "reason";
   private static final String TEXT = "text";
+  private static final String USER_ID = "userId";
   private static final String CONFIRMED = "confirmed";
   private static final String EXPIRED = "expired";
 
@@ -71,6 +85,9 @@ class PublishOrderIT extends AbstractIntegrationTest {
   @Autowired private TestAnmeldung anmeldung;
   @Autowired private ProjectMembershipRepository memberships;
   @Autowired private JdbcTemplate jdbc;
+  @Autowired private PublishOrderService auftraege;
+  @Autowired private PlatformTransactionManager transactionManager;
+  @Autowired private DataSource dataSource;
 
   /** Ein Projekt mit zwei Boards, Owner, Viewer und Kunde und den Zugängen des Owners. */
   private record Welt(
@@ -106,6 +123,130 @@ class PublishOrderIT extends AbstractIntegrationTest {
     JsonNode eintrag = lesen(welt.kit(), "lauf-1");
     assertThat(eintrag.get(MERGE_PRODUCTION).asBoolean()).isFalse();
     assertThat(eintrag.get("state").asText()).isEqualTo("open");
+  }
+
+  @Test
+  @DisplayName("Szenario: Das Kit legt einen Auftrag an, eine berechtigte Person bestätigt ihn")
+  void eineBerechtigtePersonBestaetigt() throws Exception {
+    // Angenommen Manne steht auf der Liste der Freigabeberechtigten des Projekts
+    Welt welt = welt("klick");
+    aufListe(welt.projekt(), welt.ownerId());
+    // Und das Kit hat einen Veröffentlichungsauftrag angelegt
+    String id = anlegenGueltig(welt.kit(), "lauf-klick");
+    Instant vorher = Instant.now().truncatedTo(ChronoUnit.MICROS);
+
+    // Wenn Manne den Eintrag im Board öffnet und bestätigt
+    leer(klick(welt.owner(), id));
+
+    // Dann zeigt der Eintrag Manne als bestätigende Person mit Zeit und Weg
+    JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-klick");
+    assertThat(amBoard.get(STATE).asText()).isEqualTo(CONFIRMED);
+    JsonNode bestaetigung = amBoard.get(CONFIRMATION);
+    assertThat(bestaetigung.get(USER_ID).asLong()).isEqualTo(welt.ownerId());
+    assertThat(bestaetigung.get("name").asText()).isNotBlank();
+    assertThat(Instant.parse(bestaetigung.get("at").asText())).isBetween(vorher, Instant.now());
+    assertThat(bestaetigung.get("access").asText()).isEqualTo("SESSION");
+    // Und das Kit liest, dass die Bestätigung von einer berechtigten Person kommt
+    JsonNode furKit = lesen(welt.kit(), "lauf-klick");
+    assertThat(furKit.get(STATE).asText()).isEqualTo(CONFIRMED);
+    assertThat(furKit.get(CONFIRMATION).get(USER_ID).asLong()).isEqualTo(welt.ownerId());
+    assertThat(furKit.get(CONFIRMATION).get(ELIGIBLE).asBoolean()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Szenario: Eine Person ohne Freigaberecht bestätigt")
+  void einePersonOhneFreigaberechtBestaetigt() throws Exception {
+    // Angenommen eine Person ist Mitglied des Projekts und steht nicht auf der Liste
+    Welt welt = welt("klick-ohne-recht");
+    aufListe(welt.projekt(), welt.ownerId());
+    // Und das Kit hat einen Veröffentlichungsauftrag angelegt
+    String id = anlegenGueltig(welt.kit(), "lauf-ohne");
+
+    // Wenn sie den Eintrag bestätigt
+    leer(klick(welt.kunde(), id));
+
+    // Dann hält das Board ihre Bestätigung fest
+    JsonNode amBoard = eintragAmBoard(welt.kunde(), welt.board(), "lauf-ohne");
+    assertThat(amBoard.get(STATE).asText()).isEqualTo(CONFIRMED);
+    assertThat(amBoard.get(CONFIRMATION).get(USER_ID).asLong()).isEqualTo(welt.kundeId());
+    // Und der Eintrag zeigt sofort, dass diese Bestätigung nicht zählt
+    assertThat(amBoard.get(CONFIRMATION).get(ELIGIBLE).asBoolean()).isFalse();
+    // Und das Kit liest, dass sie nicht berechtigt ist
+    assertThat(bestaetigungFurKit(welt, "lauf-ohne").get(ELIGIBLE).asBoolean()).isFalse();
+    // Und nach der Meldung des Kits steht am Eintrag, dass die Bestätigung von einer Person ohne
+    // Freigaberecht kommt
+    leer(melden(welt.kit(), id, meldung("open", "confirmer-not-eligible", "Nicht berechtigt")));
+    assertThat(eintragAmBoard(welt.kunde(), welt.board(), "lauf-ohne").get(REASON).asText())
+        .isEqualTo("confirmer-not-eligible");
+  }
+
+  @Test
+  @DisplayName("Szenario: Wer bestätigt hat, steht später nicht mehr auf der Liste")
+  void werBestaetigtHatStehtSpaeterNichtMehrAufDerListe() throws Exception {
+    // Angenommen eine berechtigte Person hat einen Auftrag bestätigt
+    Welt welt = welt("klick-von-liste");
+    aufListe(welt.projekt(), welt.ownerId());
+    aufListe(welt.projekt(), welt.kundeId());
+    String id = anlegenGueltig(welt.kit(), "lauf-liste");
+    leer(klick(welt.owner(), id));
+    // Und danach wird sie von der Liste genommen
+    jdbc.update(
+        "DELETE FROM project_publish_approver WHERE project_id = ? AND user_id = ?",
+        welt.projekt(),
+        welt.ownerId());
+
+    // Wenn das Kit den Eintrag liest
+    JsonNode gelesen = bestaetigungFurKit(welt, "lauf-liste");
+
+    // Dann erfährt es, dass die Person nicht mehr berechtigt ist
+    assertThat(gelesen.get(USER_ID).asLong()).isEqualTo(welt.ownerId());
+    assertThat(gelesen.get(ELIGIBLE).asBoolean()).isFalse();
+    // Und eine andere berechtigte Person kann den bestätigten Eintrag erneut bestätigen
+    leer(klick(welt.kunde(), id));
+    JsonNode danach = bestaetigungFurKit(welt, "lauf-liste");
+    assertThat(danach.get(USER_ID).asLong()).isEqualTo(welt.kundeId());
+    assertThat(danach.get(ELIGIBLE).asBoolean()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Szenario: Ein verfallener Auftrag steht am Board")
+  void einVerfallenerAuftragStehtAmBoard() throws Exception {
+    // Angenommen ein Auftrag wurde bis zu seinem Verfallszeitpunkt nicht gestartet
+    Welt welt = welt("klick-verfallen");
+    aufListe(welt.projekt(), welt.ownerId());
+    String id = anlegenGueltig(welt.kit(), "lauf-verfallen");
+
+    // Wenn das Kit den Verfall meldet
+    leer(melden(welt.kit(), id, meldung(EXPIRED, EXPIRED, "Der Auftrag ist verfallen.")));
+
+    // Dann zeigt der Eintrag, dass der Auftrag verfallen ist
+    JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-verfallen");
+    assertThat(amBoard.get(STATE).asText()).isEqualTo(EXPIRED);
+    assertThat(amBoard.get(REASON).asText()).isEqualTo(EXPIRED);
+    // Und er lässt sich nicht mehr bestätigen
+    klick(welt.owner(), id).andExpect(status().isConflict());
+    assertThat(eintragAmBoard(welt.owner(), welt.board(), "lauf-verfallen")).isEqualTo(amBoard);
+  }
+
+  @Test
+  @DisplayName("Szenario: Der Verfallszeitpunkt ist vorbei, das Kit hat nichts gemeldet")
+  void derVerfallszeitpunktIstVorbei() throws Exception {
+    // Angenommen der Verfallszeitpunkt eines offenen Auftrags ist vorbei
+    // Und das Kit hat den Verfall noch nicht gemeldet
+    Welt welt = welt("klick-vorbei");
+    aufListe(welt.projekt(), welt.ownerId());
+    String id =
+        anlegenId(welt.kit(), auftrag("lauf-vorbei").put(EXPIRES_AT, "2020-01-01T00:00:00Z"));
+
+    // Wenn eine berechtigte Person den Eintrag bestätigt
+    ResultActions antwort = klick(welt.owner(), id);
+
+    // Dann weist das Board die Bestätigung ab
+    antwort.andExpect(status().isConflict());
+    // Und der Eintrag bleibt ohne Bestätigung
+    JsonNode furKit = lesen(welt.kit(), "lauf-vorbei");
+    assertThat(furKit.get(STATE).asText()).isEqualTo("open");
+    assertThat(furKit.get(CONFIRMATION).isNull()).isTrue();
   }
 
   // --- V2: Anlegen -----------------------------------------------------------
@@ -375,8 +516,8 @@ class PublishOrderIT extends AbstractIntegrationTest {
     // Then
     assertThat(eintrag.get("state").asText()).isEqualTo("confirmed");
     JsonNode bestaetigung = eintrag.get(CONFIRMATION);
-    assertThat(bestaetigung.get("userId").isNumber()).isTrue();
-    assertThat(bestaetigung.get("userId").asLong()).isEqualTo(welt.ownerId());
+    assertThat(bestaetigung.get(USER_ID).isNumber()).isTrue();
+    assertThat(bestaetigung.get(USER_ID).asLong()).isEqualTo(welt.ownerId());
     assertThat(bestaetigung.get("name").asText()).isNotBlank();
     assertThat(bestaetigung.get("at").asText()).isEqualTo("2026-12-11T19:30:00Z");
     assertThat(bestaetigung.get("access").asText()).isEqualTo("SESSION");
@@ -448,7 +589,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
     JsonNode eintrag = lesen(welt.kit(), "lauf-m2");
     assertThat(eintrag.get(STATE).asText()).isEqualTo(CONFIRMED);
-    assertThat(eintrag.get(CONFIRMATION).get("userId").asLong()).isEqualTo(welt.ownerId());
+    assertThat(eintrag.get(CONFIRMATION).get(USER_ID).asLong()).isEqualTo(welt.ownerId());
     JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-m2");
     assertThat(amBoard.get(REASON).isNull()).isTrue();
     assertThat(amBoard.get(TEXT).asText()).isEqualTo("Wartet auf den Start");
@@ -603,6 +744,168 @@ class PublishOrderIT extends AbstractIntegrationTest {
     melden(zweitesBoard, eigenesId, meldung("started", null, "x")).andExpect(status().isNotFound());
     melden(welt.kit(), "999999999", meldung("started", null, "x")).andExpect(status().isNotFound());
     assertThat(lesen(fremd.kit(), "lauf-f").get(STATE).asText()).isEqualTo("open");
+  }
+
+  // --- V4: Bestätigen nach Anmeldung ------------------------------------------
+
+  @Test
+  @DisplayName(
+      "Neben einer zählenden Bestätigung antwortet jeder Klick 204 und ändert nichts (E10)")
+  void eineZaehlendeBestaetigungBleibtStehen() throws Exception {
+    Welt welt = welt("v4-steht");
+    aufListe(welt.projekt(), welt.ownerId());
+    aufListe(welt.projekt(), welt.kundeId());
+    String id = anlegenGueltig(welt.kit(), "lauf-steht");
+    leer(klick(welt.owner(), id));
+    JsonNode erste = lesen(welt.kit(), "lauf-steht");
+
+    leer(klick(welt.owner(), id));
+    leer(klick(welt.kunde(), id));
+
+    assertThat(lesen(welt.kit(), "lauf-steht")).isEqualTo(erste);
+  }
+
+  @Test
+  @DisplayName("Ein gestarteter und ein abgelehnter Auftrag nehmen keinen Klick an (409)")
+  void beendeteAuftraegeNehmenKeinenKlickAn() throws Exception {
+    Welt welt = welt("v4-beendet");
+    aufListe(welt.projekt(), welt.ownerId());
+    for (String zustand : List.of("started", "rejected")) {
+      String runId = "lauf-" + zustand;
+      String id = anlegenGueltig(welt.kit(), runId);
+      leer(klick(welt.kunde(), id));
+      leer(melden(welt.kit(), id, meldung(zustand, null, "Ende")));
+      JsonNode vorher = lesen(welt.kit(), runId);
+
+      klick(welt.owner(), id).andExpect(status().isConflict());
+
+      assertThat(lesen(welt.kit(), runId)).isEqualTo(vorher);
+    }
+  }
+
+  @Test
+  @DisplayName("Nach open mit Grund ist der Eintrag wieder offen und neu bestätigbar (E11)")
+  void nachOffenMitGrundNeuBestaetigbar() throws Exception {
+    Welt welt = welt("v4-neu");
+    aufListe(welt.projekt(), welt.ownerId());
+    aufListe(welt.projekt(), welt.kundeId());
+    String id = anlegenGueltig(welt.kit(), "lauf-neu");
+    leer(klick(welt.owner(), id));
+    leer(melden(welt.kit(), id, meldung("open", "confirmation-mismatch", "Bitte neu")));
+    assertThat(lesen(welt.kit(), "lauf-neu").get(STATE).asText()).isEqualTo("open");
+
+    leer(klick(welt.kunde(), id));
+
+    JsonNode danach = lesen(welt.kit(), "lauf-neu");
+    assertThat(danach.get(STATE).asText()).isEqualTo(CONFIRMED);
+    assertThat(danach.get(CONFIRMATION).get(USER_ID).asLong()).isEqualTo(welt.kundeId());
+  }
+
+  @Test
+  @DisplayName("Die Bestätigung eines inzwischen gesperrten Kontos zählt nicht und wird ersetzt")
+  void dieBestaetigungEinesGesperrtenKontosWirdErsetzt() throws Exception {
+    Welt welt = welt("v4-gesperrt");
+    aufListe(welt.projekt(), welt.ownerId());
+    aufListe(welt.projekt(), welt.kundeId());
+    String id = anlegenGueltig(welt.kit(), "lauf-gesperrt");
+    leer(klick(welt.owner(), id));
+    sperreKonto(welt.ownerId());
+    assertThat(bestaetigungFurKit(welt, "lauf-gesperrt").get(ELIGIBLE).asBoolean()).isFalse();
+
+    leer(klick(welt.kunde(), id));
+
+    JsonNode danach = bestaetigungFurKit(welt, "lauf-gesperrt");
+    assertThat(danach.get(USER_ID).asLong()).isEqualTo(welt.kundeId());
+    assertThat(danach.get(ELIGIBLE).asBoolean()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Nichtmitglied und Plattform-Admin ohne Rolle bestätigen nicht (404)")
+  void ohneMitgliedschaftKeineBestaetigung() throws Exception {
+    Welt welt = welt("v4-fremd");
+    String id = anlegenGueltig(welt.kit(), "lauf-fremd");
+    Cookie fremder = anmeldung.anmelden("auftrag-v4-fremder@example.com", PlatformRole.USER);
+
+    klick(fremder, id).andExpect(status().isNotFound());
+    klick(plattformAdmin(), id).andExpect(status().isNotFound());
+    klick(welt.owner(), "999999999").andExpect(status().isNotFound());
+
+    assertThat(lesen(welt.kit(), "lauf-fremd").get(STATE).asText()).isEqualTo("open");
+  }
+
+  @Test
+  @DisplayName("Ein Viewer bestätigt, seine Bestätigung zählt nicht")
+  void dieBestaetigungEinesViewersZaehltNicht() throws Exception {
+    Welt welt = welt("v4-viewer");
+    String id = anlegenGueltig(welt.kit(), "lauf-viewer");
+
+    leer(klick(welt.viewer(), id));
+
+    JsonNode bestaetigung = bestaetigungFurKit(welt, "lauf-viewer");
+    assertThat(bestaetigung.get(USER_ID).asLong()).isEqualTo(welt.viewerId());
+    assertThat(bestaetigung.get(ELIGIBLE).asBoolean()).isFalse();
+  }
+
+  @Test
+  @DisplayName("Mit keinem Zugang lässt sich am Weg mit Anmeldung bestätigen (403)")
+  void mitZugangIstDerWegMitAnmeldungGesperrt() throws Exception {
+    Welt welt = welt("v4-zugang");
+    aufListe(welt.projekt(), welt.ownerId());
+    String id = anlegenGueltig(welt.kit(), "lauf-zugang");
+    String ungebunden = token(welt.owner(), "/api/access-tokens", "{\"name\":\"Laptop\"}");
+
+    for (String zugang : List.of(ungebunden, welt.gewoehnlich(), welt.kit(), welt.app())) {
+      mvc.perform(post(klickPfad(id)).header(TOKEN_HEADER, zugang))
+          .andExpect(status().isForbidden());
+    }
+
+    assertThat(lesen(welt.kit(), "lauf-zugang").get(STATE).asText()).isEqualTo("open");
+  }
+
+  @Test
+  @DisplayName("Zwei gleichzeitige Klicks berechtigter Personen ergeben genau eine Bestätigung")
+  void zweiGleichzeitigeKlicks() throws Exception {
+    Welt welt = welt("v4-rennen");
+    aufListe(welt.projekt(), welt.ownerId());
+    aufListe(welt.projekt(), welt.kundeId());
+    long id = Long.parseLong(anlegenGueltig(welt.kit(), "lauf-rennen"));
+
+    // Der erste Klick hält seine Transaktion offen; der zweite wartet nachweislich an der Zeile.
+    TransactionRace.Result rennen =
+        new TransactionRace(transactionManager, dataSource)
+            .run(
+                () -> auftraege.bestaetigen(welt.ownerId(), id),
+                () -> auftraege.bestaetigen(welt.kundeId(), id));
+
+    assertThat(rennen.firstFailure()).isNull();
+    assertThat(rennen.secondFailure()).isNull();
+    assertThat(bestaetigungFurKit(welt, "lauf-rennen").get(USER_ID).asLong())
+        .isEqualTo(welt.ownerId());
+  }
+
+  @Test
+  @DisplayName("Wer an der Zeile wartet, beurteilt die Bestätigung, die er danach vorfindet")
+  void derWartendeKlickBeurteiltDenNeuenStand() throws Exception {
+    // Given: Der erste Klick kommt von einem gesperrten Konto, das noch auf der Liste steht.
+    Welt welt = welt("v4-rennen-gesperrt");
+    aufListe(welt.projekt(), welt.ownerId());
+    aufListe(welt.projekt(), welt.kundeId());
+    long id = Long.parseLong(anlegenGueltig(welt.kit(), "lauf-wartet"));
+    sperreKonto(welt.ownerId());
+
+    // When
+    TransactionRace.Result rennen =
+        new TransactionRace(transactionManager, dataSource)
+            .run(
+                () -> auftraege.bestaetigen(welt.ownerId(), id),
+                () -> auftraege.bestaetigen(welt.kundeId(), id));
+
+    // Then: Die erste Bestätigung zählt nicht, der wartende Klick ersetzt sie.
+    assertThat(rennen.firstFailure()).isNull();
+    assertThat(rennen.secondFailure()).isNull();
+    JsonNode bestaetigung = bestaetigungFurKit(welt, "lauf-wartet");
+    assertThat(bestaetigung.get(USER_ID).asLong()).isEqualTo(welt.kundeId());
+    assertThat(bestaetigung.get(ELIGIBLE).asBoolean()).isTrue();
   }
 
   // --- Einträge je Board und mobil -------------------------------------------
@@ -785,7 +1088,11 @@ class PublishOrderIT extends AbstractIntegrationTest {
         userId);
   }
 
-  /** Setzt eine Bestätigung von Hand; den Klick bauen erst die Pakete zu V4. */
+  private void sperreKonto(long userId) {
+    jdbc.update("UPDATE app_user SET disabled_at = now() WHERE id = ?", userId);
+  }
+
+  /** Setzt eine Bestätigung von Hand, mit fester Zeit und wählbarem Weg. */
   private void bestaetigen(long board, String runId, long userId, String weg) {
     jdbc.update(
         "UPDATE publish_order SET state = 'confirmed', confirmed_by = ?,"
@@ -840,9 +1147,30 @@ class PublishOrderIT extends AbstractIntegrationTest {
   }
 
   private String anlegenId(String zugang, String runId) throws Exception {
-    return antwort(anlegen(zugang, auftrag(runId)).andExpect(status().isCreated()))
-        .get("id")
-        .asText();
+    return anlegenId(zugang, auftrag(runId));
+  }
+
+  private String anlegenId(String zugang, ObjectNode angaben) throws Exception {
+    return antwort(anlegen(zugang, angaben).andExpect(status().isCreated())).get("id").asText();
+  }
+
+  /** Ein Auftrag, der erst in einer Stunde verfällt und sich deshalb bestätigen lässt. */
+  private String anlegenGueltig(String zugang, String runId) throws Exception {
+    return anlegenId(
+        zugang, auftrag(runId).put(EXPIRES_AT, Instant.now().plus(1, ChronoUnit.HOURS).toString()));
+  }
+
+  private static String klickPfad(String id) {
+    return "/api/publish-orders/" + id + "/confirmation";
+  }
+
+  /** Der Klick nach Anmeldung im Browser (V4), ohne Rumpf. */
+  private ResultActions klick(Cookie wer, String id) throws Exception {
+    return mvc.perform(post(klickPfad(id)).cookie(wer));
+  }
+
+  private JsonNode bestaetigungFurKit(Welt welt, String runId) throws Exception {
+    return lesen(welt.kit(), runId).get(CONFIRMATION);
   }
 
   private ObjectNode meldung(String zustand, @Nullable String grund, String satz) {

@@ -20,6 +20,9 @@ import java.util.OptionalLong;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mwolff.manban.auth.application.AuthProperties;
 import org.mwolff.manban.project.application.PermissionChecker;
 import org.mwolff.manban.project.application.ProjectAccessDeniedException;
@@ -28,6 +31,7 @@ import org.mwolff.manban.project.domain.Permission;
 import org.mwolff.manban.publishorder.domain.AnlegenderZugang;
 import org.mwolff.manban.publishorder.domain.Auftragsangaben;
 import org.mwolff.manban.publishorder.domain.Auftragszustand;
+import org.mwolff.manban.publishorder.domain.Bestaetigung;
 import org.mwolff.manban.publishorder.domain.Meldegrund;
 import org.mwolff.manban.publishorder.domain.Meldung;
 import org.mwolff.manban.publishorder.domain.PublishOrder;
@@ -35,8 +39,11 @@ import org.mwolff.manban.publishorder.domain.PublishOrder;
 /**
  * Dienst des Veröffentlichungsauftrags (Issue #2319, Plan #2310 E8, E9, E10, E12, E14): Anlegen mit
  * wörtlichem Vergleich bei Wiederholung, Lesen mit berechneter Auskunft; Melden nach V5 (Issue
- * #2320, E10, E11).
+ * #2320, E10, E11); Bestätigen nach V4 (Issue #2321, E8, E10, E11).
  */
+// PMD.TooManyMethods: je Regel des Dienstes ein Test — Anlegen, Lesen, Melden und seit Issue #2321
+// Bestätigen; zusammengelegt nennte ein Fehlschlag seine Regel nicht.
+@SuppressWarnings("PMD.TooManyMethods")
 class PublishOrderServiceTest {
 
   private static final Instant NOW = Instant.parse("2026-12-11T10:00:00Z");
@@ -286,5 +293,105 @@ class PublishOrderServiceTest {
                     USER, PROJECT, BOARD, 42L, new Meldung(Auftragszustand.STARTED, null, "x")))
         .isInstanceOf(ProjectAccessDeniedException.class);
     verifyNoInteractions(store);
+  }
+
+  // --- Bestätigen (V4) -------------------------------------------------------
+
+  /** Ein Mitglied klickt; am Eintrag steht {@code bestaetigung}, er verfällt um {@code verfall}. */
+  private void eintragZumKlick(
+      Auftragszustand zustand, String verfall, @Nullable Bestaetigung bestaetigung) {
+    Auftragsangaben angaben =
+        new Auftragsangaben(RUN, "3f2c", false, "rechner", "2026-12-11T09:00:00Z", verfall);
+    when(store.projekt(42L)).thenReturn(OptionalLong.of(PROJECT));
+    when(permissions.isRealProjectMember(USER, PROJECT)).thenReturn(true);
+    when(store.sperreZumBestaetigen(42L))
+        .thenReturn(
+            Optional.of(
+                new PublishOrder(
+                    42L, PROJECT, BOARD, angaben, KIT, zustand, bestaetigung, null, null)));
+  }
+
+  private static Bestaetigung bestaetigung(boolean eligible) {
+    return new Bestaetigung(9L, "Erika", NOW, Bestaetigung.Weg.APP, eligible);
+  }
+
+  private void keineBestaetigungGeschrieben() {
+    verify(store, never()).bestaetige(anyLong(), anyLong(), any(), any());
+  }
+
+  @Test
+  void einKlickAmOffenenEintragSetztDieBestaetigung() {
+    eintragZumKlick(Auftragszustand.OPEN, "2026-12-11T10:00:00.001Z", null);
+
+    service.bestaetigen(USER, 42L);
+
+    verify(store).bestaetige(42L, USER, NOW, Bestaetigung.Weg.SESSION);
+  }
+
+  @Test
+  void eineNichtZaehlendeBestaetigungWirdErsetzt() {
+    eintragZumKlick(Auftragszustand.CONFIRMED, "2026-12-11T11:00:00Z", bestaetigung(false));
+
+    service.bestaetigen(USER, 42L);
+
+    verify(store).bestaetige(42L, USER, NOW, Bestaetigung.Weg.SESSION);
+  }
+
+  @Test
+  void eineZaehlendeBestaetigungBleibtStehen() {
+    eintragZumKlick(Auftragszustand.CONFIRMED, "2026-12-11T11:00:00Z", bestaetigung(true));
+
+    service.bestaetigen(USER, 42L);
+
+    keineBestaetigungGeschrieben();
+  }
+
+  @ParameterizedTest
+  @EnumSource(names = {"STARTED", "REJECTED", "EXPIRED"})
+  void einBeendeterEintragNimmtKeinenKlickAn(Auftragszustand zustand) {
+    eintragZumKlick(zustand, "2026-12-11T11:00:00Z", bestaetigung(true));
+
+    assertThatThrownBy(() -> service.bestaetigen(USER, 42L))
+        .isInstanceOf(PublishOrderNotConfirmableException.class);
+    keineBestaetigungGeschrieben();
+  }
+
+  /** Ab dem Verfallszeitpunkt selbst, auch neben einer stehenden Bestätigung. */
+  @ParameterizedTest
+  @ValueSource(strings = {"2026-12-11T10:00:00Z", "2026-12-11T10:59:59+01:00"})
+  void nachDemVerfallszeitpunktNimmtDerEintragKeinenKlickAn(String verfall) {
+    eintragZumKlick(Auftragszustand.CONFIRMED, verfall, bestaetigung(true));
+
+    assertThatThrownBy(() -> service.bestaetigen(USER, 42L))
+        .isInstanceOf(PublishOrderLapsedException.class);
+    keineBestaetigungGeschrieben();
+  }
+
+  @Test
+  void einNichtmitgliedBestaetigtNichtUndSperrtNichts() {
+    when(store.projekt(42L)).thenReturn(OptionalLong.of(PROJECT));
+    when(permissions.isRealProjectMember(USER, PROJECT)).thenReturn(false);
+
+    assertThatThrownBy(() -> service.bestaetigen(USER, 42L))
+        .isInstanceOf(PublishOrderNotFoundException.class);
+    verify(store, never()).sperreZumBestaetigen(anyLong());
+  }
+
+  @Test
+  void ohneEintragGibtEs404BeimBestaetigen() {
+    when(store.projekt(42L)).thenReturn(OptionalLong.empty());
+
+    assertThatThrownBy(() -> service.bestaetigen(USER, 42L))
+        .isInstanceOf(PublishOrderNotFoundException.class);
+  }
+
+  @Test
+  void verschwindetDerEintragVorDerSperreGibtEs404() {
+    when(store.projekt(42L)).thenReturn(OptionalLong.of(PROJECT));
+    when(permissions.isRealProjectMember(USER, PROJECT)).thenReturn(true);
+    when(store.sperreZumBestaetigen(42L)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.bestaetigen(USER, 42L))
+        .isInstanceOf(PublishOrderNotFoundException.class);
   }
 }

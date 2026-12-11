@@ -1,5 +1,6 @@
 package org.mwolff.manban.publishorder.domain;
 
+import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -25,4 +26,19 @@ public record PublishOrder(
     Auftragszustand zustand,
     @Nullable Bestaetigung bestaetigung,
     @Nullable Meldegrund grund,
-    @Nullable String satz) {}
+    @Nullable String satz) {
+
+  /**
+   * Ob der Verfallszeitpunkt zu {@code jetzt} erreicht ist, gleich was das Kit gemeldet hat (Issue
+   * #2321, Plan #2310 E10; fachlich #2306 Kriterium 11). Ein nicht lesbarer Zeitpunkt gilt als
+   * erreicht.
+   */
+  public boolean verfallszeitpunktVorbei(Instant jetzt) {
+    return angaben.verfall().filter(jetzt::isBefore).isEmpty();
+  }
+
+  /** Ob eine Bestätigung steht, die jetzt zählt; jede andere ersetzt der nächste Klick (E10). */
+  public boolean zaehlendBestaetigt() {
+    return bestaetigung != null && bestaetigung.eligible();
+  }
+}

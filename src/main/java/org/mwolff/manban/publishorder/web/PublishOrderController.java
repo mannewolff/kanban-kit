@@ -12,22 +12,27 @@ import org.jspecify.annotations.Nullable;
 import org.mwolff.manban.common.web.api.ApiSchemas;
 import org.mwolff.manban.publishorder.application.ListenEintrag;
 import org.mwolff.manban.publishorder.application.PublishOrderListeService;
+import org.mwolff.manban.publishorder.application.PublishOrderService;
 import org.mwolff.manban.publishorder.domain.Auftragsangaben;
 import org.mwolff.manban.publishorder.domain.Bestaetigung;
 import org.mwolff.manban.publishorder.domain.Meldegrund;
 import org.mwolff.manban.publishorder.domain.PublishOrder;
 import org.mwolff.manban.publishorder.web.KanbanPublishOrderController.ConfirmationView;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Die Veröffentlichungsaufträge zum Anzeigen (Issue #2320, Plan #2310 E12, E13, E14; fachlich #2306
- * Kriterium 10): je Board für die Platte im Board-Leitstand und über alle eigenen Projekte für die
- * mobile Läufe-Seite.
+ * Die Veröffentlichungsaufträge in der Oberfläche: zum Anzeigen (Issue #2320, Plan #2310 E12, E13,
+ * E14; fachlich #2306 Kriterium 10) je Board für die Platte im Board-Leitstand und über alle
+ * eigenen Projekte für die mobile Läufe-Seite, und der Klick zum Bestätigen (Issue #2321, E10, E11,
+ * E13; Vertrag V4; Kriterien 8, 9 und 11).
  *
- * <p>Beide Aufrufe gehen nur mit einer Anmeldung im Browser ({@code ApiZugang}, E13). Ein echter
+ * <p>Alle Aufrufe gehen nur mit einer Anmeldung im Browser ({@code ApiZugang}, E13). Ein echter
  * Kunde bekommt den Rechner nicht, das Feld fehlt dann (E12). Ohne {@code @ApiVertrag}: Aufrufe der
  * Oberfläche, kein Vertrag mit einem Werkzeug.
  */
@@ -35,16 +40,18 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class PublishOrderController {
 
-  /** Wer was sieht — für beide Aufrufe gleich. */
+  /** Wer was sieht — für beide Listen gleich. */
   private static final String SICHT =
       " Sehen darf jedes Mitglied des Projekts, auch Viewer und Kunde; ein Kunde bekommt den"
           + " Rechner nicht, requestedOn fehlt dann. Den Satz zeigt die Oberfläche als reinen"
           + " Text. Nur mit Anmeldung im Browser, mit keinem Zugang.";
 
   private final PublishOrderListeService service;
+  private final PublishOrderService auftraege;
 
-  PublishOrderController(PublishOrderListeService service) {
+  PublishOrderController(PublishOrderListeService service, PublishOrderService auftraege) {
     this.service = service;
+    this.auftraege = auftraege;
   }
 
   @Operation(
@@ -95,6 +102,50 @@ class PublishOrderController {
   @GetMapping("/api/mobil/publish-orders")
   List<PublishOrderEntryView> mobil(@AuthenticationPrincipal Long userId) {
     return service.mobil(userId).stream().map(PublishOrderEntryView::of).toList();
+  }
+
+  @Operation(
+      summary = "Veröffentlichungsauftrag bestätigen",
+      description =
+          "Hält fest, dass die angemeldete Person den Auftrag bestätigt, mit Zeit und Weg SESSION;"
+              + " der Eintrag steht danach auf confirmed. Bestätigen darf jedes Mitglied des"
+              + " Projekts, auch Viewer und Kunde; ob die Bestätigung zählt, sagt die Liste der"
+              + " Freigabeberechtigten beim Lesen (eligible). Steht schon eine Bestätigung, die"
+              + " jetzt zählt, bleibt sie stehen; jede andere wird ersetzt. Ohne Rumpf; nur mit"
+              + " Anmeldung im Browser, mit keinem Zugang.")
+  @ApiResponse(
+      responseCode = "204",
+      description = "Der Auftrag ist bestätigt, durch diesen Klick oder schon vorher.")
+  @ApiResponse(
+      responseCode = "403",
+      description = "Der Aufruf kommt mit einem Zugang statt mit einer Anmeldung im Browser.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "404",
+      description =
+          "Den Auftrag gibt es nicht, oder der Aufrufer hat in seinem Projekt keine eigene Rolle.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "409",
+      description =
+          "Der Auftrag ist gestartet, abgelehnt oder verfallen, oder sein Verfallszeitpunkt ist"
+              + " vorbei.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @PostMapping("/api/publish-orders/{id}/confirmation")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void bestaetigen(
+      @AuthenticationPrincipal Long userId,
+      @Parameter(description = "Kennung des Eintrags.", example = "42") @PathVariable long id) {
+    auftraege.bestaetigen(userId, id);
   }
 
   /** Ein Eintrag der Liste. */

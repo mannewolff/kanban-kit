@@ -53,6 +53,7 @@ class ApiZugangTest {
     "/api/projects/{projectId}/publish-approvers/{userId}, NUR_SESSION",
     "/api/boards/{boardId}/night-run-epic-costs, NUR_SESSION",
     "/api/boards/{boardId}/publish-orders, NUR_SESSION",
+    "/api/publish-orders/{id}/confirmation, NUR_SESSION",
     "/api/cards/{cardId}/night-run-epic-costs, NUR_SESSION",
     "/api/boards/{boardId}/night-run-models, SESSION_ODER_UNGEBUNDENES_TOKEN",
     "/api/kanban/items, NUR_PROJEKT_TOKEN",

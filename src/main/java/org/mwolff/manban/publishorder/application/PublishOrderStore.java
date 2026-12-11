@@ -8,12 +8,13 @@ import org.jspecify.annotations.Nullable;
 import org.mwolff.manban.publishorder.domain.AnlegenderZugang;
 import org.mwolff.manban.publishorder.domain.Auftragsangaben;
 import org.mwolff.manban.publishorder.domain.Auftragszustand;
+import org.mwolff.manban.publishorder.domain.Bestaetigung;
 import org.mwolff.manban.publishorder.domain.Meldegrund;
 import org.mwolff.manban.publishorder.domain.PublishOrder;
 
 /**
- * Port der Veröffentlichungsaufträge (Issue #2319, Plan #2310 E8, E9; Issue #2320, E11, E14). Die
- * Transaktion stellt der Dienst.
+ * Port der Veröffentlichungsaufträge (Issue #2319, Plan #2310 E8, E9; Issue #2320, E11, E14; Issue
+ * #2321, V4). Die Transaktion stellt der Dienst.
  */
 public interface PublishOrderStore {
 
@@ -46,6 +47,20 @@ public interface PublishOrderStore {
    * damit sich Meldung und Klick nicht überschreiben.
    */
   Optional<PublishOrder> sperre(long boardId, long id);
+
+  /** Das Projekt des Eintrags mit dieser Kennung, ohne ihn zu sperren (V4). */
+  OptionalLong projekt(long id);
+
+  /**
+   * Der Eintrag mit dieser Kennung, die Zeile gesperrt bis zum Ende der Transaktion (E11). Die
+   * Bestätigung und ihre Berechtigung sind erst <em>nach</em> der Sperre gelesen: Wer auf einen
+   * anderen Klick gewartet hat, sieht dessen Ergebnis und beurteilt es nach dem Stand von jetzt
+   * (E8).
+   */
+  Optional<PublishOrder> sperreZumBestaetigen(long id);
+
+  /** Setzt oder ersetzt die Bestätigung und stellt den Eintrag auf {@code confirmed} (V4). */
+  void bestaetige(long id, long userId, Instant zeitpunkt, Bestaetigung.Weg weg);
 
   /**
    * Schreibt Zustand, Grund und Satz einer Meldung (V5).

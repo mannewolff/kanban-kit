@@ -1,8 +1,11 @@
 package org.mwolff.manban.publishorder.web;
 
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.publishorder.application.ListenEintrag;
 import org.mwolff.manban.publishorder.application.PublishOrderListeService;
+import org.mwolff.manban.publishorder.application.PublishOrderService;
 import org.mwolff.manban.publishorder.domain.AnlegenderZugang;
 import org.mwolff.manban.publishorder.domain.Auftragsangaben;
 import org.mwolff.manban.publishorder.domain.Auftragszustand;
@@ -30,8 +34,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
- * Die Einträge je Board und mobil an HTTP (Issue #2320, Plan #2310 E12, E14), Dienst gemockt —
- * Muster {@code PublishApproverControllerTest}.
+ * Die Einträge je Board und mobil (Issue #2320, Plan #2310 E12, E14) und der Klick zum Bestätigen
+ * (Issue #2321, E10) an HTTP, Dienst gemockt — Muster {@code PublishApproverControllerTest}.
  */
 class PublishOrderControllerTest {
 
@@ -39,18 +43,20 @@ class PublishOrderControllerTest {
   private static final long BOARD = 3L;
 
   private PublishOrderListeService service;
+  private PublishOrderService auftraege;
   private MockMvc mvc;
 
   @BeforeEach
   void setUp() {
     service = mock(PublishOrderListeService.class);
+    auftraege = mock(PublishOrderService.class);
     MappingJackson2HttpMessageConverter jackson =
         new MappingJackson2HttpMessageConverter(
             Jackson2ObjectMapperBuilder.json()
                 .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
                 .build());
     mvc =
-        MockMvcBuilders.standaloneSetup(new PublishOrderController(service))
+        MockMvcBuilders.standaloneSetup(new PublishOrderController(service, auftraege))
             .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
             .setMessageConverters(jackson)
             .build();
@@ -132,5 +138,14 @@ class PublishOrderControllerTest {
         .andExpect(jsonPath("$[0].runId").value("lauf-1"))
         .andExpect(jsonPath("$[0].reason").value("shared-login"))
         .andExpect(jsonPath("$[0].requestedOn").doesNotExist());
+  }
+
+  @Test
+  void derKlickBestaetigtFuerDieAngemeldetePersonUndAntwortetOhneRumpf() throws Exception {
+    mvc.perform(post("/api/publish-orders/42/confirmation"))
+        .andExpect(status().isNoContent())
+        .andExpect(content().string(""));
+
+    verify(auftraege).bestaetigen(USER, 42L);
   }
 }
