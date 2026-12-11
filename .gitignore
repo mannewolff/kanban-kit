@@ -75,3 +75,4 @@ runner.sh
 /update-all.sh
 /update.sh
 /pacer.sh
+/publish-run.sh
