@@ -11,8 +11,10 @@ function kommentar(id: number, body: string, ueber: Partial<Comment> = {}): Comm
     body,
     createdAt: `2026-11-22T10:0${id}:00Z`,
     updatedAt: `2026-11-22T10:0${id}:00Z`,
+    tokenName: null,
     zugangArt: null,
     vonKi: false,
+    kitZugang: false,
     ...ueber,
   }
 }
@@ -35,6 +37,15 @@ describe('gespraech', () => {
     expect(beitraege.map((b) => b.id)).toEqual([1, 3])
     expect(beitraege[0]).toMatchObject({ text: 'Erster', vonKi: false, autorName: 'Kunde' })
     expect(beitraege[1]).toMatchObject({ text: 'Dritter', vonKi: true })
+  })
+
+  it('trägt Kennzeichen und Namen des Kit-Zugangs in den Beitrag (Issue #2324)', () => {
+    const [kit, mensch] = gespraechAus([
+      kommentar(1, '## Gespräch\nHallo', { vonKi: true, kitZugang: true, tokenName: 'nachtlauf' }),
+      kommentar(2, '## Gespräch\nHi', { authorName: 'Kit' }),
+    ])
+    expect(kit).toMatchObject({ kitZugang: true, zugangName: 'nachtlauf', vonKi: true })
+    expect(mensch).toMatchObject({ kitZugang: false, zugangName: null, autorName: 'Kit' })
   })
 
   it('ordnet gleich alte Beiträge nach ihrer Kennung', () => {

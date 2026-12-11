@@ -2501,6 +2501,12 @@ export const de = {
   },
 
   /** Gespräch mit der KI im Kartendetail: `GespraechVerlauf` (Issue #2219, Plan #2206 E6, E9). */
+  /** Fester Name und Marke für Einträge eines Kit-Zugangs: `KitZugangMarke` (Issue #2324, Plan #2310 E4). */
+  KIT_MARKE: {
+    NAME: 'Kit',
+    MARKE: (zugang: string | null) => (zugang === null ? 'Kit-Zugang' : `Kit-Zugang · ${zugang}`),
+  },
+
   GESPRAECH: {
     TITEL: 'Gespräch mit der KI',
     KI: 'KI',

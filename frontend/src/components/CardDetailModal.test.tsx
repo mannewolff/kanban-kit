@@ -965,6 +965,55 @@ describe('CardDetailModal', () => {
     expect(await screen.findByTestId('activity-token')).toHaveTextContent('Token')
   })
 
+  describe('Marke des Kit-Zugangs (Issue #2324)', () => {
+    const personen = [
+      { userId: 5, email: 'm@x.de', displayName: 'Manfred', role: 'OWNER' as const },
+      { userId: 6, email: 'k@x.de', displayName: 'Kit', role: 'MEMBER' as const },
+    ]
+    const marken = () => screen.queryAllByTestId('kit-zugang-marke').map((e) => e.textContent)
+
+    it('zeigt einen Kommentar des Kit-Zugangs als „Kit“ mit Marke, einen Menschen namens „Kit“ ohne', async () => {
+      const apis = makeApis()
+      apis.commentsApi.list = vi.fn().mockResolvedValue([
+        { id: 1, cardId: 100, authorUserId: 5, authorName: 'Manfred', body: 'Vom Kit', createdAt: '', updatedAt: '', tokenName: 'nachtlauf', zugangArt: 'STANDARD', vonKi: true, kitZugang: true },
+        { id: 2, cardId: 100, authorUserId: 6, authorName: 'Kit', body: 'Vom Menschen', createdAt: '', updatedAt: '', tokenName: null, zugangArt: null, vonKi: false, kitZugang: false },
+      ])
+      render(<CardDetailModal card={card} canEdit members={personen} onClose={vi.fn()} {...apis} />)
+
+      expect(await screen.findByText('Vom Kit')).toBeInTheDocument()
+      expect(screen.getByText('Vom Menschen')).toBeInTheDocument()
+      expect(screen.getAllByText('Kit')).toHaveLength(2)
+      expect(screen.queryByText('Manfred')).not.toBeInTheDocument()
+      expect(marken()).toEqual(['Kit-Zugang · nachtlauf'])
+    })
+
+    it('zeigt einen Verlaufseintrag des Kit-Zugangs als „Kit“ mit Marke statt des Namens aus der Mitgliederliste', async () => {
+      const apis = makeApis()
+      apis.cardsApi.getActivity = vi.fn().mockResolvedValue([
+        { id: 1, actorUserId: 5, type: 'MOVED', detail: 'Vom Kit verschoben', createdAt: '2026-01-01T10:00:00Z', origin: 'TOKEN', tokenName: 'nachtlauf', agent: null, kitZugang: true },
+      ])
+      render(<CardDetailModal card={card} canEdit members={personen} onClose={vi.fn()} {...apis} />)
+
+      expect(await screen.findByText(/· Kit · Vom Kit verschoben/)).toBeInTheDocument()
+      expect(screen.queryByText(/Manfred/)).not.toBeInTheDocument()
+      expect(marken()).toEqual(['Kit-Zugang · nachtlauf'])
+      // Die Marke nennt den Zugang schon — das gewöhnliche Token-Kennzeichen käme doppelt.
+      expect(screen.queryByTestId('activity-token')).not.toBeInTheDocument()
+    })
+
+    it('gibt im Verlauf einem Menschen namens „Kit“ keine Marke, auch nicht über einen gewöhnlichen Zugang', async () => {
+      const apis = makeApis()
+      apis.cardsApi.getActivity = vi.fn().mockResolvedValue([
+        { id: 1, actorUserId: 6, type: 'MOVED', detail: 'Von Hand', createdAt: '2026-01-01T10:00:00Z', origin: 'TOKEN', tokenName: 'Kit-Zugang · x', agent: null, kitZugang: false },
+      ])
+      render(<CardDetailModal card={card} canEdit members={personen} onClose={vi.fn()} {...apis} />)
+
+      expect(await screen.findByText(/· Kit · Von Hand/)).toBeInTheDocument()
+      expect(marken()).toEqual([])
+      expect(screen.getByTestId('activity-token')).toBeInTheDocument()
+    })
+  })
+
   it('bietet bei archivierter Karte Wiederherstellen und ruft restore', async () => {
     const apis = makeApis()
     const onChanged = vi.fn()

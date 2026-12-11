@@ -2356,6 +2356,11 @@ export const en: Woerterbuch = {
     VEROEFFENTLICHT_UNTER: 'Published at',
   },
 
+  KIT_MARKE: {
+    NAME: 'Kit',
+    MARKE: (zugang) => (zugang === null ? 'Kit access' : `Kit access · ${zugang}`),
+  },
+
   GESPRAECH: {
     TITEL: 'Conversation with the AI',
     KI: 'AI',

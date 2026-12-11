@@ -13,6 +13,10 @@ export interface Beitrag {
   id: number
   autorName: string
   vonKi: boolean
+  /** Ob ein Zugang des Kits den Beitrag schrieb — in der Anzeige vor `vonKi` (Plan #2310 E4). */
+  kitZugang: boolean
+  /** Name des Zugangs, über den der Beitrag kam. */
+  zugangName: string | null
   /** Der Text ohne die Kopfzeile. */
   text: string
   createdAt: string
@@ -47,6 +51,8 @@ function alsBeitrag(c: Comment): Beitrag {
     id: c.id,
     autorName: c.authorName,
     vonKi: c.vonKi,
+    kitZugang: c.kitZugang,
+    zugangName: c.tokenName,
     text: ohneKopf(c.body),
     createdAt: c.createdAt,
     sprache: kopfSprache(c.body),

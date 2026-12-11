@@ -155,6 +155,8 @@ export interface CardActivity {
   tokenName: string | null
   /** Modell-Selbstauskunft des Clients (X-Agent-Model) — Angabe, keine Tatsache. */
   agent: string | null
+  /** Ob ein Zugang des Kits die Änderung schrieb, vom Server geprüft; sein Name steht in `tokenName` (Issue #2324). */
+  kitZugang: boolean
 }
 
 /**

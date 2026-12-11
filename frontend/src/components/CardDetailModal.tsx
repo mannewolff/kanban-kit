@@ -87,6 +87,7 @@ import { statusColors } from '../lib/statusColors'
 import { ANZEIGE, CODE_BG, GRUND, PANEL_RADIUS, PLATTE, PLATTE_HOCH, SCHATTEN_HOCH, SCHATTEN_PLATTE, theme, ZAHL } from '../theme'
 import { Erklaerung } from './Erklaerung'
 import { LabelErklaerung, LabelErklaerungInfo } from './LabelErklaerung'
+import { KitZugangMarke } from './KitZugangMarke'
 import { labelChipSx } from './labelChipSx'
 import { useAuth } from '../auth/AuthContext'
 import { AttachmentPreview } from './AttachmentPreview'
@@ -602,8 +603,9 @@ function CommentsSection({
               <Stack direction="row" justifyContent="space-between" alignItems="center">
                 <Stack direction="row" spacing={1} alignItems="baseline" flexWrap="wrap">
                   <Typography variant="body2" fontWeight={600}>
-                    {c.authorName}
+                    {c.kitZugang ? t.KIT_MARKE.NAME : c.authorName}
                   </Typography>
+                  {c.kitZugang && <KitZugangMarke zugang={c.tokenName} />}
                   {/* Zeitpunkt im Muster der Aktivitätsliste desselben Modals (#843). */}
                   {meta && (
                     <Typography data-testid="comment-meta" variant="caption" color="text.secondary">
@@ -680,7 +682,8 @@ function CommentsSection({
  * mit dem server-verifizierten Token-Namen (Tatsache), eine vorhandene Modell-Angabe einen
  * outlined-Chip in Kursivschrift (Client-Selbstauskunft) — die beiden Verlässlichkeitsklassen
  * dürfen nicht gleich aussehen. Session- und Alt-Einträge bleiben unmarkiert: der Mensch ist der
- * Default, der Verlauf bleibt ruhig.
+ * Default, der Verlauf bleibt ruhig. Einträge eines Kit-Zugangs stehen unter dem festen Namen „Kit“
+ * mit eigener Marke statt des Token-Chips (Issue #2324, Plan #2310 E4).
  */
 function ActivitySection({
   activities,
@@ -701,10 +704,11 @@ function ActivitySection({
         {activities.map((a) => (
           <Stack key={a.id} direction="row" spacing={0.5} alignItems="center" flexWrap="wrap">
             <Typography variant="caption" color="text.secondary">
-              {f.datumUhrzeit(a.createdAt)} · {actorName(a.actorUserId)} ·{' '}
+              {f.datumUhrzeit(a.createdAt)} · {a.kitZugang ? t.KIT_MARKE.NAME : actorName(a.actorUserId)} ·{' '}
               {a.detail}
             </Typography>
-            {a.origin === 'TOKEN' && (
+            {a.kitZugang && <KitZugangMarke zugang={a.tokenName} />}
+            {a.origin === 'TOKEN' && !a.kitZugang && (
               <Chip
                 data-testid="activity-token"
                 size="small"
