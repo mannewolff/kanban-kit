@@ -48,6 +48,8 @@ class ApiZugangTest {
     "/api/me/benachrichtigungen/ruhezeit, NUR_SESSION",
     "/api/projects/{projectId}/benachrichtigung, NUR_SESSION",
     "/api/projects/{projectId}/boards, SESSION_ODER_UNGEBUNDENES_TOKEN",
+    "/api/projects/{projectId}/publish-approvers, NUR_SESSION",
+    "/api/projects/{projectId}/publish-approvers/{userId}, NUR_SESSION",
     "/api/boards/{boardId}/night-run-epic-costs, NUR_SESSION",
     "/api/cards/{cardId}/night-run-epic-costs, NUR_SESSION",
     "/api/boards/{boardId}/night-run-models, SESSION_ODER_UNGEBUNDENES_TOKEN",

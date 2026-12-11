@@ -31,7 +31,8 @@ import org.mwolff.manban.common.KitNamen;
  */
 // PMD.TooManyMethods: Je Regel ein Test, damit ein Verstoß beim Fehlschlag seine Regel nennt. Issue
 // #1834 bringt die Regel des Moduls deployment dazu und reißt damit die Schwelle, Plan #2272 die
-// des Moduls codeanalyse; Regeln werden nicht zusammengelegt, um eine Zahl zu drücken.
+// des Moduls codeanalyse, Issue #2317 die des Moduls publishorder; Regeln werden nicht
+// zusammengelegt, um eine Zahl zu drücken.
 @SuppressWarnings("PMD.TooManyMethods")
 class ArchitectureTest {
 
@@ -191,6 +192,22 @@ class ArchitectureTest {
           .as(
               "codeanalyse.application und codeanalyse.domain duerfen das accesstoken-Modul nicht"
                   + " kennen (die Kante bleibt auf codeanalyse.web begrenzt)");
+
+  // Die Liste der Freigabeberechtigten und der Veroeffentlichungsauftrag (Issue #2317, Plan #2310
+  // E15) bekommen spaeter Aufrufe mit Zugang. Wie bei codeanalyse bleibt die Kante zum
+  // accesstoken-Modul auf publishorder.web begrenzt: Der Dienst nimmt primitive Werte.
+  static final ArchRule PUBLISHORDER_APPLICATION_UND_DOMAIN_HAENGEN_NICHT_VON_ACCESSTOKEN_AB =
+      noClasses()
+          .that()
+          .resideInAnyPackage(
+              "org.mwolff.manban.publishorder.application..",
+              "org.mwolff.manban.publishorder.domain..")
+          .should()
+          .dependOnClassesThat()
+          .resideInAPackage("org.mwolff.manban.accesstoken..")
+          .as(
+              "publishorder.application und publishorder.domain duerfen das accesstoken-Modul"
+                  + " nicht kennen (die Kante bleibt auf publishorder.web begrenzt)");
 
   // Die Anlaeufe einer Karte (Issue #967) liest der Endpunkt im Modul nightrun, nicht in card.
   // Die Regel schuetzt keine Kante, die #967 anlegt, sondern die des verworfenen Alternativdesigns:
@@ -529,6 +546,28 @@ class ArchitectureTest {
               "fremdboard.application ist modulintern (fremde Module fragen den Port"
                   + " project.application.BoardQuelle)");
 
+  // --- Modul-Grenze: publishorder (Issue #2317, Plan #2310 E15) --------------------------------
+  // Die Liste der Freigabeberechtigten gehoert dem Modul. Kein fremdes Modul liest oder schreibt
+  // sie: Domaene und Anwendungsschicht sind modulintern, eine Fassade gibt es erst, wenn jemand sie
+  // braucht.
+  static final ArchRule PUBLISHORDER_DOMAIN_IST_MODULINTERN =
+      noClasses()
+          .that()
+          .resideOutsideOfPackage("org.mwolff.manban.publishorder..")
+          .should()
+          .dependOnClassesThat()
+          .resideInAPackage("org.mwolff.manban.publishorder.domain..")
+          .as("publishorder.domain ist modulintern");
+
+  static final ArchRule PUBLISHORDER_APPLICATION_IST_MODULINTERN =
+      noClasses()
+          .that()
+          .resideOutsideOfPackage("org.mwolff.manban.publishorder..")
+          .should()
+          .dependOnClassesThat()
+          .resideInAPackage("org.mwolff.manban.publishorder.application..")
+          .as("publishorder.application ist modulintern (es gibt noch keine Fassade)");
+
   // --- Modul-Grenze: language ist nur ueber den Port in common erreichbar (Issue #1639) -------
   // Plan #1638 A3: Die Fachmodule (Server-Meldungen, Mails) brauchen die Sprache der Installation,
   // und language braucht auth (PlatformAdminChecker). Kennte ein Fachmodul language direkt,
@@ -694,6 +733,21 @@ class ArchitectureTest {
   @Test
   void codeanalyseApplicationUndDomainHaengenNichtVonAccesstokenAb() {
     CODEANALYSE_APPLICATION_UND_DOMAIN_HAENGEN_NICHT_VON_ACCESSTOKEN_AB.check(PRODUKTIONSKLASSEN);
+  }
+
+  @Test
+  void publishorderApplicationUndDomainHaengenNichtVonAccesstokenAb() {
+    PUBLISHORDER_APPLICATION_UND_DOMAIN_HAENGEN_NICHT_VON_ACCESSTOKEN_AB.check(PRODUKTIONSKLASSEN);
+  }
+
+  @Test
+  void publishorderDomainIstModulintern() {
+    PUBLISHORDER_DOMAIN_IST_MODULINTERN.check(PRODUKTIONSKLASSEN);
+  }
+
+  @Test
+  void publishorderApplicationIstModulintern() {
+    PUBLISHORDER_APPLICATION_IST_MODULINTERN.check(PRODUKTIONSKLASSEN);
   }
 
   @Test
