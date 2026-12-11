@@ -160,6 +160,7 @@ export const en: Woerterbuch = {
     NAV_BOARDS: 'Boards',
     NAV_VERWALTUNG: 'Management',
     NAV_MITGLIEDER: 'Members',
+    NAV_FREIGABEBERECHTIGTE: 'Approvers',
     NAV_ROLLEN: 'Roles & permissions',
     NAV_PLATTFORM_LEITSTAND: 'Platform Control Room',
     NAV_ADMIN: 'Admin',
@@ -337,6 +338,22 @@ export const en: Woerterbuch = {
     ENTFERNEN_FEHLER: 'Removing failed.',
     TRANSFER_FEHLER: 'Changing the owner failed.',
     TRANSFER_LISTE_FEHLER: 'Owner changed, but the member list could not be refreshed.',
+  },
+
+  FREIGABEBERECHTIGTE: {
+    HINWEIS: 'The confirmation of a publish order only counts if it comes from a person on this list.',
+    LEER: 'Nobody has been named. As long as the list is empty, no confirmation counts. Owners and admins of the project name the approvers on this page: select a member and press “Add”. Any member can be named except those with the role Viewer.',
+    LAEDT: 'Loading list',
+    ROLLE_UNBEKANNT: '—',
+    FORMULAR: 'Put a person on the list',
+    MITGLIED: 'Member',
+    MITGLIED_WAEHLEN: 'Select member',
+    MITGLIED_EINTRAG: (name, email) => `${name} (${email})`,
+    HINZUFUEGEN: 'Add',
+    ENTFERNEN_ARIA: (name) => `Take ${name} off the list`,
+    LADEN_FEHLGESCHLAGEN: 'The list could not be loaded.',
+    HINZUFUEGEN_FEHLER: 'The person could not be put on the list.',
+    ENTFERNEN_FEHLER: 'The person could not be taken off the list.',
   },
 
   ROLLEN: {

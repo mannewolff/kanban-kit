@@ -174,6 +174,7 @@ export const de = {
     NAV_BOARDS: 'Boards',
     NAV_VERWALTUNG: 'Verwaltung',
     NAV_MITGLIEDER: 'Mitglieder',
+    NAV_FREIGABEBERECHTIGTE: 'Freigabeberechtigte',
     NAV_ROLLEN: 'Rollen & Rechte',
     NAV_PLATTFORM_LEITSTAND: 'Plattform-Leitstand',
     NAV_ADMIN: 'Admin',
@@ -357,6 +358,24 @@ export const de = {
     ENTFERNEN_FEHLER: 'Entfernen fehlgeschlagen.',
     TRANSFER_FEHLER: 'Eigentümer-Wechsel fehlgeschlagen.',
     TRANSFER_LISTE_FEHLER: 'Eigentümer gewechselt, Mitgliederliste konnte nicht aktualisiert werden.',
+  },
+
+  /** Seite der Freigabeberechtigten eines Projekts (Issue #2325). */
+  FREIGABEBERECHTIGTE: {
+    HINWEIS:
+      'Die Bestätigung eines Veröffentlichungsauftrags zählt nur, wenn sie von einer Person auf dieser Liste kommt.',
+    LEER: 'Niemand ist festgelegt. Solange die Liste leer ist, zählt keine Bestätigung. Owner und Admin des Projekts legen die Berechtigten auf dieser Seite fest: Mitglied auswählen und „Hinzufügen“ drücken. Möglich ist jedes Mitglied außer der Rolle Viewer.',
+    LAEDT: 'Liste wird geladen',
+    ROLLE_UNBEKANNT: '—',
+    FORMULAR: 'Person auf die Liste setzen',
+    MITGLIED: 'Mitglied',
+    MITGLIED_WAEHLEN: 'Mitglied wählen',
+    MITGLIED_EINTRAG: (name: string, email: string) => `${name} (${email})`,
+    HINZUFUEGEN: 'Hinzufügen',
+    ENTFERNEN_ARIA: (name: string) => `${name} von der Liste nehmen`,
+    LADEN_FEHLGESCHLAGEN: 'Die Liste ließ sich nicht laden.',
+    HINZUFUEGEN_FEHLER: 'Die Person ließ sich nicht auf die Liste setzen.',
+    ENTFERNEN_FEHLER: 'Die Person ließ sich nicht von der Liste nehmen.',
   },
 
   /**

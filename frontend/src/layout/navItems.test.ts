@@ -144,9 +144,17 @@ describe('buildNavItems Verwaltung', () => {
     expect(link({ board: null, canManageMembers: true }, 'Mitglieder')).toBeUndefined()
   })
 
+  // Jeder im Projekt sieht die Liste (Issue #2325), auch ohne Recht an den Mitgliedern.
+  it('führt „Freigabeberechtigte" für jedes Mitglied, sobald ein Projekt-Kontext besteht', () => {
+    expect(link({ board, canManageMembers: false }, 'Freigabeberechtigte')?.path).toBe('/projects/5/publish-approvers')
+    expect(link({ board: null, projectId: 7 }, 'Freigabeberechtigte')?.path).toBe('/projects/7/publish-approvers')
+    expect(link({ board: null }, 'Freigabeberechtigte')).toBeUndefined()
+  })
+
   it('führt „Plattform-Leitstand" und „Admin" nur für System-Admins, nach Mitglieder und Rollen', () => {
     expect(eintraege({ board, canManageMembers: true, isAdmin: true }, 'Verwaltung')).toEqual([
       'Mitglieder',
+      'Freigabeberechtigte',
       'Rollen & Rechte',
       'Plattform-Leitstand',
       'Admin',
@@ -378,7 +386,7 @@ describe('buildNavItems auf Englisch', () => {
       { block: 'Overview', eintraege: ['Projects', 'Boards'] },
       {
         block: 'Management',
-        eintraege: ['Members', 'Roles & permissions', 'Platform Control Room', 'Admin'],
+        eintraege: ['Members', 'Approvers', 'Roles & permissions', 'Platform Control Room', 'Admin'],
       },
     ])
   })

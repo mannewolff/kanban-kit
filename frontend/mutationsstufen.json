@@ -234,6 +234,7 @@
         "src/pages/ProjectsPage.tsx",
         "src/pages/ProjectBoardsPage.tsx",
         "src/pages/ProjectMembersPage.tsx",
+        "src/pages/PublishApproversPage.tsx",
         "src/pages/BoardListPage.tsx",
         "src/pages/BoardPage.tsx",
         "src/pages/EpicsPage.tsx",
@@ -245,6 +246,7 @@
         "src/pages/ProjectsPage.test.tsx",
         "src/pages/ProjectBoardsPage.test.tsx",
         "src/pages/ProjectMembersPage.test.tsx",
+        "src/pages/PublishApproversPage.test.tsx",
         "src/pages/BoardListPage.test.tsx",
         "src/pages/BoardPage.test.tsx",
         "src/pages/EpicsPage.test.tsx",
@@ -255,7 +257,7 @@
       "aufgenommen": false,
       "phase": 3,
       "reihenfolge": 13,
-      "begruendung": "Die taegliche Arbeit am Projekt: Projekte, Boards, Mitglieder, Karten und Vorhaben."
+      "begruendung": "Die taegliche Arbeit am Projekt: Projekte, Boards, Mitglieder, Freigabeberechtigte, Karten und Vorhaben."
     },
     {
       "name": "seiten-verwaltung",

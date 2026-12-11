@@ -3,9 +3,12 @@ import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { authApi } from './api/auth'
+import { boardsApi } from './api/boards'
 import { ApiError } from './api/client'
+import { membersApi } from './api/members'
 import { mobilApi } from './api/mobil'
 import { projectsApi } from './api/projects'
+import { publishOrdersApi } from './api/publishOrders'
 import { AuthProvider } from './auth/AuthContext'
 
 vi.mock('./api/auth', () => ({
@@ -15,6 +18,12 @@ vi.mock('./api/auth', () => ({
 vi.mock('./api/projects', () => ({ projectsApi: { list: vi.fn() } }))
 
 vi.mock('./api/mobil', () => ({ mobilApi: { laeufe: vi.fn(), lauf: vi.fn() } }))
+
+vi.mock('./api/boards', () => ({ boardsApi: { list: vi.fn(), get: vi.fn() } }))
+
+vi.mock('./api/members', () => ({ membersApi: { list: vi.fn() } }))
+
+vi.mock('./api/publishOrders', () => ({ publishOrdersApi: { listApprovers: vi.fn() } }))
 
 const mockedApi = authApi as unknown as {
   me: ReturnType<typeof vi.fn>
@@ -115,5 +124,21 @@ describe('App-Routen der mobilen Oberfläche', () => {
     renderApp('/mobil')
     expect(await screen.findByRole('button', { name: 'Code anfordern' }, { timeout: 5000 })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Mobile Navigation' })).not.toBeInTheDocument()
+  })
+})
+
+describe('App-Route der Freigabeberechtigten', () => {
+  it('öffnet /projects/:projectId/publish-approvers mit dem Eintrag in der Navigation (Issue #2325)', async () => {
+    vi.clearAllMocks()
+    mockedApi.me.mockResolvedValue(ANGEMELDET)
+    vi.mocked(boardsApi.list).mockResolvedValue([])
+    vi.mocked(projectsApi.list).mockResolvedValue([{ id: 5, name: 'Team', role: 'VIEWER', createdAt: '' }])
+    vi.mocked(membersApi.list).mockResolvedValue([])
+    vi.mocked(publishOrdersApi.listApprovers).mockResolvedValue([])
+    renderApp('/projects/5/publish-approvers')
+
+    expect(await screen.findByText(/Niemand ist festgelegt/, undefined, { timeout: 5000 })).toBeInTheDocument()
+    expect(publishOrdersApi.listApprovers).toHaveBeenCalledWith(5)
+    expect(screen.getByRole('link', { name: 'Freigabeberechtigte' })).toHaveAttribute('aria-current', 'page')
   })
 })
