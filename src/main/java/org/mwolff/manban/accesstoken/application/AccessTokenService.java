@@ -13,6 +13,7 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.mwolff.manban.accesstoken.domain.AccessToken;
 import org.mwolff.manban.accesstoken.domain.AccessTokenArt;
+import org.mwolff.manban.auth.application.KitKontoService;
 import org.mwolff.manban.auth.application.UserLookup;
 import org.mwolff.manban.auth.application.UserSummary;
 import org.mwolff.manban.board.application.BoardService;
@@ -52,6 +53,7 @@ public class AccessTokenService {
   private final PermissionChecker permissions;
   private final ProjectService projects;
   private final UserLookup users;
+  private final KitKontoService kitKonto;
   private final Clock clock;
   private final LastUsedStampThrottle stampThrottle;
   private final ObjectProvider<AccessTokenService> self;
@@ -63,6 +65,7 @@ public class AccessTokenService {
       PermissionChecker permissions,
       ProjectService projects,
       UserLookup users,
+      KitKontoService kitKonto,
       Clock clock,
       LastUsedStampThrottle stampThrottle,
       ObjectProvider<AccessTokenService> self) {
@@ -72,6 +75,7 @@ public class AccessTokenService {
     this.permissions = permissions;
     this.projects = projects;
     this.users = users;
+    this.kitKonto = kitKonto;
     this.clock = clock;
     this.stampThrottle = stampThrottle;
     this.self = self;
@@ -133,10 +137,14 @@ public class AccessTokenService {
     }
   }
 
+  /**
+   * Die gewöhnlichen Tokens des Aufrufers. Zugänge der App und des Kits haben eigene Listen (Plan
+   * #2100, E8; Issue #2313).
+   */
   @Transactional(readOnly = true)
   public List<AccessTokenView> list(long userId) {
     return tokens.findByUserId(userId).stream()
-        .filter(t -> t.art() != AccessTokenArt.APP)
+        .filter(t -> t.art() == AccessTokenArt.STANDARD)
         .map(
             t ->
                 new AccessTokenView(
@@ -146,7 +154,8 @@ public class AccessTokenService {
                     t.boardId(),
                     t.createdAt(),
                     t.lastUsedAt(),
-                    t.revoked()))
+                    t.revoked(),
+                    t.art()))
         .toList();
   }
 
@@ -269,6 +278,96 @@ public class AccessTokenService {
   }
 
   /**
+   * Legt einen Zugang des Kits für das Board an (Issue #2313, Plan #2310 E1, E16). Inhaber ist das
+   * technische Konto „Kit“, die anlegende Person steht in {@code createdBy}; der Klartext steht
+   * GENAU EINMAL in der Antwort. Je Board gibt es beliebig viele.
+   *
+   * @throws ProjectAccessDeniedException Aufrufer ist Mitglied, aber weder Owner noch Admin (403)
+   * @throws org.mwolff.manban.project.application.ProjectNotFoundException Aufrufer hat keine echte
+   *     Mitgliedschaft, auch als Plattform-Admin (404)
+   * @throws InvalidTokenBindingException Board unbekannt oder in einem anderen Projekt (400)
+   */
+  @Transactional
+  public CreatedAccessToken kitZugangAnlegen(
+      long userId, long projectId, long boardId, String name) {
+    permissions.requireEchterOwnerOderAdmin(userId, projectId);
+    requireBoardImProjekt(boardId, projectId);
+    GeneratedToken generated = crypto.generate();
+    AccessToken saved =
+        tokens.save(
+            new AccessToken(
+                null,
+                kitKonto.kitKontoId(),
+                projectId,
+                boardId,
+                name,
+                generated.hash(),
+                name,
+                clock.instant(),
+                null,
+                false,
+                AccessTokenArt.KIT,
+                userId));
+    return new CreatedAccessToken(saved.requireId(), saved.name(), generated.plaintext());
+  }
+
+  /**
+   * Die Zugänge des Kits an den Boards des Projekts, auch widerrufene, ohne Klartext (Issue #2313).
+   *
+   * @throws ProjectAccessDeniedException Aufrufer ist Mitglied, aber weder Owner noch Admin (403)
+   * @throws org.mwolff.manban.project.application.ProjectNotFoundException Aufrufer hat keine echte
+   *     Mitgliedschaft (404)
+   */
+  @Transactional(readOnly = true)
+  public List<KitZugangView> kitZugaengeAuflisten(long userId, long projectId) {
+    permissions.requireEchterOwnerOderAdmin(userId, projectId);
+    Map<Long, String> boardNamen =
+        boardService.listBoards(userId, projectId).stream()
+            .collect(Collectors.toMap(BoardView::id, BoardView::name));
+    return tokens.findKitZugaenge(projectId).stream()
+        .map(
+            z ->
+                new KitZugangView(
+                    z.requireId(),
+                    z.name(),
+                    projectId,
+                    gebunden(z.boardId()),
+                    boardNamen.get(z.boardId()),
+                    anlegerName(z.createdBy()),
+                    z.createdAt(),
+                    z.lastUsedAt(),
+                    z.revoked(),
+                    AccessTokenArt.KIT))
+        .toList();
+  }
+
+  /**
+   * Widerruft einen Zugang des Kits endgültig: Owner oder Admin des Projekts (Issue #2313, Plan
+   * #2310 E16). Ein Widerruf der anlegenden Person ist an diese Rolle gebunden wie jeder andere.
+   *
+   * @throws AccessTokenNotFoundException Zugang unbekannt oder von anderer Art (404)
+   * @throws ProjectAccessDeniedException Aufrufer ist Mitglied, aber weder Owner noch Admin (403)
+   * @throws org.mwolff.manban.project.application.ProjectNotFoundException Aufrufer hat keine echte
+   *     Mitgliedschaft (404)
+   */
+  @Transactional
+  public void kitZugangWiderrufen(long userId, long tokenId) {
+    AccessToken zugang =
+        tokens
+            .findById(tokenId)
+            .filter(t -> t.art() == AccessTokenArt.KIT)
+            .orElseThrow(AccessTokenNotFoundException::new);
+    permissions.requireEchterOwnerOderAdmin(userId, gebunden(zugang.projectId()));
+    tokens.markRevoked(tokenId);
+  }
+
+  private @Nullable String anlegerName(@Nullable Long createdBy) {
+    return createdBy == null
+        ? null
+        : users.findById(createdBy).map(UserSummary::displayName).orElse(null);
+  }
+
+  /**
    * Je Board aller Projekte, in denen der Aufrufer einen App-Zugang halten darf (echter Owner,
    * Admin oder Kunde), eine Zeile mit seinem eigenen Zugang oder ohne Zugang (Plan #2100, E8; Plan
    * #2206, E3, E4). Einem echten Owner oder Admin folgen darunter die Zugänge der anderen Personen
@@ -317,7 +416,8 @@ public class AccessTokenService {
           null,
           false,
           null,
-          null);
+          null,
+          AccessTokenArt.APP);
     }
     return new AppZugangZeile(
         zugang.requireId(),
@@ -328,7 +428,8 @@ public class AccessTokenService {
         inhaberName(zugang).orElse(null),
         zugang.userId() == userId,
         zugang.createdAt(),
-        zugang.lastUsedAt());
+        zugang.lastUsedAt(),
+        AccessTokenArt.APP);
   }
 
   /**
@@ -387,10 +488,10 @@ public class AccessTokenService {
     return users.findById(zugang.userId()).map(UserSummary::displayName);
   }
 
-  /** Ein Zugang der App ist immer an Projekt und Board gebunden (V70, {@code art = 'APP'}). */
+  /** Ein Zugang der App oder des Kits ist immer an Projekt und Board gebunden (V70, V84). */
   private static long gebunden(@Nullable Long wert) {
     if (wert == null) {
-      throw new IllegalStateException("Zugang der App ohne Bindung");
+      throw new IllegalStateException("Zugang ohne Bindung");
     }
     return wert;
   }
@@ -437,7 +538,8 @@ public class AccessTokenService {
                   t.projectId(),
                   t.boardId(),
                   t.displayName(),
-                  t.art() == AccessTokenArt.APP);
+                  t.art() == AccessTokenArt.APP,
+                  t.art() == AccessTokenArt.KIT);
             });
   }
 
@@ -515,7 +617,36 @@ public class AccessTokenService {
               description =
                   "Letzte Nutzung, minutengenau; null, solange das Token nie benutzt wurde.")
           @Nullable Instant lastUsedAt,
-      @Schema(description = "Ob das Token widerrufen ist.", example = "false") boolean revoked) {}
+      @Schema(description = "Ob das Token widerrufen ist.", example = "false") boolean revoked,
+      @Schema(
+              description = "Art des Zugangs; in dieser Liste immer STANDARD.",
+              example = "STANDARD")
+          AccessTokenArt art) {}
+
+  /**
+   * Ein Zugang des Kits in der Verwaltung des Projekts (Issue #2313), ohne Hash und Klartext;
+   * {@code lastUsedAt} ist minutengenau.
+   */
+  @Schema(description = "Ein Zugang des Kits, ohne Klartext.")
+  public record KitZugangView(
+      @Schema(description = "Interne ID des Zugangs.", example = "12") Long id,
+      @Schema(description = "Name des Zugangs.", example = "Rechner im Keller") String name,
+      @Schema(description = "Interne ID des Projekts.", example = "1") Long projectId,
+      @Schema(description = "Board, an das der Zugang gebunden ist.", example = "3") Long boardId,
+      @Schema(description = "Name des Boards; null, wenn es nicht mehr sichtbar ist.")
+          @Nullable String boardName,
+      @Schema(
+              description =
+                  "Anzeigename der Person, die den Zugang angelegt hat; null, wenn ihr Konto"
+                      + " nicht mehr besteht. Der Zugang gehört ihr nicht.",
+              example = "Erika Muster")
+          @Nullable String angelegtVon,
+      @Schema(description = "Zeitpunkt der Anlage.") Instant createdAt,
+      @Schema(description = "Letzte Nutzung, minutengenau; null, wenn nie benutzt.")
+          @Nullable Instant lastUsedAt,
+      @Schema(description = "Ob der Zugang widerrufen ist.", example = "false") boolean revoked,
+      @Schema(description = "Art des Zugangs; in dieser Liste immer KIT.", example = "KIT")
+          AccessTokenArt art) {}
 
   /**
    * Ein Board der Liste mit seinem Projekt und ob der Aufrufer dort fremde Zugänge verwaltet; nur
@@ -541,5 +672,7 @@ public class AccessTokenService {
           boolean eigener,
       @Schema(description = "Zeitpunkt der Anlage; null ohne Zugang.") @Nullable Instant createdAt,
       @Schema(description = "Letzte Nutzung, minutengenau; null, wenn nie benutzt.")
-          @Nullable Instant lastUsedAt) {}
+          @Nullable Instant lastUsedAt,
+      @Schema(description = "Art des Zugangs; in dieser Liste immer APP.", example = "APP")
+          AccessTokenArt art) {}
 }

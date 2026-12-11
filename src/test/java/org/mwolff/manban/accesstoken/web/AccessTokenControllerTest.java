@@ -13,6 +13,8 @@ import org.mwolff.manban.accesstoken.application.AccessTokenService;
 import org.mwolff.manban.accesstoken.application.AccessTokenService.AccessTokenView;
 import org.mwolff.manban.accesstoken.application.AccessTokenService.AppZugangZeile;
 import org.mwolff.manban.accesstoken.application.AccessTokenService.CreatedAccessToken;
+import org.mwolff.manban.accesstoken.application.AccessTokenService.KitZugangView;
+import org.mwolff.manban.accesstoken.domain.AccessTokenArt;
 
 /** Unit-Tests des dünnen HTTP-Adapters für die Token-Verwaltung (Service gemockt). */
 class AccessTokenControllerTest {
@@ -44,7 +46,9 @@ class AccessTokenControllerTest {
   void list_delegatesToService() {
     // Given
     List<AccessTokenView> views =
-        List.of(new AccessTokenView(1L, "CI", null, null, Instant.EPOCH, null, false));
+        List.of(
+            new AccessTokenView(
+                1L, "CI", null, null, Instant.EPOCH, null, false, AccessTokenArt.STANDARD));
     when(service.list(3L)).thenReturn(views);
 
     // When
@@ -67,7 +71,9 @@ class AccessTokenControllerTest {
   void listApp_delegatesToService() {
     // Given
     List<AppZugangZeile> zeilen =
-        List.of(new AppZugangZeile(null, 7L, "Projekt", 9L, "Board", null, false, null, null));
+        List.of(
+            new AppZugangZeile(
+                null, 7L, "Projekt", 9L, "Board", null, false, null, null, AccessTokenArt.APP));
     when(service.appZugaengeAuflisten(3L)).thenReturn(zeilen);
 
     // When
@@ -111,5 +117,53 @@ class AccessTokenControllerTest {
 
     // Then
     verify(service).appZugangWiderrufen(3L, 5L);
+  }
+
+  @Test
+  void listKit_delegatesToService() {
+    // Given
+    List<KitZugangView> zugaenge =
+        List.of(
+            new KitZugangView(
+                4L,
+                "Rechner",
+                7L,
+                9L,
+                "Board",
+                "Erika",
+                Instant.EPOCH,
+                null,
+                false,
+                AccessTokenArt.KIT));
+    when(service.kitZugaengeAuflisten(3L, 7L)).thenReturn(zugaenge);
+
+    // When
+    List<KitZugangView> result = controller.listKit(3L, 7L);
+
+    // Then
+    assertThat(result).isSameAs(zugaenge);
+  }
+
+  @Test
+  void createKit_delegatesToServiceAndReturnsResult() {
+    // Given
+    CreatedAccessToken created = new CreatedAccessToken(4L, "Rechner", "tk_kit");
+    var request = new AccessTokenController.CreateKitZugangRequest(7L, 9L, "Rechner");
+    when(service.kitZugangAnlegen(3L, 7L, 9L, "Rechner")).thenReturn(created);
+
+    // When
+    CreatedAccessToken result = controller.createKit(3L, request);
+
+    // Then
+    assertThat(result).isSameAs(created);
+  }
+
+  @Test
+  void revokeKit_delegatesToService() {
+    // When
+    controller.revokeKit(3L, 4L);
+
+    // Then
+    verify(service).kitZugangWiderrufen(3L, 4L);
   }
 }

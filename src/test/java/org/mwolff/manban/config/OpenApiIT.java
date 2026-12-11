@@ -80,6 +80,7 @@ class OpenApiIT extends AbstractIntegrationTest {
   private static final List<String> VERLAESSLICH_ZUM_START =
       List.of(
           "DELETE /api/kanban/items/{id}/labels",
+          "GET /api/kanban/access",
           "GET /api/kanban/deployments/latest",
           "GET /api/kanban/epics",
           "GET /api/kanban/items",

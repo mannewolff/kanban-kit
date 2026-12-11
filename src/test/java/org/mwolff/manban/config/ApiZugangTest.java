@@ -25,6 +25,9 @@ class ApiZugangTest {
     "/api/language, OEFFENTLICH",
     "/api/access-tokens, NUR_SESSION",
     "/api/access-tokens/{id}, NUR_SESSION",
+    // Zugänge des Kits (Issue #2313, Plan #2310 E13): von der bestehenden Gruppe abgedeckt.
+    "/api/access-tokens/kit, NUR_SESSION",
+    "/api/access-tokens/kit/{id}, NUR_SESSION",
     "/api/admin/users, NUR_SESSION",
     "/api/admin/bootstrap, NUR_SESSION",
     "/api/admin/language, NUR_SESSION",
@@ -51,6 +54,7 @@ class ApiZugangTest {
     "/api/kanban/items, NUR_PROJEKT_TOKEN",
     "/api/kanban/night-runs, NUR_PROJEKT_TOKEN",
     "/api/kanban/labels, NUR_PROJEKT_TOKEN",
+    "/api/kanban/access, NUR_PROJEKT_TOKEN",
     "/api/me, SESSION_ODER_UNGEBUNDENES_TOKEN",
     "/api/cards/{cardId}, SESSION_ODER_UNGEBUNDENES_TOKEN",
     "/api/auth/me, SESSION_ODER_UNGEBUNDENES_TOKEN",

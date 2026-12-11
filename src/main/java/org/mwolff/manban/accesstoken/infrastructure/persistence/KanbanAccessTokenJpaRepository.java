@@ -30,6 +30,9 @@ interface KanbanAccessTokenJpaRepository extends JpaRepository<KanbanAccessToken
   List<KanbanAccessTokenEntity> findByBoardIdInAndArtAndRevokedFalse(
       Collection<Long> boardIds, AccessTokenArt art);
 
+  List<KanbanAccessTokenEntity> findByProjectIdAndArtOrderByIdAsc(
+      Long projectId, AccessTokenArt art);
+
   /**
    * Stempelt die Nutzung — aber nur, solange das Token nicht widerrufen ist. Die Bedingung wird von
    * PostgreSQL nach dem Warten auf die Zeilensperre neu ausgewertet: Ein parallel committeter

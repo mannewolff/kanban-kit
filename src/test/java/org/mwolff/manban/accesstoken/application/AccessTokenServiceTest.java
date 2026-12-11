@@ -24,6 +24,7 @@ import org.mockito.InOrder;
 import org.mwolff.manban.accesstoken.domain.AccessToken;
 import org.mwolff.manban.accesstoken.domain.AccessTokenArt;
 import org.mwolff.manban.accesstoken.infrastructure.InMemoryLastUsedStampThrottle;
+import org.mwolff.manban.auth.application.KitKontoService;
 import org.mwolff.manban.auth.application.UserLookup;
 import org.mwolff.manban.auth.application.UserSummary;
 import org.mwolff.manban.board.application.BoardService;
@@ -52,10 +53,15 @@ import org.springframework.dao.DataIntegrityViolationException;
 // dazu; je Fall eine kleine Testmethode bleibt lesbarer als ein Zerschneiden nach Methodenzahl.
 // PMD.CyclomaticComplexity: Die Summe über diese Methoden; mit dem Zugang des Kunden (Issue #2212)
 // überschreitet sie die Schwelle, die einzelne Methode bleibt bei höchstens 2.
-@SuppressWarnings({"PMD.TooManyMethods", "PMD.CyclomaticComplexity"})
+// PMD.CouplingBetweenObjects: Mit dem Zugang des Kits (Issue #2313) kommt KitKontoService als
+// weiterer Port des Dienstes dazu; der Test spiegelt die Abhängigkeiten des Dienstes.
+@SuppressWarnings({"PMD.TooManyMethods", "PMD.CyclomaticComplexity", "PMD.CouplingBetweenObjects"})
 class AccessTokenServiceTest {
 
   private static final Instant FIXED = Instant.parse("2026-01-02T03:04:05Z");
+
+  /** ID des technischen Kontos „Kit“ (Issue #2312). */
+  private static final long KIT_KONTO = 99L;
 
   private AccessTokenRepository tokens;
   private TokenCryptoPort crypto;
@@ -63,11 +69,29 @@ class AccessTokenServiceTest {
   private PermissionChecker permissions;
   private ProjectService projects;
   private UserLookup users;
+  private KitKontoService kitKonto;
   private MutableClock clock;
   private AccessTokenService service;
 
   private static AccessToken token(long id, long userId, boolean revoked) {
     return new AccessToken(id, userId, null, null, "CI", "hash", "CI", FIXED, null, revoked);
+  }
+
+  /** Ein Zugang des Kits am Board 20 des Projekts 5, angelegt von Person 1 (Issue #2313). */
+  private static AccessToken kitZugang(long id) {
+    return new AccessToken(
+        id,
+        KIT_KONTO,
+        5L,
+        20L,
+        "Rechner",
+        "hash",
+        "Rechner",
+        FIXED,
+        null,
+        false,
+        AccessTokenArt.KIT,
+        1L);
   }
 
   private static AccessToken appZugang(long id) {
@@ -89,6 +113,8 @@ class AccessTokenServiceTest {
     projects = mock(ProjectService.class);
     users = mock(UserLookup.class);
     when(users.istAktiv(anyLong())).thenReturn(true);
+    kitKonto = mock(KitKontoService.class);
+    when(kitKonto.kitKontoId()).thenReturn(KIT_KONTO);
     clock = new MutableClock(FIXED);
     ObjectProvider<AccessTokenService> self =
         new ObjectProvider<>() {
@@ -105,6 +131,7 @@ class AccessTokenServiceTest {
             permissions,
             projects,
             users,
+            kitKonto,
             clock,
             new InMemoryLastUsedStampThrottle(),
             self);
@@ -924,7 +951,7 @@ class AccessTokenServiceTest {
 
   private static AccessTokenService.AppZugangZeile leereZeile(long boardId, String boardName) {
     return new AccessTokenService.AppZugangZeile(
-        null, 5L, "Alpha", boardId, boardName, null, false, null, null);
+        null, 5L, "Alpha", boardId, boardName, null, false, null, null, AccessTokenArt.APP);
   }
 
   @Test
@@ -939,7 +966,16 @@ class AccessTokenServiceTest {
     assertThat(zeilen.get(0))
         .isEqualTo(
             new AccessTokenService.AppZugangZeile(
-                3L, 5L, "Alpha", 20L, "Mit Zugang", "Erika Inhaber", true, FIXED, null));
+                3L,
+                5L,
+                "Alpha",
+                20L,
+                "Mit Zugang",
+                "Erika Inhaber",
+                true,
+                FIXED,
+                null,
+                AccessTokenArt.APP));
   }
 
   @Test
@@ -967,7 +1003,16 @@ class AccessTokenServiceTest {
         .containsExactly(
             leereZeile(20L, "Mit Zugang"),
             new AccessTokenService.AppZugangZeile(
-                3L, 5L, "Alpha", 20L, "Mit Zugang", "Erika Inhaber", false, FIXED, null),
+                3L,
+                5L,
+                "Alpha",
+                20L,
+                "Mit Zugang",
+                "Erika Inhaber",
+                false,
+                FIXED,
+                null,
+                AccessTokenArt.APP),
             leereZeile(21L, "Ohne Zugang"));
   }
 
@@ -999,7 +1044,16 @@ class AccessTokenServiceTest {
     assertThat(zeilen)
         .containsExactly(
             new AccessTokenService.AppZugangZeile(
-                4L, 5L, "Alpha", 20L, "Mit Zugang", "Karl Kunde", true, FIXED, null),
+                4L,
+                5L,
+                "Alpha",
+                20L,
+                "Mit Zugang",
+                "Karl Kunde",
+                true,
+                FIXED,
+                null,
+                AccessTokenArt.APP),
             leereZeile(21L, "Ohne Zugang"));
   }
 
@@ -1126,6 +1180,274 @@ class AccessTokenServiceTest {
   }
 
   /** Simuliert die DB: vergibt beim ersten Speichern eine ID (Issue #0080). */
+  @Test
+  void appZugaengeAuflisten_nenntJederZeileDieArtApp() {
+    // Given
+    when(projects.listAccessible(1L)).thenReturn(List.of(new AccessibleProject(5L, "Alpha")));
+    when(permissions.istEchterAppInhaber(1L, 5L)).thenReturn(true);
+    when(boardService.listBoards(1L, 5L))
+        .thenReturn(List.of(new BoardView(20L, 5L, "Entwicklung", FIXED, List.of())));
+    when(tokens.findWirksameAppZugaenge(List.of(20L))).thenReturn(List.of(appZugang(4L)));
+
+    // When
+    List<AccessTokenService.AppZugangZeile> zeilen = service.appZugaengeAuflisten(1L);
+
+    // Then
+    assertThat(zeilen)
+        .extracting(AccessTokenService.AppZugangZeile::art)
+        .containsOnly(AccessTokenArt.APP);
+  }
+
+  // --- Zugang des Kits (Issue #2313, Plan #2310 E1, E13, E16) ---------------------------------
+
+  @Test
+  void list_omitsTokensOfKindKit() {
+    // Given
+    when(tokens.findByUserId(1L)).thenReturn(List.of(kitZugang(4L), token(3L, 1L, false)));
+
+    // When
+    List<AccessTokenService.AccessTokenView> views = service.list(1L);
+
+    // Then
+    assertThat(views)
+        .singleElement()
+        .extracting(AccessTokenService.AccessTokenView::id)
+        .isEqualTo(3L);
+  }
+
+  @Test
+  void list_nenntDieArt() {
+    // Given
+    when(tokens.findByUserId(1L)).thenReturn(List.of(token(3L, 1L, false)));
+
+    // When
+    List<AccessTokenService.AccessTokenView> views = service.list(1L);
+
+    // Then
+    assertThat(views)
+        .singleElement()
+        .extracting(AccessTokenService.AccessTokenView::art)
+        .isEqualTo(AccessTokenArt.STANDARD);
+  }
+
+  @Test
+  void kitZugangAnlegen_legtDenZugangUnterDemKitKontoAn() {
+    // Given
+    when(boardService.findProjectId(20L)).thenReturn(Optional.of(5L));
+    when(crypto.generate()).thenReturn(new GeneratedToken("tk_kit", "hash-kit"));
+    when(tokens.save(any(AccessToken.class))).thenAnswer(inv -> saved(inv.getArgument(0)));
+
+    // When
+    AccessTokenService.CreatedAccessToken created =
+        service.kitZugangAnlegen(1L, 5L, 20L, "Rechner");
+
+    // Then
+    ArgumentCaptor<AccessToken> captor = ArgumentCaptor.forClass(AccessToken.class);
+    verify(tokens).save(captor.capture());
+    AccessToken gespeichert = captor.getValue();
+    assertThat(gespeichert.art()).isEqualTo(AccessTokenArt.KIT);
+    assertThat(gespeichert.userId()).isEqualTo(KIT_KONTO);
+    assertThat(gespeichert.createdBy()).isEqualTo(1L);
+    assertThat(gespeichert.projectId()).isEqualTo(5L);
+    assertThat(gespeichert.boardId()).isEqualTo(20L);
+    assertThat(gespeichert.name()).isEqualTo("Rechner");
+    assertThat(gespeichert.displayName()).isEqualTo("Rechner");
+    assertThat(gespeichert.tokenHash()).isEqualTo("hash-kit");
+    assertThat(gespeichert.createdAt()).isEqualTo(FIXED);
+    assertThat(gespeichert.revoked()).isFalse();
+    assertThat(created.plaintext()).isEqualTo("tk_kit");
+    assertThat(created.name()).isEqualTo("Rechner");
+    assertThat(created.id()).isEqualTo(7L);
+  }
+
+  @Test
+  void kitZugangAnlegen_prueftDieRolleVorDemBoard() {
+    // Given
+    doThrow(new ProjectAccessDeniedException())
+        .when(permissions)
+        .requireEchterOwnerOderAdmin(1L, 5L);
+
+    // When / Then
+    assertThatThrownBy(() -> service.kitZugangAnlegen(1L, 5L, 20L, "Rechner"))
+        .isInstanceOf(ProjectAccessDeniedException.class);
+    verify(boardService, never()).findProjectId(anyLong());
+    verify(tokens, never()).save(any());
+    verify(kitKonto, never()).kitKontoId();
+  }
+
+  @Test
+  void kitZugangAnlegen_weistEinBoardEinesAnderenProjektsAb() {
+    // Given
+    when(boardService.findProjectId(20L)).thenReturn(Optional.of(6L));
+
+    // When / Then
+    assertThatThrownBy(() -> service.kitZugangAnlegen(1L, 5L, 20L, "Rechner"))
+        .isInstanceOf(InvalidTokenBindingException.class);
+    verify(tokens, never()).save(any());
+  }
+
+  @Test
+  void kitZugaengeAuflisten_liefertDieZugaengeDesProjektsMitArtBoardUndPerson() {
+    // Given
+    when(tokens.findKitZugaenge(5L)).thenReturn(List.of(kitZugang(4L)));
+    when(boardService.listBoards(1L, 5L))
+        .thenReturn(List.of(new BoardView(20L, 5L, "Entwicklung", FIXED, List.of())));
+    when(users.findById(1L))
+        .thenReturn(Optional.of(new UserSummary(1L, "erika@example.com", "Erika Muster", true)));
+
+    // When
+    List<AccessTokenService.KitZugangView> zugaenge = service.kitZugaengeAuflisten(1L, 5L);
+
+    // Then
+    verify(permissions).requireEchterOwnerOderAdmin(1L, 5L);
+    assertThat(zugaenge)
+        .singleElement()
+        .satisfies(
+            z -> {
+              assertThat(z.id()).isEqualTo(4L);
+              assertThat(z.name()).isEqualTo("Rechner");
+              assertThat(z.projectId()).isEqualTo(5L);
+              assertThat(z.boardId()).isEqualTo(20L);
+              assertThat(z.boardName()).isEqualTo("Entwicklung");
+              assertThat(z.angelegtVon()).isEqualTo("Erika Muster");
+              assertThat(z.createdAt()).isEqualTo(FIXED);
+              assertThat(z.lastUsedAt()).isNull();
+              assertThat(z.revoked()).isFalse();
+              assertThat(z.art()).isEqualTo(AccessTokenArt.KIT);
+            });
+  }
+
+  @Test
+  void kitZugaengeAuflisten_ohneBekanntePersonUndBoardBleibenDieNamenLeer() {
+    // Given
+    AccessToken ohneAnleger =
+        new AccessToken(
+            4L,
+            KIT_KONTO,
+            5L,
+            20L,
+            "Rechner",
+            "hash",
+            "Rechner",
+            FIXED,
+            null,
+            true,
+            AccessTokenArt.KIT,
+            null);
+    when(tokens.findKitZugaenge(5L)).thenReturn(List.of(ohneAnleger));
+    when(boardService.listBoards(1L, 5L)).thenReturn(List.of());
+
+    // When
+    List<AccessTokenService.KitZugangView> zugaenge = service.kitZugaengeAuflisten(1L, 5L);
+
+    // Then
+    assertThat(zugaenge)
+        .singleElement()
+        .satisfies(
+            z -> {
+              assertThat(z.boardName()).isNull();
+              assertThat(z.angelegtVon()).isNull();
+              assertThat(z.revoked()).isTrue();
+            });
+  }
+
+  @Test
+  void kitZugaengeAuflisten_weistOhneRolleAb() {
+    // Given
+    doThrow(new ProjectAccessDeniedException())
+        .when(permissions)
+        .requireEchterOwnerOderAdmin(1L, 5L);
+
+    // When / Then
+    assertThatThrownBy(() -> service.kitZugaengeAuflisten(1L, 5L))
+        .isInstanceOf(ProjectAccessDeniedException.class);
+    verify(tokens, never()).findKitZugaenge(anyLong());
+  }
+
+  @Test
+  void kitZugangWiderrufen_widerruftNachDerRollenpruefung() {
+    // Given
+    when(tokens.findById(4L)).thenReturn(Optional.of(kitZugang(4L)));
+
+    // When
+    service.kitZugangWiderrufen(1L, 4L);
+
+    // Then
+    InOrder reihenfolge = inOrder(permissions, tokens);
+    reihenfolge.verify(permissions).requireEchterOwnerOderAdmin(1L, 5L);
+    reihenfolge.verify(tokens).markRevoked(4L);
+  }
+
+  @Test
+  void kitZugangWiderrufen_weistOhneRolleAb() {
+    // Given
+    when(tokens.findById(4L)).thenReturn(Optional.of(kitZugang(4L)));
+    doThrow(new ProjectAccessDeniedException())
+        .when(permissions)
+        .requireEchterOwnerOderAdmin(2L, 5L);
+
+    // When / Then
+    assertThatThrownBy(() -> service.kitZugangWiderrufen(2L, 4L))
+        .isInstanceOf(ProjectAccessDeniedException.class);
+    verify(tokens, never()).markRevoked(anyLong());
+  }
+
+  @Test
+  void kitZugangWiderrufen_kenntKeinenZugangEinerAnderenArt() {
+    // Given
+    when(tokens.findById(4L)).thenReturn(Optional.of(appZugang(4L)));
+
+    // When / Then
+    assertThatThrownBy(() -> service.kitZugangWiderrufen(1L, 4L))
+        .isInstanceOf(AccessTokenNotFoundException.class);
+    verify(tokens, never()).markRevoked(anyLong());
+  }
+
+  @Test
+  void kitZugangWiderrufen_meldetUnbekanntenZugang() {
+    // Given
+    when(tokens.findById(4L)).thenReturn(Optional.empty());
+
+    // When / Then
+    assertThatThrownBy(() -> service.kitZugangWiderrufen(1L, 4L))
+        .isInstanceOf(AccessTokenNotFoundException.class);
+  }
+
+  @Test
+  void resolveBinding_setztKitZugang_fuerTokenDerArtKit() {
+    // Given
+    when(crypto.hash("tk_kit")).thenReturn("hash");
+    when(tokens.findByTokenHash("hash")).thenReturn(Optional.of(kitZugang(4L)));
+
+    // When
+    Optional<KanbanPrincipal> principal = service.resolveBinding("tk_kit");
+
+    // Then
+    assertThat(principal)
+        .get()
+        .satisfies(
+            p -> {
+              assertThat(p.kitZugang()).isTrue();
+              assertThat(p.appZugang()).isFalse();
+              assertThat(p.userId()).isEqualTo(KIT_KONTO);
+              assertThat(p.tokenName()).isEqualTo("Rechner");
+            });
+    verify(permissions, never()).istEchterAppInhaber(anyLong(), anyLong());
+  }
+
+  @Test
+  void resolveBinding_laesstKitZugangUnset_fuerTokenDerArtStandard() {
+    // Given
+    when(crypto.hash("tk")).thenReturn("hash");
+    when(tokens.findByTokenHash("hash")).thenReturn(Optional.of(token(3L, 1L, false)));
+
+    // When
+    Optional<KanbanPrincipal> principal = service.resolveBinding("tk");
+
+    // Then
+    assertThat(principal).get().extracting(KanbanPrincipal::kitZugang).isEqualTo(false);
+  }
+
   private static AccessToken saved(AccessToken t) {
     if (t.id() != null) {
       return t;

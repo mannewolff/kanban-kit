@@ -15,6 +15,7 @@ import org.mwolff.manban.accesstoken.application.AccessTokenService;
 import org.mwolff.manban.accesstoken.application.AccessTokenService.AccessTokenView;
 import org.mwolff.manban.accesstoken.application.AccessTokenService.AppZugangZeile;
 import org.mwolff.manban.accesstoken.application.AccessTokenService.CreatedAccessToken;
+import org.mwolff.manban.accesstoken.application.AccessTokenService.KitZugangView;
 import org.mwolff.manban.common.web.api.ApiSchemas;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -40,14 +42,19 @@ import org.springframework.web.bind.annotation.RestController;
             + " an ein Board gebundenes Token (Projekt-Token) gilt nur für das Kanban-kompatible"
             + " Einliefern unter /api/kanban/** und adressiert dort genau sein Board. Der Zugang"
             + " der App ist ein an ein Board gebundenes Token der Desktop-App: Je Board gibt es"
-            + " höchstens einen wirksamen, verwaltet wird er unter /api/access-tokens/app."
-            + " Verwaltet werden Tokens nur mit einer Anmeldung, nicht mit einem Token.")
+            + " höchstens einen wirksamen, verwaltet wird er unter /api/access-tokens/app. Ein"
+            + " Zugang des Kits ist an ein Board gebunden und gehört keinem Menschen; Owner und"
+            + " Admin des Projekts verwalten ihn unter /api/access-tokens/kit. Jede Liste nennt"
+            + " die Art des Zugangs. Verwaltet werden Tokens nur mit einer Anmeldung, nicht mit"
+            + " einem Token.")
 @RestController
 @RequestMapping("/api/access-tokens")
 class AccessTokenController {
 
   private static final String KEINE_ROLLE =
       "Der Aufrufer ist Mitglied des Projekts, aber weder Admin noch Owner.";
+  private static final String KEIN_MITGLIED =
+      "Der Aufrufer hat im Projekt keine eigene Mitgliedschaft, auch nicht als Plattform-Admin.";
   private static final String KEIN_ZUGANG =
       "Den Zugang der App gibt es nicht, oder der Aufrufer ist nicht Mitglied des Projekts.";
 
@@ -98,8 +105,9 @@ class AccessTokenController {
   @Operation(
       summary = "Eigene Tokens auflisten",
       description =
-          "Liefert die Tokens des Aufrufers samt Bindung und Nutzung, ohne Klartext. Auch"
-              + " widerrufene Tokens stehen in der Liste.")
+          "Liefert die gewöhnlichen Tokens des Aufrufers samt Bindung, Nutzung und Art, ohne"
+              + " Klartext. Auch widerrufene Tokens stehen in der Liste. Zugänge der App und des"
+              + " Kits stehen in ihren eigenen Listen.")
   @ApiResponse(responseCode = "200", description = "Die Tokens des Aufrufers.")
   @GetMapping
   List<AccessTokenView> list(@AuthenticationPrincipal Long userId) {
@@ -249,6 +257,106 @@ class AccessTokenController {
     accessTokens.appZugangWiderrufen(userId, id);
   }
 
+  @Operation(
+      summary = "Zugänge des Kits auflisten",
+      description =
+          "Liefert die Zugänge des Kits an den Boards des Projekts samt Board, anlegender Person,"
+              + " Nutzung und Art, ohne Klartext. Auch widerrufene Zugänge stehen in der Liste."
+              + " Verlangt die eigene Rolle Admin oder Owner im Projekt; ein Plattform-Admin ohne"
+              + " Projektrolle wird abgewiesen.")
+  @ApiResponse(responseCode = "200", description = "Die Zugänge des Kits im Projekt.")
+  @ApiResponse(
+      responseCode = "403",
+      description = KEINE_ROLLE,
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "404",
+      description = KEIN_MITGLIED,
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @GetMapping("/kit")
+  List<KitZugangView> listKit(
+      @AuthenticationPrincipal Long userId,
+      @Parameter(description = "Interne ID des Projekts.", example = "1") @RequestParam
+          long projectId) {
+    return accessTokens.kitZugaengeAuflisten(userId, projectId);
+  }
+
+  @Operation(
+      summary = "Zugang des Kits anlegen",
+      description =
+          "Legt einen Zugang des Kits für ein Board an. Er gehört keinem Menschen: Inhaber ist das"
+              + " technische Konto Kit, die anlegende Person wird nur vermerkt. Er gilt bis zum"
+              + " Widerruf, auch wenn die anlegende Person das Projekt verlässt. Je Board gibt es"
+              + " beliebig viele. Der Klartext steht nur in dieser einen Antwort. Verlangt die"
+              + " eigene Rolle Admin oder Owner im Projekt.")
+  @ApiResponse(responseCode = "201", description = "Der Zugang mit seinem Klartext.")
+  @ApiResponse(
+      responseCode = "400",
+      description =
+          "Ungültige Eingabe: projectId, boardId oder name fehlt, name ist länger als 120"
+              + " Zeichen, oder das Board gehört nicht zum Projekt.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "403",
+      description = KEINE_ROLLE,
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "404",
+      description = KEIN_MITGLIED,
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @PostMapping("/kit")
+  @ResponseStatus(HttpStatus.CREATED)
+  CreatedAccessToken createKit(
+      @AuthenticationPrincipal Long userId, @Valid @RequestBody CreateKitZugangRequest request) {
+    return accessTokens.kitZugangAnlegen(
+        userId, request.projectId(), request.boardId(), request.name());
+  }
+
+  @Operation(
+      summary = "Zugang des Kits widerrufen",
+      description =
+          "Widerruft den Zugang endgültig; danach weist der Leitstand ihn ab. Das darf jeder, der"
+              + " im Projekt selbst Admin oder Owner ist. Ein schon widerrufener Zugang bleibt"
+              + " widerrufen.")
+  @ApiResponse(responseCode = "204", description = "Der Zugang ist widerrufen.")
+  @ApiResponse(
+      responseCode = "403",
+      description = KEINE_ROLLE,
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "404",
+      description =
+          "Den Zugang des Kits gibt es nicht, oder der Aufrufer ist nicht Mitglied des Projekts.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @DeleteMapping("/kit/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void revokeKit(
+      @AuthenticationPrincipal Long userId,
+      @Parameter(description = "Interne ID des Zugangs.", example = "12") @PathVariable long id) {
+    accessTokens.kitZugangWiderrufen(userId, id);
+  }
+
   /**
    * {@code projectId}/{@code boardId} sind optional: sind beide gesetzt, wird das Token an dieses
    * Board gebunden (Kanban-Compat-API). Beide leer = ungebundenes Token.
@@ -274,4 +382,16 @@ class AccessTokenController {
       @Schema(description = "Projekt des Boards.", example = "1") @NotNull Long projectId,
       @Schema(description = "Board, für das der Zugang gilt.", example = "3") @NotNull
           Long boardId) {}
+
+  /** Board und Name eines neuen Zugangs des Kits. */
+  @Schema(description = "Projekt, Board und Name eines neuen Zugangs des Kits.")
+  record CreateKitZugangRequest(
+      @Schema(description = "Projekt des Boards.", example = "1") @NotNull Long projectId,
+      @Schema(description = "Board, für das der Zugang gilt.", example = "3") @NotNull Long boardId,
+      @Schema(
+              description = "Name zur Wiedererkennung, höchstens 120 Zeichen.",
+              example = "Rechner im Keller")
+          @NotBlank
+          @Size(max = 120)
+          String name) {}
 }

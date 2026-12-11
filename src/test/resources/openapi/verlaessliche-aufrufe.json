@@ -26,6 +26,23 @@
     },
     "abgekuendigtSeit" : null
   }, {
+    "pfad" : "/api/kanban/access",
+    "methode" : "GET",
+    "parameter" : [ ],
+    "rumpf" : null,
+    "erfolg" : {
+      "200" : {
+        "content" : {
+          "application/json" : {
+            "schema" : {
+              "$ref" : "#/components/schemas/ZugangAuskunft"
+            }
+          }
+        }
+      }
+    },
+    "abgekuendigtSeit" : null
+  }, {
     "pfad" : "/api/kanban/deployments/latest",
     "methode" : "GET",
     "parameter" : [ ],
@@ -1851,6 +1868,15 @@
         }
       },
       "required" : [ "title" ],
+      "type" : "object"
+    },
+    "ZugangAuskunft" : {
+      "properties" : {
+        "kind" : {
+          "enum" : [ "KIT", "STANDARD", "APP" ],
+          "type" : "string"
+        }
+      },
       "type" : "object"
     }
   }

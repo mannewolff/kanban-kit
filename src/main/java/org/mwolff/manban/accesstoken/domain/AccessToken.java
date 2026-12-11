@@ -32,6 +32,8 @@ import org.mwolff.manban.common.Identifiable;
  *     dem letzten Aufruf zurückliegt, ist daher kein Fehler.
  * @param revoked ob das Token widerrufen wurde
  * @param art Art des Tokens (Plan #2100, E1)
+ * @param createdBy Person, die einen Zugang des Kits angelegt hat (Issue #2313, Plan #2310 E16);
+ *     bei den übrigen Arten {@code null}, ebenso nach dem Löschen ihres Kontos
  */
 public record AccessToken(
     @Nullable Long id,
@@ -44,8 +46,37 @@ public record AccessToken(
     Instant createdAt,
     @Nullable Instant lastUsedAt,
     boolean revoked,
-    AccessTokenArt art)
+    AccessTokenArt art,
+    @Nullable Long createdBy)
     implements Identifiable {
+
+  /** Ohne anlegende Person: die Arten STANDARD und APP (Issue #2313). */
+  public AccessToken(
+      @Nullable Long id,
+      Long userId,
+      @Nullable Long projectId,
+      @Nullable Long boardId,
+      String name,
+      String tokenHash,
+      String displayName,
+      Instant createdAt,
+      @Nullable Instant lastUsedAt,
+      boolean revoked,
+      AccessTokenArt art) {
+    this(
+        id,
+        userId,
+        projectId,
+        boardId,
+        name,
+        tokenHash,
+        displayName,
+        createdAt,
+        lastUsedAt,
+        revoked,
+        art,
+        null);
+  }
 
   /** Gewöhnliches Token: die bisherige Parameterliste, damit Aufrufer unverändert bleiben (E3). */
   public AccessToken(

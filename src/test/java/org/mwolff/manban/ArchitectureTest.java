@@ -370,7 +370,10 @@ class ArchitectureTest {
           // KontoGesperrtEvent ist Vertrag (Issue #2104, Plan #2100 E4): accesstoken widerruft
           // darauf die Zugaenge der App, ohne dass auth das Modul kennt — analog
           // ProjectCreatedEvent.
-          "KontoGesperrtEvent");
+          "KontoGesperrtEvent",
+          // KitKontoService ist Vertrag (Issue #2313, Plan #2310 E1): accesstoken legt die Zugaenge
+          // des Kits unter dem technischen Konto an, ohne dass auth das Modul kennt.
+          "KitKontoService");
 
   // --- Modul-Grenze: project-Fassade (Issue #461, Whitelist seit #470) ------------------------
   // Die Projekt-/Mitgliedschafts-Persistenz-Ports sind modulintern. card darf vom project-Modul
