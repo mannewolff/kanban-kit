@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,8 +16,31 @@ import { fileURLToPath } from 'node:url';
 
 const HIER = dirname(fileURLToPath(import.meta.url));
 const WURZEL = join(HIER, '..');
-const einstellungen = JSON.parse(readFileSync(join(WURZEL, '.claude', 'settings.json'), 'utf-8'));
-const freigaben = einstellungen.sandbox?.filesystem?.allowWrite ?? [];
+
+/** Die Eintraege von `sandbox.filesystem.allowWrite` einer Einstellungsdatei; fehlt sie, keine. */
+function freigabenAus(datei) {
+  if (!existsSync(datei)) return [];
+  return JSON.parse(readFileSync(datei, 'utf-8')).sandbox?.filesystem?.allowWrite ?? [];
+}
+
+/**
+ * Das Hauptrepository als kanonischer Pfad — auch aus einem Worktree heraus, denn das Kit bildet
+ * den Arbeitsbereich aus dem Hauptrepository und nicht aus dem Worktree (Issue #2303).
+ */
+function hauptrepo() {
+  const gitVerzeichnis = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
+    cwd: WURZEL,
+    encoding: 'utf-8',
+  }).trim();
+  return realpathSync(dirname(gitVerzeichnis));
+}
+
+const HAUPTREPO = hauptrepo();
+/** Versioniert, gilt also fuer jeden Checkout auf jedem Rechner. */
+const versionierteFreigaben = freigabenAus(join(WURZEL, '.claude', 'settings.json'));
+/** Unversioniert, gehoert zu genau diesem Checkout; im Build-Dienst fehlt die Datei. */
+const lokaleFreigaben = freigabenAus(join(HAUPTREPO, '.claude', 'settings.local.json'));
+const freigaben = [...new Set([...versionierteFreigaben, ...lokaleFreigaben])];
 
 /** Der gemeinsame Stamm der festen Arbeitsbereiche aller Projekte (Kit, `festeBasis`). */
 const STAMM = join(homedir(), '.cache', 'claude-workflow-kit', 'worktrees');
@@ -70,7 +94,7 @@ test('Angriff: Code in der Sandbox kann im gemeinsamen Stamm keinen Projektordne
 });
 
 test('jede Freigabe unter dem Stamm ist genau der Arbeitsbereich eines einzelnen Projekts', () => {
-  const unterDemStamm = freigaben.map(ausgeschrieben).filter((pfad) => beschreibbar(pfad, [STAMM]));
+  const unterDemStamm = [...new Set(freigaben.map(ausgeschrieben))].filter((pfad) => beschreibbar(pfad, [STAMM]));
   assert.ok(unterDemStamm.length <= 1, `mehr als ein Projekt freigegeben: ${unterDemStamm.join(', ')}`);
   for (const pfad of unterDemStamm) {
     assert.equal(dirname(pfad), STAMM, `${pfad} ist nicht der Projektordner direkt unter dem Stamm`);
@@ -91,4 +115,34 @@ test('Gegenprobe: im eigenen Arbeitsbereich bleibt das Schreiben erlaubt', () =>
   const eigener = arbeitsbereichFuer('/Users/manfredwolff/ki-projects/kanban-kit');
   assert.equal(beschreibbar(join(eigener, 'release-1', 'pom.xml'), [eigener]), true);
   assert.equal(basename(eigener), 'kanban-kit-b127da95290d');
+});
+
+// Issue #2303: Der Arbeitsbereich haengt am absoluten Pfad des Checkouts. Eine Freigabe dafuer in
+// der versionierten .claude/settings.json passt darum nur zu einem einzigen Rechner und Pfad; auf
+// jedem anderen Checkout gibt sie einen Ordner frei, den es dort nicht gibt, und der eigene fehlt.
+// Die Freigabe gehoert in die unversionierte .claude/settings.local.json des jeweiligen Checkouts.
+
+test('Issue #2303: derselbe Repo-Name an einem zweiten Checkout-Pfad ergibt einen anderen Arbeitsbereich', () => {
+  const zweiter = arbeitsbereichFuer('/home/ci/kanban-kit');
+  assert.equal(basename(zweiter), 'kanban-kit-91ed31348d59');
+  const erster = arbeitsbereichFuer('/Users/manfredwolff/ki-projects/kanban-kit');
+  assert.equal(beschreibbar(join(zweiter, 'release-1', 'pom.xml'), [erster]), false);
+});
+
+test('Issue #2303: die versionierte Einstellung gibt keinen Arbeitsbereich frei, der an einem Checkout-Pfad haengt', () => {
+  const gebunden = versionierteFreigaben.filter((eintrag) => beschreibbar(ausgeschrieben(eintrag), [STAMM]));
+  assert.deepEqual(
+    gebunden,
+    [],
+    `.claude/settings.json gibt ${gebunden.join(', ')} frei — das passt nur zu einem Checkout-Pfad; ` +
+      'die Freigabe gehoert in .claude/settings.local.json',
+  );
+});
+
+test('Issue #2303: die lokale Einstellung gibt unter dem Stamm nur den Arbeitsbereich dieses Checkouts frei', () => {
+  const eigener = arbeitsbereichFuer(HAUPTREPO);
+  const unterDemStamm = lokaleFreigaben.map(ausgeschrieben).filter((pfad) => beschreibbar(pfad, [STAMM]));
+  for (const pfad of unterDemStamm) {
+    assert.equal(pfad, eigener, `${pfad} ist nicht der Arbeitsbereich von ${HAUPTREPO}`);
+  }
 });

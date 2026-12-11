@@ -41,11 +41,6 @@
         "npm install*",
         "npm ci*"
       ]
-    },
-    "filesystem": {
-      "allowWrite": [
-        "~/.cache/claude-workflow-kit/worktrees/kanban-kit-b127da95290d"
-      ]
     }
   },
   "permissions": {
