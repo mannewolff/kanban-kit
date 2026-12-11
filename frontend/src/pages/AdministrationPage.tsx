@@ -35,10 +35,12 @@ import { projectsApi, type Project } from '../api/projects'
 import { useAuth } from '../auth/AuthContext'
 import { AppZugangSection } from '../components/AppZugangSection'
 import { FremdBoardEinstellung } from '../components/FremdBoardEinstellung'
+import { KitZugangSection } from '../components/KitZugangSection'
 import { useSnackbar } from '../components/SnackbarProvider'
 import { StandardLabelsSection } from '../components/StandardLabelsSection'
 import { VorschauGesperrt } from '../components/VorschauGesperrt'
 import { VorschauPersoenlichHinweis } from '../components/VorschauPersoenlichHinweis'
+import { ZugangsArtZeile } from '../components/ZugangBausteine'
 import { useSprache, useT } from '../i18n/SpracheContext'
 import { istSprache, woerterbuch, type Sprache } from '../i18n/woerterbuch'
 import { useEditMode } from '../lib/EditModeContext'
@@ -99,6 +101,8 @@ export function AdministrationPage() {
         <Persoenlich titel={t.APP_ZUGANG.TITEL}>
           <AppZugangSection />
         </Persoenlich>
+
+        <KitZugangSection />
 
         <FremdBoardEinstellung />
 
@@ -507,6 +511,7 @@ function ApiTokensSection() {
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                     {binding(t)}
                   </Typography>
+                  <ZugangsArtZeile art={t.art} />
                 </Box>
                 <Chip
                   size="small"

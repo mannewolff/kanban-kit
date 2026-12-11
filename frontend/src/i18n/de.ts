@@ -2022,6 +2022,9 @@ export const de = {
     ERZEUGEN: 'Erzeugen',
     ERZEUGEN_FEHLGESCHLAGEN:
       'Token konnte nicht erzeugt werden. Für ein board-gebundenes Token brauchst du das Recht, auf diesem Board Karten anzulegen.',
+    /** Art eines Zugangs, an jeder Zeile der drei Listen (Issue #2323). */
+    ZUGANGSART: { STANDARD: 'gewöhnlich', APP: 'Desktop-App', KIT: 'Kit' },
+    ZUGANGSART_ZEILE: (art: string) => `Art: ${art}`,
     /** Der Zugang der Desktop-App je Board (Plan #2100). */
     APP_ZUGANG: {
       TITEL: 'Zugang der App',
@@ -2053,6 +2056,22 @@ export const de = {
         `Zugang der App für ${ort} widerrufen? Das ist endgültig. Danach kann ein neuer Zugang angelegt werden.`,
       KLARTEXT_SCHLIESSEN: 'Klartext schließen',
       SCHLIESSEN: 'Schließen',
+    },
+    /** Die Zugänge des Kits je Board, nur für Owner und Admin des Projekts (Issue #2323). */
+    KIT_ZUGANG: {
+      TITEL: 'Zugänge des Kits',
+      HINWEIS:
+        'Mit einem solchen Zugang arbeitet das Kit an einem Board unter eigenem Namen statt unter deinem. Je Board sind beliebig viele möglich. Jeder gilt, bis er widerrufen wird, auch wenn die Person, die ihn angelegt hat, das Projekt verlässt.',
+      FORMULAR: 'Zugang des Kits anlegen',
+      KEINE: 'Noch keine Zugänge des Kits.',
+      LADEN_FEHLGESCHLAGEN: 'Die Zugänge des Kits ließen sich nicht laden.',
+      BOARD_OHNE_NAMEN: (boardId: number) => `#${boardId}`,
+      ERZEUGT: (name: string) =>
+        `Zugang „${name}“ angelegt. Kopiere den Klartext jetzt, er erscheint nicht wieder:`,
+      WIDERRUFEN_ARIA: (name: string) => `Zugang „${name}“ widerrufen`,
+      WIDERRUFEN_TITEL: 'Zugang des Kits widerrufen',
+      WIDERRUFEN_FRAGE: (name: string, ort: string) =>
+        `Zugang „${name}“ für ${ort} widerrufen? Das ist endgültig. Das Kit verliert damit sofort den Zugriff.`,
     },
     /** Board eines Projekts in einem fremden System, nur für den Owner (Issue #2169, Plan #2152). */
     FREMDBOARD: {

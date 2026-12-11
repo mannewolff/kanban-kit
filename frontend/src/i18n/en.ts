@@ -1900,6 +1900,8 @@ export const en: Woerterbuch = {
     ERZEUGEN: 'Create',
     ERZEUGEN_FEHLGESCHLAGEN:
       'The token could not be created. For a board-bound token you need the permission to create cards on this board.',
+    ZUGANGSART: { STANDARD: 'standard', APP: 'Desktop app', KIT: 'Kit' },
+    ZUGANGSART_ZEILE: (art) => `Type: ${art}`,
     APP_ZUGANG: {
       TITEL: 'App access',
       HINWEIS:
@@ -1929,6 +1931,21 @@ export const en: Woerterbuch = {
         `Revoke app access for ${ort}? This is final. A new access can be created afterwards.`,
       KLARTEXT_SCHLIESSEN: 'Close plaintext',
       SCHLIESSEN: 'Close',
+    },
+    KIT_ZUGANG: {
+      TITEL: 'Kit accesses',
+      HINWEIS:
+        'With such an access the kit works on a board under its own name instead of yours. There can be any number per board. Each stays valid until it is revoked, even if the person who created it leaves the project.',
+      FORMULAR: 'Create kit access',
+      KEINE: 'No kit accesses yet.',
+      LADEN_FEHLGESCHLAGEN: 'The kit accesses could not be loaded.',
+      BOARD_OHNE_NAMEN: (boardId) => `#${boardId}`,
+      ERZEUGT: (name) =>
+        `Access “${name}” created. Copy the plaintext now, it will not appear again:`,
+      WIDERRUFEN_ARIA: (name) => `Revoke access “${name}”`,
+      WIDERRUFEN_TITEL: 'Revoke kit access',
+      WIDERRUFEN_FRAGE: (name, ort) =>
+        `Revoke access “${name}” for ${ort}? This is final. The kit loses access immediately.`,
     },
     FREMDBOARD: {
       TITEL: 'Board source',

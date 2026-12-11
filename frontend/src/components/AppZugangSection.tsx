@@ -1,15 +1,8 @@
-import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
-import Dialog from '@mui/material/Dialog'
-import DialogActions from '@mui/material/DialogActions'
-import DialogContent from '@mui/material/DialogContent'
-import DialogContentText from '@mui/material/DialogContentText'
-import DialogTitle from '@mui/material/DialogTitle'
 import Paper from '@mui/material/Paper'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import { useCallback, useEffect, useState } from 'react'
 import {
   accessTokensApi,
@@ -21,15 +14,12 @@ import { apiErrorMessage } from '../api/client'
 import { formatierer } from '../i18n/format'
 import { useSprache, useT } from '../i18n/SpracheContext'
 import { useSnackbar } from './SnackbarProvider'
-
-/** Eine angefragte Änderung: was die Rückfrage zeigt und was sie nach dem Ja ausführt. */
-interface Aktion {
-  titel: string
-  frage: string
-  bestaetigen: string
-  /** Liefert beim Anlegen und Erneuern den Klartext, beim Widerrufen `null`. */
-  ausfuehren: () => Promise<CreatedAccessToken | null>
-}
+import {
+  ZugangKlartext,
+  ZugangRueckfrage,
+  ZugangsArtZeile,
+  type ZugangAktion,
+} from './ZugangBausteine'
 
 /**
  * Verwaltung des Zugangs der Desktop-App (Plan #2100; Plan #2206, E3, E4): zeigt die Zeilen, die der
@@ -45,9 +35,8 @@ export function AppZugangSection() {
   const notify = useSnackbar()
 
   const [zeilen, setZeilen] = useState<AppZugangZeile[] | null>(null)
-  const [aktion, setAktion] = useState<Aktion | null>(null)
+  const [aktion, setAktion] = useState<ZugangAktion | null>(null)
   const [erzeugt, setErzeugt] = useState<CreatedAccessToken | null>(null)
-  const [kopiert, setKopiert] = useState(false)
 
   const ladenFehlgeschlagen = t.LADEN_FEHLGESCHLAGEN
   const laden = useCallback(() => {
@@ -88,15 +77,9 @@ export function AppZugangSection() {
   const erledigt = (ergebnis: CreatedAccessToken | null) => {
     if (ergebnis !== null) {
       setErzeugt(ergebnis)
-      setKopiert(false)
     }
     setAktion(null)
     laden()
-  }
-
-  const kopieren = async (klartext: string) => {
-    await navigator.clipboard.writeText(klartext)
-    setKopiert(true)
   }
 
   const datum = formatierer(sprache).datum
@@ -119,41 +102,12 @@ export function AppZugangSection() {
         </Typography>
 
         {erzeugt && (
-          <Alert
-            severity="success"
-            action={
-              <Stack direction="row" spacing={0.5}>
-                <Button
-                  color="inherit"
-                  size="small"
-                  aria-label={ta.TOKEN_KOPIEREN}
-                  startIcon={<ContentCopyIcon fontSize="small" />}
-                  onClick={() => void kopieren(erzeugt.plaintext)}
-                >
-                  {kopiert ? ta.KOPIERT : ta.KOPIEREN}
-                </Button>
-                <Button
-                  color="inherit"
-                  size="small"
-                  aria-label={t.KLARTEXT_SCHLIESSEN}
-                  onClick={() => setErzeugt(null)}
-                >
-                  {t.SCHLIESSEN}
-                </Button>
-              </Stack>
-            }
-          >
-            <Typography variant="body2" sx={{ fontWeight: 600 }}>
-              {ta.TOKEN_ERZEUGT(erzeugt.name)}
-            </Typography>
-            <Box
-              component="code"
-              aria-label={ta.TOKEN_KLARTEXT}
-              sx={{ display: 'block', mt: 0.5, fontFamily: 'monospace', wordBreak: 'break-all' }}
-            >
-              {erzeugt.plaintext}
-            </Box>
-          </Alert>
+          <ZugangKlartext
+            key={erzeugt.id}
+            meldung={ta.TOKEN_ERZEUGT(erzeugt.name)}
+            klartext={erzeugt.plaintext}
+            onSchliessen={() => setErzeugt(null)}
+          />
         )}
 
         {zeilen?.length === 0 && (
@@ -186,6 +140,7 @@ export function AppZugangSection() {
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                     {z.tokenId === null ? t.KEIN_ZUGANG : angaben(z)}
                   </Typography>
+                  <ZugangsArtZeile art={z.art} />
                 </Box>
                 {z.tokenId === null ? (
                   <Button
@@ -225,7 +180,7 @@ export function AppZugangSection() {
       </Stack>
 
       {aktion && (
-        <Rueckfrage
+        <ZugangRueckfrage
           aktion={aktion}
           onAbbrechen={() => setAktion(null)}
           onErledigt={erledigt}
@@ -233,56 +188,5 @@ export function AppZugangSection() {
         />
       )}
     </Paper>
-  )
-}
-
-/**
- * Rückfrage vor jeder Änderung. Eine Abweisung bleibt im Dialog stehen, etwa die 409-Meldung mit dem
- * Inhaber; die Zeilen werden trotzdem neu geladen, weil sie dann veraltet sind.
- */
-function Rueckfrage({
-  aktion,
-  onAbbrechen,
-  onErledigt,
-  onFehlgeschlagen,
-}: Readonly<{
-  aktion: Aktion
-  onAbbrechen: () => void
-  onErledigt: (ergebnis: CreatedAccessToken | null) => void
-  onFehlgeschlagen: () => void
-}>) {
-  const tg = useT()
-  const t = tg.ADMINISTRATION.APP_ZUGANG
-  const [fehler, setFehler] = useState<string | null>(null)
-  const [laeuft, setLaeuft] = useState(false)
-
-  const bestaetigen = async () => {
-    setLaeuft(true)
-    setFehler(null)
-    try {
-      onErledigt(await aktion.ausfuehren())
-    } catch (e) {
-      setFehler(apiErrorMessage(e, t.FEHLGESCHLAGEN))
-      setLaeuft(false)
-      onFehlgeschlagen()
-    }
-  }
-
-  return (
-    <Dialog open onClose={onAbbrechen} fullWidth maxWidth="sm">
-      <DialogTitle>{aktion.titel}</DialogTitle>
-      <DialogContent>
-        <Stack spacing={2}>
-          {fehler && <Alert severity="error">{fehler}</Alert>}
-          <DialogContentText>{aktion.frage}</DialogContentText>
-        </Stack>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onAbbrechen}>{tg.ALLGEMEIN.ABBRECHEN}</Button>
-        <Button variant="contained" disabled={laeuft} onClick={() => void bestaetigen()}>
-          {aktion.bestaetigen}
-        </Button>
-      </DialogActions>
-    </Dialog>
   )
 }

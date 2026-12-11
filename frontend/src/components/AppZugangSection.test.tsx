@@ -23,6 +23,7 @@ const ohneZugang: AppZugangZeile = {
   eigener: false,
   createdAt: null,
   lastUsedAt: null,
+  art: 'APP',
 }
 const eigenerZugang: AppZugangZeile = {
   ...ohneZugang,
@@ -158,6 +159,13 @@ describe('AppZugangSection', () => {
     fehler.mockRestore()
   })
 
+  it('nennt in jeder Zeile die Art Desktop-App, auch ohne Zugang', async () => {
+    api.listApp.mockResolvedValue([{ ...ohneZugang, boardId: 8, boardName: 'Zweit' }, fremderZugang])
+    renderSection()
+
+    expect(await screen.findAllByText('Art: Desktop-App')).toHaveLength(2)
+  })
+
   it('nennt nirgends ein Ablaufdatum', async () => {
     api.listApp.mockResolvedValue([eigenerZugang])
     renderSection()
@@ -269,6 +277,7 @@ describe('AppZugangSection', () => {
     renderSection('en')
 
     expect(await screen.findByRole('heading', { name: 'App access', level: 2 })).toBeInTheDocument()
+    expect(await screen.findAllByText('Type: Desktop app')).toHaveLength(2)
     for (const [knopf, frage] of [
       ['Create access for Dogfood · Zweit', 'Create app access for Dogfood · Zweit? You will be its owner.'],
       [
