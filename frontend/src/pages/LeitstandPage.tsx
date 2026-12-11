@@ -39,6 +39,7 @@ import { LeitstandVerbrauch } from '../components/leitstand/LeitstandVerbrauch'
 import { ModellePlatte } from '../components/leitstand/ModellePlatte'
 import { NacharbeitPlatte } from '../components/leitstand/NacharbeitPlatte'
 import { StrengeMarke } from '../components/leitstand/StrengeMarke'
+import { VeroeffentlichungPlatte } from '../components/leitstand/VeroeffentlichungPlatte'
 import { VorhabenPlatte } from '../components/leitstand/VorhabenPlatte'
 import { useSnackbar } from '../components/SnackbarProvider'
 import { VorschauVerborgenHinweis } from '../components/VorschauVerborgenHinweis'
@@ -104,7 +105,8 @@ import {
  * `/dashboard/implementation-time` (Issue #1540, #1541); die Platte „Vorhaben“ allein aus der Prognose
  * `/dashboard/epic-forecast` (Issue #1829); die Platte „Auslieferung“ aus `/dashboard/delivery` mit den
  * Daten des ganzen Projekts (Issue #1836); die Platte „Codeanalyse“ aus `/dashboard/code-analysis`, ebenfalls
- * mit den Daten des ganzen Projekts (Issue #2280). Die Verweildauer je Spalte gehört nicht
+ * mit den Daten des ganzen Projekts (Issue #2280); die Platte „Veröffentlichung“ unter dem Rumpf aus
+ * `/publish-orders` des Boards, für jedes Mitglied (Issue #2326). Die Verweildauer je Spalte gehört nicht
  * in den Leitstand (Manne, 2026-09-16).
  *
  * **Die Läufe sieht nur, wer sie auch auf der Nachtlauf-Seite sieht** (Owner-Recht im Backend).
@@ -131,7 +133,7 @@ export function LeitstandPage() {
     return <Alert severity="error">{t.UNGUELTIGE_ID}</Alert>
   }
 
-  const { board, kpis, fluss, alter, prognose, kosten, auslieferung, codeanalyse, klassen, nacharbeit, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe } = daten
+  const { board, kpis, fluss, alter, prognose, kosten, auslieferung, codeanalyse, veroeffentlichung, veroeffentlichungNeuLaden, klassen, nacharbeit, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe } = daten
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -172,6 +174,11 @@ export function LeitstandPage() {
         liste={liste}
         onDetail={setDetail}
       />
+
+      {/* Unter dem Rumpf: Bis zu zehn Einträge schöben oben die Kennzahlen aus dem Blick (Issue #2326). */}
+      {veroeffentlichung.art === 'da' && (
+        <VeroeffentlichungPlatte auftraege={veroeffentlichung.wert} neuLaden={veroeffentlichungNeuLaden} />
+      )}
 
       <FlussBereich fluss={fluss} alter={alter} auslieferung={auslieferung} codeanalyse={codeanalyse} projectId={projectId} onDetail={setDetail} />
 

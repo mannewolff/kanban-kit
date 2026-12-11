@@ -44,4 +44,29 @@ describe('publishOrdersApi', () => {
     expect(url).toBe('/api/projects/3/publish-approvers/5')
     expect(init?.method).toBe('DELETE')
   })
+
+  it.each([
+    ['listByBoard', () => publishOrdersApi.listByBoard(12), '/api/boards/12/publish-orders'],
+    ['listMobile', () => publishOrdersApi.listMobile(), '/api/mobil/publish-orders'],
+  ])('%s liest die Einträge per GET', async (_name, abruf, pfad) => {
+    const liste = [{ id: '42', state: 'open' }]
+    const f = spyFetch(200, JSON.stringify(liste))
+
+    expect(await abruf()).toEqual(liste)
+
+    const [url, init] = f.mock.calls[0]
+    expect(url).toBe(pfad)
+    expect(init?.method ?? 'GET').toBe('GET')
+  })
+
+  it('confirm bestätigt per POST ohne Rumpf', async () => {
+    const f = spyFetch()
+
+    await publishOrdersApi.confirm('42')
+
+    const [url, init] = f.mock.calls[0]
+    expect(url).toBe('/api/publish-orders/42/confirmation')
+    expect(init?.method).toBe('POST')
+    expect(init?.body).toBeUndefined()
+  })
 })

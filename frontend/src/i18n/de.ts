@@ -1050,6 +1050,45 @@ export const de = {
     },
   },
 
+  /** Die Platte „Veröffentlichung“ im Leitstand und auf der mobilen Läufe-Seite (Issue #2326, Plan #2310). */
+  LEITSTAND_VEROEFFENTLICHUNG: {
+    TITEL: 'Veröffentlichung',
+    ORT: (projekt: string, board: string) => `${projekt} · ${board}`,
+    STAND: 'Stand',
+    LAUF: 'Lauf',
+    PRODUKTIONSZWEIG: 'Produktionszweig',
+    ZUSATZ_JA: 'gehört dazu',
+    ZUSATZ_NEIN: 'gehört nicht dazu',
+    ANGELEGT_MIT: 'Angelegt mit',
+    ZUGANG: { KIT: 'Kit-Zugang', STANDARD: 'gewöhnlicher Zugang' },
+    RECHNER: 'Rechner',
+    ZUSTAND: {
+      open: 'offen',
+      confirmed: 'bestätigt',
+      started: 'gestartet',
+      rejected: 'abgelehnt',
+      expired: 'verfallen',
+    },
+    /** Die Gründe aus Vertrag V5; das Kit vergibt sie, die Oberfläche übersetzt sie nur. */
+    GRUND: {
+      'confirmation-missing': 'Die Bestätigung fehlt noch.',
+      'confirmation-mismatch': 'Die Bestätigung passt nicht zu diesem Auftrag.',
+      'confirmer-not-eligible': 'Bestätigt hat eine Person, die nicht freigabeberechtigt ist.',
+      'no-approvers': 'Für dieses Projekt ist niemand als freigabeberechtigt festgelegt.',
+      'shared-login': 'Das Kit und der Mensch nutzen dieselbe Anmeldung. Das Kit braucht einen eigenen Zugang.',
+      expired: 'Der Auftrag wurde nicht rechtzeitig bestätigt und ist verfallen.',
+    },
+    BESTAETIGT_VON: (name: string, zeit: string, weg: string) => `Bestätigt von ${name} am ${zeit} ${weg}.`,
+    WEG: { SESSION: 'im Board', APP: 'in der Desktop-App' },
+    ZAEHLT: 'Die Bestätigung zählt.',
+    ZAEHLT_NICHT: 'Zählt nicht: Die Person ist nicht freigabeberechtigt.',
+    FRIST_VORBEI: 'Die Frist ist vorbei. Dieser Auftrag kann nicht mehr bestätigt werden.',
+    BESTAETIGEN: 'Bestätigen',
+    BESTAETIGEN_ARIA: (stand: string, lauf: string) => `Bestätigen: Stand ${stand}, Lauf ${lauf}`,
+    BESTAETIGEN_FEHLER: 'Der Auftrag ließ sich nicht bestätigen.',
+    NEU_LADEN_FEHLER: 'Der Auftrag ist bestätigt, aber die Anzeige ließ sich nicht neu laden. Bitte lade die Seite neu.',
+  },
+
   /** Textrechnung der Verbrauchs-Auswertung, `lib/verbrauchZeitraum.ts` (Issue #1656). */
   VERBRAUCH_ZEITRAUM: {
     KEIN_LAUF: 'In diesem Zeitraum hat weder ein Run noch eine Sitzung stattgefunden.',
@@ -2167,6 +2206,7 @@ export const de = {
     LAEUFE_HINWEIS: 'Laufende, hängende und gescheiterte Läufe der laufenden und der vorigen Nacht.',
     LAEUFE_LEER: 'Gerade läuft nichts, und nichts hängt oder ist gescheitert.',
     LAEUFE_FEHLGESCHLAGEN: 'Die Läufe konnten nicht geladen werden.',
+    AUFTRAEGE_FEHLGESCHLAGEN: 'Die Veröffentlichungsaufträge konnten nicht geladen werden.',
     LAEUFE_ALLE_BOARDS: 'alle Boards',
     LAEUFE_ORT: (projekt: string, board: string) => `${projekt} · ${board}`,
     LAEUFE_BEGINN: (beginn: string) => `Beginn ${beginn}`,

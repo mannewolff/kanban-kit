@@ -23,7 +23,7 @@ vi.mock('./api/boards', () => ({ boardsApi: { list: vi.fn(), get: vi.fn() } }))
 
 vi.mock('./api/members', () => ({ membersApi: { list: vi.fn() } }))
 
-vi.mock('./api/publishOrders', () => ({ publishOrdersApi: { listApprovers: vi.fn() } }))
+vi.mock('./api/publishOrders', () => ({ publishOrdersApi: { listApprovers: vi.fn(), listMobile: vi.fn().mockResolvedValue([]) } }))
 
 const mockedApi = authApi as unknown as {
   me: ReturnType<typeof vi.fn>
