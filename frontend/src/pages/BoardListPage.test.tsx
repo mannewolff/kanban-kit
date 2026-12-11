@@ -1679,6 +1679,20 @@ describe('BoardListPage Gruppierung und Filter (#980)', () => {
       for (const element of leiste) {
         expect(element.compareDocumentPosition(zeile) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       }
+      // Issue #2302: Die Reihenfolge allein belegt die Lage nicht — als letztes Kind der Leiste stünde
+      // die Zeile im Flex-Layout neben den Bedienelementen. Die Leiste ist der kleinste Behälter, der
+      // ihr erstes und ihr letztes Bedienelement umfasst; die Zeile liegt außerhalb und folgt ihr als
+      // eigener Block auf derselben Ebene.
+      let filterleiste: HTMLElement | null = leiste[0]
+      while (filterleiste !== null && !filterleiste.contains(leiste[leiste.length - 1])) {
+        // eslint-disable-next-line testing-library/no-node-access -- die Leiste hat keine Rolle; sie ist nur über das DOM erreichbar
+        filterleiste = filterleiste.parentElement
+      }
+      expect(filterleiste).not.toBeNull()
+      expect(filterleiste!.contains(zeile)).toBe(false)
+      // eslint-disable-next-line testing-library/no-node-access -- geprüft wird die Ebene im DOM, nicht ein Inhalt
+      expect(zeile.parentElement).toBe(filterleiste!.parentElement)
+      expect(filterleiste!.compareDocumentPosition(zeile) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       const liste = screen.getByRole('region', { name: 'Karten als Liste' })
       expect(zeile.compareDocumentPosition(liste) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
