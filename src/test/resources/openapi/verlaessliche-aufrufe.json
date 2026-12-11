@@ -736,6 +736,23 @@
     },
     "abgekuendigtSeit" : null
   }, {
+    "pfad" : "/api/kanban/publish-orders/{id}/confirmation",
+    "methode" : "POST",
+    "parameter" : [ {
+      "in" : "path",
+      "name" : "id",
+      "required" : true,
+      "schema" : {
+        "format" : "int64",
+        "type" : "integer"
+      }
+    } ],
+    "rumpf" : null,
+    "erfolg" : {
+      "204" : { }
+    },
+    "abgekuendigtSeit" : null
+  }, {
     "pfad" : "/api/kanban/publish-orders/{id}/state",
     "methode" : "POST",
     "parameter" : [ {

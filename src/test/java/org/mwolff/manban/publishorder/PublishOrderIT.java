@@ -43,13 +43,14 @@ import org.springframework.transaction.PlatformTransactionManager;
  * E19; Verträge V2 und V3; fachlich #2306 Kriterien 7, 9 und 12), seinen Stand melden (Issue #2320,
  * E10, E11; Vertrag V5; Kriterien 10 bis 12), die Einträge je Board und mobil lesen (E12, E13, E14)
  * und den Auftrag nach Anmeldung im Browser bestätigen (Issue #2321, E8, E10, E11, E13; Vertrag V4;
- * Kriterien 8, 9 und 11).
+ * Kriterien 8, 9 und 11) und über den Zugang der Desktop-App, den einzigen Zugang, der bestätigt
+ * (Issue #2322, E10; Vertrag V4; Kriterien 3 und 8).
  */
 // PMD.TooManyMethods, PMD.GodClass, PMD.CyclomaticComplexity, PMD.CouplingBetweenObjects: Je
 // Akzeptanzfall des Vertrags eine @Test-Methode und dazu die kleinen Aufruf-Helfer; die höchste
 // Komplexität einer Methode ist 4, erst die Summe liegt über der Schwelle. Die Breite misst den
 // Umfang der Verträge V2 bis V5 und der beiden Listen;
-// die Akzeptanzkriterien von #2320 und #2321 verlangen die Fälle in dieser Klasse.
+// die Akzeptanzkriterien von #2320, #2321 und #2322 verlangen die Fälle in dieser Klasse.
 @SuppressWarnings({
   "PMD.TooManyMethods",
   "PMD.GodClass",
@@ -247,6 +248,67 @@ class PublishOrderIT extends AbstractIntegrationTest {
     JsonNode furKit = lesen(welt.kit(), "lauf-vorbei");
     assertThat(furKit.get(STATE).asText()).isEqualTo("open");
     assertThat(furKit.get(CONFIRMATION).isNull()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Szenario: Die Desktop-App bestätigt für ihren Inhaber")
+  void dieDesktopAppBestaetigtFurIhrenInhaber() throws Exception {
+    // Angenommen Manne hält den Zugang der Desktop-App und steht auf der Liste
+    Welt welt = welt("app-klick");
+    aufListe(welt.projekt(), welt.ownerId());
+    // Und das Kit hat einen Veröffentlichungsauftrag angelegt
+    String id = anlegenGueltig(welt.kit(), "lauf-app-klick");
+    Instant vorher = Instant.now().truncatedTo(ChronoUnit.MICROS);
+
+    // Wenn er den Auftrag in der Desktop-App bestätigt
+    leer(klickMitZugang(welt.app(), id));
+
+    // Dann zeigt der Eintrag Manne als bestätigende Person und die Desktop-App als Weg
+    JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-app-klick");
+    assertThat(amBoard.get(STATE).asText()).isEqualTo(CONFIRMED);
+    JsonNode bestaetigung = amBoard.get(CONFIRMATION);
+    assertThat(bestaetigung.get(USER_ID).asLong()).isEqualTo(welt.ownerId());
+    assertThat(bestaetigung.get("access").asText()).isEqualTo("APP");
+    assertThat(Instant.parse(bestaetigung.get("at").asText())).isBetween(vorher, Instant.now());
+    assertThat(bestaetigungFurKit(welt, "lauf-app-klick").get(ELIGIBLE).asBoolean()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Szenario: Ein Zugang des Kits kann nicht bestätigen")
+  void einZugangDesKitsKannNichtBestaetigen() throws Exception {
+    // Angenommen das Kit hat einen Veröffentlichungsauftrag angelegt
+    Welt welt = welt("kit-klick");
+    aufListe(welt.projekt(), welt.ownerId());
+    String id = anlegenGueltig(welt.kit(), "lauf-kit-klick");
+
+    // Wenn eine KI-Sitzung versucht, ihn mit dem Zugang des Kits zu bestätigen
+    ResultActions antwort = klickMitZugang(welt.kit(), id);
+
+    // Dann weist das Board den Versuch ab
+    antwort.andExpect(status().isForbidden());
+    // Und der Eintrag bleibt ohne Bestätigung
+    ohneBestaetigung(welt, "lauf-kit-klick");
+  }
+
+  @Test
+  @DisplayName("Szenario: Ein Zugang ohne Bindung an ein Board versucht zu bestätigen")
+  void einUngebundenerZugangVersuchtZuBestaetigen() throws Exception {
+    // Angenommen das Kit hat einen Veröffentlichungsauftrag angelegt
+    Welt welt = welt("ungebunden-klick");
+    String id = anlegenGueltig(welt.kit(), "lauf-ungebunden");
+    // Und eine berechtigte Person hält einen gewöhnlichen Zugang ohne Bindung an ein Board
+    aufListe(welt.projekt(), welt.ownerId());
+    String ungebunden = token(welt.owner(), "/api/access-tokens", "{\"name\":\"Laptop\"}");
+
+    // Wenn eine KI-Sitzung versucht, den Eintrag mit diesem Zugang zu bestätigen
+    ResultActions ueberKanban = klickMitZugang(ungebunden, id);
+    ResultActions wieAngemeldet = mvc.perform(post(klickPfad(id)).header(TOKEN_HEADER, ungebunden));
+
+    // Dann weist das Board den Versuch ab
+    ueberKanban.andExpect(status().isForbidden());
+    wieAngemeldet.andExpect(status().isForbidden());
+    // Und der Eintrag bleibt ohne Bestätigung
+    ohneBestaetigung(welt, "lauf-ungebunden");
   }
 
   // --- V2: Anlegen -----------------------------------------------------------
@@ -908,6 +970,88 @@ class PublishOrderIT extends AbstractIntegrationTest {
     assertThat(bestaetigung.get(ELIGIBLE).asBoolean()).isTrue();
   }
 
+  // --- V4: Bestätigen über den Zugang der Desktop-App --------------------------
+
+  @Test
+  @DisplayName("Ein gebundener gewöhnlicher Zugang bestätigt nicht (403)")
+  void einGebundenerGewoehnlicherZugangBestaetigtNicht() throws Exception {
+    Welt welt = welt("v4-gewoehnlich");
+    aufListe(welt.projekt(), welt.ownerId());
+    String id = anlegenGueltig(welt.kit(), "lauf-gewoehnlich");
+
+    klickMitZugang(welt.gewoehnlich(), id).andExpect(status().isForbidden());
+
+    ohneBestaetigung(welt, "lauf-gewoehnlich");
+  }
+
+  @Test
+  @DisplayName("An einem fremden Board bestätigt die Desktop-App nicht (404)")
+  void dieDesktopAppBestaetigtNichtAnEinemFremdenBoard() throws Exception {
+    Welt welt = welt("v4-app-fremd");
+    Welt fremd = welt("v4-app-fremd-anderes");
+    String imFremdenProjekt = anlegenGueltig(fremd.kit(), "lauf-fremdes-projekt");
+    // Auch am zweiten Board des eigenen Projekts, in dem der Inhaber Mitglied ist.
+    String zweiterKit = kitZugang(welt.owner(), welt.projekt(), welt.zweitesBoard());
+    String amZweitenBoard = anlegenGueltig(zweiterKit, "lauf-zweites-board");
+
+    klickMitZugang(welt.app(), imFremdenProjekt).andExpect(status().isNotFound());
+    klickMitZugang(welt.app(), amZweitenBoard).andExpect(status().isNotFound());
+    klickMitZugang(welt.app(), "999999999").andExpect(status().isNotFound());
+
+    ohneBestaetigung(fremd, "lauf-fremdes-projekt");
+    assertThat(lesen(zweiterKit, "lauf-zweites-board").get(CONFIRMATION).isNull()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Nach dem Verfallszeitpunkt bestätigt auch die Desktop-App nicht (409)")
+  void nachDemVerfallszeitpunktBestaetigtDieDesktopAppNicht() throws Exception {
+    Welt welt = welt("v4-app-vorbei");
+    aufListe(welt.projekt(), welt.ownerId());
+    String id =
+        anlegenId(welt.kit(), auftrag("lauf-app-vorbei").put(EXPIRES_AT, "2020-01-01T00:00:00Z"));
+
+    klickMitZugang(welt.app(), id).andExpect(status().isConflict());
+
+    ohneBestaetigung(welt, "lauf-app-vorbei");
+  }
+
+  @Test
+  @DisplayName("Einen beendeten Auftrag bestätigt auch die Desktop-App nicht (409)")
+  void einenBeendetenAuftragBestaetigtDieDesktopAppNicht() throws Exception {
+    Welt welt = welt("v4-app-beendet");
+    aufListe(welt.projekt(), welt.ownerId());
+    for (String zustand : List.of("started", "rejected", EXPIRED)) {
+      String runId = "lauf-app-" + zustand;
+      String id = anlegenGueltig(welt.kit(), runId);
+      leer(melden(welt.kit(), id, meldung(zustand, null, "Ende")));
+      JsonNode vorher = lesen(welt.kit(), runId);
+
+      klickMitZugang(welt.app(), id).andExpect(status().isConflict());
+
+      assertThat(lesen(welt.kit(), runId)).isEqualTo(vorher);
+    }
+  }
+
+  @Test
+  @DisplayName("Eine zählende Bestätigung bleibt beim Klick der Desktop-App stehen, sonst ersetzt")
+  void dieDesktopAppErsetztNurEineNichtZaehlendeBestaetigung() throws Exception {
+    Welt welt = welt("v4-app-steht");
+    aufListe(welt.projekt(), welt.ownerId());
+    String id = anlegenGueltig(welt.kit(), "lauf-app-steht");
+
+    // Die Bestätigung des Kunden zählt nicht und wird ersetzt.
+    leer(klick(welt.kunde(), id));
+    leer(klickMitZugang(welt.app(), id));
+    JsonNode ersetzt = lesen(welt.kit(), "lauf-app-steht");
+    assertThat(ersetzt.get(CONFIRMATION).get(USER_ID).asLong()).isEqualTo(welt.ownerId());
+    assertThat(ersetzt.get(CONFIRMATION).get("access").asText()).isEqualTo("APP");
+
+    // Jetzt zählt sie: Weder die App noch die Anmeldung ändern sie.
+    leer(klickMitZugang(welt.app(), id));
+    leer(klick(welt.owner(), id));
+    assertThat(lesen(welt.kit(), "lauf-app-steht")).isEqualTo(ersetzt);
+  }
+
   // --- Einträge je Board und mobil -------------------------------------------
 
   @Test
@@ -1167,6 +1311,17 @@ class PublishOrderIT extends AbstractIntegrationTest {
   /** Der Klick nach Anmeldung im Browser (V4), ohne Rumpf. */
   private ResultActions klick(Cookie wer, String id) throws Exception {
     return mvc.perform(post(klickPfad(id)).cookie(wer));
+  }
+
+  /** Die Bestätigung über einen Zugang (V4), ohne Rumpf. */
+  private ResultActions klickMitZugang(String zugang, String id) throws Exception {
+    return mvc.perform(post(PFAD + "/" + id + "/confirmation").header(TOKEN_HEADER, zugang));
+  }
+
+  private void ohneBestaetigung(Welt welt, String runId) throws Exception {
+    JsonNode eintrag = lesen(welt.kit(), runId);
+    assertThat(eintrag.get(STATE).asText()).isEqualTo("open");
+    assertThat(eintrag.get(CONFIRMATION).isNull()).isTrue();
   }
 
   private JsonNode bestaetigungFurKit(Welt welt, String runId) throws Exception {

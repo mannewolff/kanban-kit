@@ -2,6 +2,7 @@ package org.mwolff.manban.publishorder.application;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.OptionalLong;
 import org.mwolff.manban.auth.application.AuthProperties;
 import org.mwolff.manban.project.application.PermissionChecker;
@@ -15,8 +16,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Anlegen, Lesen, Melden und Bestätigen eines Veröffentlichungsauftrags (Issues #2319, #2320 und
- * #2321, Plan #2310 E8 bis E12, E14; Verträge V2 bis V5; fachlich #2306 Kriterien 7 bis 12).
+ * Anlegen, Lesen, Melden und Bestätigen eines Veröffentlichungsauftrags (Issues #2319 bis #2322,
+ * Plan #2310 E8 bis E12, E14; Verträge V2 bis V5; fachlich #2306 Kriterien 7 bis 12).
  *
  * <p><b>Anlegen (V2):</b> Das Projekt und das Board kommen aus der Bindung des Zugangs. Wer anlegt,
  * braucht im Projekt das Recht, Karten anzulegen — ein Zugang darf nie mehr als die Person, der er
@@ -35,7 +36,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p><b>Bestätigen (V4):</b> Bestätigen darf jedes echte Mitglied des Projekts, auch Viewer und
  * Kunde; ob die Bestätigung zählt, sagt die Liste. Der Plattform-Admin ohne eigene Rolle gehört
- * nicht dazu. Beurteilt wird der Eintrag erst unter der Sperre seiner Zeile.
+ * nicht dazu. Beurteilt wird der Eintrag erst unter der Sperre seiner Zeile. Bestätigt wird nach
+ * Anmeldung im Browser oder über den Zugang der Desktop-App, dort nur an seinem Board; die Regeln
+ * sind dieselben. Welche Art Zugang ankommt, prüft {@code web}.
  */
 @Service
 public class PublishOrderService {
@@ -145,8 +148,33 @@ public class PublishOrderService {
     if (!permissions.isRealProjectMember(userId, projectId)) {
       throw new PublishOrderNotFoundException();
     }
-    PublishOrder auftrag =
-        store.sperreZumBestaetigen(id).orElseThrow(PublishOrderNotFoundException::new);
+    bestaetigeGesperrt(store.sperreZumBestaetigen(id), userId, Bestaetigung.Weg.SESSION);
+  }
+
+  /**
+   * Bestätigt den Eintrag am Board des Zugangs der Desktop-App für dessen Inhaber, nach denselben
+   * Regeln wie {@link #bestaetigen} (Issue #2322, E10).
+   *
+   * @throws PublishOrderNotFoundException wenn das Board keinen Eintrag mit dieser Kennung hat oder
+   *     der Inhaber kein echtes Mitglied des Projekts ist (404)
+   * @throws PublishOrderNotConfirmableException wenn der Eintrag beendet ist (409)
+   * @throws PublishOrderLapsedException wenn der Verfallszeitpunkt vorbei ist (409)
+   */
+  @Transactional
+  public void bestaetigenMitApp(long userId, long projectId, long boardId, long id) {
+    if (!permissions.isRealProjectMember(userId, projectId)) {
+      throw new PublishOrderNotFoundException();
+    }
+    bestaetigeGesperrt(
+        store.sperreZumBestaetigen(id).filter(auftrag -> auftrag.boardId() == boardId),
+        userId,
+        Bestaetigung.Weg.APP);
+  }
+
+  /** Die Regeln aus V4 am gesperrten Eintrag, für beide Wege gleich (E10, E11). */
+  private void bestaetigeGesperrt(
+      Optional<PublishOrder> gesperrt, long userId, Bestaetigung.Weg weg) {
+    PublishOrder auftrag = gesperrt.orElseThrow(PublishOrderNotFoundException::new);
     if (auftrag.zustand().endgueltig()) {
       throw new PublishOrderNotConfirmableException();
     }
@@ -158,7 +186,7 @@ public class PublishOrderService {
     if (auftrag.zaehlendBestaetigt()) {
       return;
     }
-    store.bestaetige(id, userId, jetzt, Bestaetigung.Weg.SESSION);
+    store.bestaetige(auftrag.id(), userId, jetzt, weg);
   }
 
   /** Adresse der Seite mit der Liste der Freigabeberechtigten (E14). */

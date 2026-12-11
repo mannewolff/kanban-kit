@@ -394,4 +394,42 @@ class PublishOrderServiceTest {
     assertThatThrownBy(() -> service.bestaetigen(USER, 42L))
         .isInstanceOf(PublishOrderNotFoundException.class);
   }
+
+  // --- Bestätigen über den Zugang der Desktop-App (V4) ------------------------
+
+  @Test
+  void dieDesktopAppBestaetigtMitIhremWeg() {
+    eintragZumKlick(Auftragszustand.OPEN, "2026-12-11T11:00:00Z", null);
+
+    service.bestaetigenMitApp(USER, PROJECT, BOARD, 42L);
+
+    verify(store).bestaetige(42L, USER, NOW, Bestaetigung.Weg.APP);
+  }
+
+  @Test
+  void dieDesktopAppLaesstEineZaehlendeBestaetigungStehen() {
+    eintragZumKlick(Auftragszustand.CONFIRMED, "2026-12-11T11:00:00Z", bestaetigung(true));
+
+    service.bestaetigenMitApp(USER, PROJECT, BOARD, 42L);
+
+    keineBestaetigungGeschrieben();
+  }
+
+  @Test
+  void dieDesktopAppBestaetigtNichtAnEinemFremdenBoard() {
+    eintragZumKlick(Auftragszustand.OPEN, "2026-12-11T11:00:00Z", null);
+
+    assertThatThrownBy(() -> service.bestaetigenMitApp(USER, PROJECT, BOARD + 1, 42L))
+        .isInstanceOf(PublishOrderNotFoundException.class);
+    keineBestaetigungGeschrieben();
+  }
+
+  @Test
+  void ohneMitgliedschaftBestaetigtDieDesktopAppNichtUndSperrtNichts() {
+    when(permissions.isRealProjectMember(USER, PROJECT)).thenReturn(false);
+
+    assertThatThrownBy(() -> service.bestaetigenMitApp(USER, PROJECT, BOARD, 42L))
+        .isInstanceOf(PublishOrderNotFoundException.class);
+    verifyNoInteractions(store);
+  }
 }

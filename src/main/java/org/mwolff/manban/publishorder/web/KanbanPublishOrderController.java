@@ -17,6 +17,7 @@ import org.mwolff.manban.common.web.api.ApiSchemas;
 import org.mwolff.manban.common.web.api.ApiVertrag;
 import org.mwolff.manban.common.web.api.Stabilitaet;
 import org.mwolff.manban.publishorder.application.GelesenerAuftrag;
+import org.mwolff.manban.publishorder.application.PublishOrderConfirmDeniedException;
 import org.mwolff.manban.publishorder.application.PublishOrderCreateDeniedException;
 import org.mwolff.manban.publishorder.application.PublishOrderReportDeniedException;
 import org.mwolff.manban.publishorder.application.PublishOrderService;
@@ -39,20 +40,23 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Den Veröffentlichungsauftrag anlegen, lesen und seinen Stand melden (Issues #2319 und #2320, Plan
- * #2310 E8 bis E12, E14, E19; Verträge V2, V3 und V5; fachlich #2306 Kriterien 7 und 9 bis 12).
+ * Den Veröffentlichungsauftrag anlegen, lesen, seinen Stand melden und ihn über den Zugang der
+ * Desktop-App bestätigen (Issues #2319, #2320 und #2322, Plan #2310 E8 bis E12, E14, E19; Verträge
+ * V2 bis V5; fachlich #2306 Kriterien 3 und 7 bis 12).
  *
  * <p>Der Weg ohne Menschen über die {@code /api/kanban/**}-Strecke: Projekt und Board kommen aus
  * der Bindung des Zugangs, nicht aus dem Aufruf. Anlegen und melden dürfen der Zugang des Kits und
  * ein gewöhnlicher gebundener Zugang, lesen zusätzlich der Zugang der Desktop-App; ein Zugang ohne
- * Bindung wird mit {@code 409} abgewiesen. {@link KanbanPrincipal} bleibt in {@code web}; der
- * Helfer {@code principal} ist eine bewusste kleine Kopie (E15).
+ * Bindung wird mit {@code 409} abgewiesen. Bestätigen darf allein der Zugang der Desktop-App, jeder
+ * andere bekommt {@code 403}, auch der ohne Bindung. {@link KanbanPrincipal} bleibt in {@code web};
+ * der Helfer {@code principal} ist eine bewusste kleine Kopie (E15).
  */
 @Tag(
     name = "Veröffentlichungsauftrag",
     description =
         """
-        Veröffentlichungsaufträge des Workflow-Kits anlegen, lesen und ihren Stand melden. Das \
+        Veröffentlichungsaufträge des Workflow-Kits anlegen, lesen, ihren Stand melden und \
+        sie mit dem Zugang der Desktop-App bestätigen. Das \
         Kit legt den Eintrag an, wenn ein Mensch eine Veröffentlichung ohne Aufsicht in Auftrag \
         gibt; eine freigabeberechtigte Person bestätigt ihn im Board, das Kit liest beim Start, \
         ob die Bestätigung zählt, und meldet, ob der Auftrag wartet, gestartet, abgelehnt oder \
@@ -295,6 +299,62 @@ class KanbanPublishOrderController {
             Auftragszustand.ausWert(request.state()),
             grund == null ? null : Meldegrund.ausWert(grund),
             request.text()));
+  }
+
+  @Operation(
+      summary = "Veröffentlichungsauftrag über die Desktop-App bestätigen",
+      description =
+          """
+          Bestätigt den Eintrag mit der id aus V2 am Board des Zugangs für dessen Inhaber. \
+          Bestätigen darf allein der Zugang der Desktop-App; der Zugang des Kits und ein \
+          gewöhnlicher Zugang, auch ohne Bindung an ein Board, werden mit 403 abgewiesen. Nach \
+          Anmeldung im Browser führt POST /api/publish-orders/{id}/confirmation zum selben \
+          Ergebnis.
+
+          Ob die Bestätigung zählt, sagt die Liste der Freigabeberechtigten beim Lesen \
+          (confirmation.eligible). Steht schon eine Bestätigung, die jetzt zählt, bleibt sie \
+          stehen; jede andere wird ersetzt. Ohne Rumpf.""")
+  @ApiResponse(
+      responseCode = "204",
+      description = "Der Auftrag ist bestätigt, durch diesen Aufruf oder schon vorher.")
+  @ApiResponse(
+      responseCode = "403",
+      description = "Der Aufruf kommt nicht mit dem Zugang der Desktop-App.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "404",
+      description =
+          "Am Board des Zugangs steht kein Eintrag mit dieser id, oder die Person hinter dem"
+              + " Zugang ist kein Mitglied des Projekts.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "409",
+      description =
+          "Der Auftrag ist gestartet, abgelehnt oder verfallen, oder sein Verfallszeitpunkt ist"
+              + " vorbei.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiVertrag(stabilitaet = Stabilitaet.VERLAESSLICH)
+  @PostMapping("/{id}/confirmation")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void bestaetigen(
+      @Nullable Authentication authentication,
+      @Parameter(description = "Kennung des Eintrags aus V2.", example = "42") @PathVariable
+          long id) {
+    KanbanPrincipal zugang = principal(authentication);
+    // Erlaubt ist genau eine Art; jede andere, auch eine künftige, bestätigt nicht.
+    if (!zugang.appZugang()) {
+      throw new PublishOrderConfirmDeniedException();
+    }
+    service.bestaetigenMitApp(zugang.userId(), projektId(zugang), boardId(zugang), id);
   }
 
   private static KanbanPrincipal principal(@Nullable Authentication authentication) {

@@ -38,7 +38,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
- * Die Verträge V2, V3 und V5 an HTTP (Issues #2319, #2320), Dienst gemockt — Muster {@code
+ * Die Verträge V2 bis V5 an HTTP (Issues #2319, #2320, #2322), Dienst gemockt — Muster {@code
  * PublishApproverControllerTest} mit standalone MockMvc; der Zugang steht wie beim {@code
  * PatAuthenticationFilter} in den Details der Authentication, die als Principal der Anfrage kommt.
  */
@@ -231,6 +231,35 @@ class KanbanPublishOrderControllerTest {
         .andExpect(jsonPath("$.requestedOn").value("rechner"))
         .andExpect(jsonPath("$.confirmation").isEmpty())
         .andExpect(jsonPath("$.approversDefined").value(false));
+  }
+
+  // --- V4 --------------------------------------------------------------------
+
+  private MockHttpServletRequestBuilder bestaetigen() {
+    return post(PFAD + "/42/confirmation").principal(anmeldung);
+  }
+
+  @Test
+  void derZugangDerDesktopAppBestaetigtFuerSeinenInhaber() throws Exception {
+    zugang(gebunden(true, false));
+
+    mvc.perform(bestaetigen()).andExpect(status().isNoContent()).andExpect(content().string(""));
+
+    verify(service).bestaetigenMitApp(USER, PROJECT, BOARD, 42L);
+  }
+
+  @Test
+  void jederAndereZugangBestaetigtNicht() throws Exception {
+    for (KanbanPrincipal anderer :
+        List.of(
+            gebunden(false, true),
+            gebunden(false, false),
+            new KanbanPrincipal(USER, 11L, null, null, "Laptop"))) {
+      zugang(anderer);
+
+      mvc.perform(bestaetigen()).andExpect(status().isForbidden());
+    }
+    verifyNoInteractions(service);
   }
 
   // --- V5 --------------------------------------------------------------------
