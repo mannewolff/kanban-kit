@@ -1,9 +1,11 @@
 package org.mwolff.manban.auth.infrastructure.persistence;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -15,6 +17,31 @@ interface AppUserJpaRepository extends JpaRepository<AppUserEntity, Long> {
   boolean existsByEmail(String email);
 
   List<AppUserEntity> findByPlatformRole(PlatformRole platformRole);
+
+  /** Das technische Konto „Kit“; leer, solange es noch nicht angelegt ist (Issue #2312). */
+  Optional<AppUserEntity> findBySystemAccountTrue();
+
+  /**
+   * Legt das technische Konto „Kit“ an, wenn es noch keines gibt (Issue #2312, Plan #2310 E1).
+   *
+   * <p>Der Konfliktfall zielt auf den partiellen eindeutigen Index {@code
+   * uq_app_user_system_account} aus V84: Legen zwei Aufrufer gleichzeitig an, wartet der zweite auf
+   * den ersten und fügt dann nichts ein — ohne Ausnahme, die seine Transaktion unbrauchbar machte.
+   * Danach liest der Aufrufer das Konto neu. Das Konto ist freigegeben und hat keine bestätigte
+   * Adresse: Die Adresse ist zufällig und unter {@code .invalid} kein Postfach.
+   */
+  @Modifying
+  @Query(
+      value =
+          "insert into app_user (email, display_name, email_verified, platform_role,"
+              + " approved_at, system_account)"
+              + " values (:email, :displayName, false, 'USER', :approvedAt, true)"
+              + " on conflict (system_account) where system_account do nothing",
+      nativeQuery = true)
+  void insertSystemAccountIfAbsent(
+      @Param("email") String email,
+      @Param("displayName") String displayName,
+      @Param("approvedAt") Instant approvedAt);
 
   /**
    * Sperrt die Zeilen aller <strong>nicht gesperrten</strong> Benutzer mit der angegebenen

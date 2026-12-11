@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mwolff.manban.auth.domain.AppUser;
+import org.mwolff.manban.auth.domain.ColorScheme;
 import org.mwolff.manban.auth.domain.PlatformRole;
 
 /** Verhaltenstests der modulfremden Benutzer-Ports (Issue #460). */
@@ -232,5 +233,63 @@ class UserDirectoryServiceTest {
     when(users.findById(7L)).thenReturn(Optional.empty());
 
     assertThat(service.istAktiv(7L)).isFalse();
+  }
+
+  // ---------------------------------------------------------------- Kit-Konto (Issue #2312, E5)
+
+  private static AppUser kitKonto() {
+    return new AppUser(
+        9L,
+        "kit-abc@kit.invalid",
+        "Kit",
+        false,
+        PlatformRole.USER,
+        Instant.EPOCH,
+        null,
+        null,
+        ColorScheme.SYSTEM,
+        true);
+  }
+
+  @Test
+  void findByEmail_isEmpty_forSystemAccount() {
+    // Given
+    when(users.findByEmail("kit-abc@kit.invalid")).thenReturn(Optional.of(kitKonto()));
+
+    // When / Then
+    assertThat(service.findByEmail("kit-abc@kit.invalid")).isEmpty();
+  }
+
+  @Test
+  void findById_findsSystemAccount() {
+    // Given
+    when(users.findById(9L)).thenReturn(Optional.of(kitKonto()));
+
+    // When / Then
+    assertThat(service.findById(9L))
+        .contains(new UserSummary(9L, "kit-abc@kit.invalid", "Kit", true));
+  }
+
+  @Test
+  void istSystemkonto_isTrue_onlyForSystemAccount() {
+    // Given
+    when(users.findById(9L)).thenReturn(Optional.of(kitKonto()));
+    when(users.findById(7L)).thenReturn(Optional.of(user()));
+    when(users.findById(8L)).thenReturn(Optional.empty());
+
+    // When / Then
+    assertThat(service.istSystemkonto(9L)).isTrue();
+    assertThat(service.istSystemkonto(7L)).isFalse();
+    assertThat(service.istSystemkonto(8L)).isFalse();
+  }
+
+  @Test
+  void updateDisplayName_leavesSystemAccountUntouched() {
+    // Given
+    when(users.findById(9L)).thenReturn(Optional.of(kitKonto()));
+
+    // When / Then
+    assertThat(service.updateDisplayName(9L, "Mensch")).isEmpty();
+    verify(users, never()).save(any());
   }
 }

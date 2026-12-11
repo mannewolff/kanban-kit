@@ -99,7 +99,13 @@ public class LoginService {
 
   /** Prüfreihenfolge nach erfolgreichem Verbrauch (A8). */
   private AppUser admit(Long userId) {
-    AppUser user = users.findById(userId).orElseThrow(InvalidLoginCodeException::new);
+    // Das technische Konto „Kit“ meldet sich nie an — dieselbe Antwort wie für einen falschen Code,
+    // damit nichts das Konto verrät (Issue #2312, Plan #2310 E5).
+    AppUser user =
+        users
+            .findById(userId)
+            .filter(found -> !found.systemAccount())
+            .orElseThrow(InvalidLoginCodeException::new);
     // (1) Der Code beweist das Postfach — auch bei gesperrtem Konto (E5); Zugang gibt das nicht.
     boolean newlyVerified = !user.emailVerified();
     if (newlyVerified) {

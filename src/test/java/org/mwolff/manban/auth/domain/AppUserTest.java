@@ -97,4 +97,32 @@ class AppUserTest {
     assertThat(user.withApproved(Instant.MAX, 2L).colorScheme()).isEqualTo(ColorScheme.LIGHT);
     assertThat(user.withDisabledAt(Instant.MAX).colorScheme()).isEqualTo(ColorScheme.LIGHT);
   }
+
+  @Test
+  void systemAccount_isFalseForTheConvenienceConstructors() {
+    assertThat(new AppUser(1L, "a@x.de", "A", true, PlatformRole.USER).systemAccount()).isFalse();
+  }
+
+  @Test
+  void systemAccount_survivesEveryCopy() {
+    AppUser kit =
+        new AppUser(
+            1L,
+            "kit-abc@kit.invalid",
+            "Kit",
+            false,
+            PlatformRole.USER,
+            Instant.EPOCH,
+            null,
+            null,
+            ColorScheme.SYSTEM,
+            true);
+
+    assertThat(kit.withEmailVerified(true).systemAccount()).isTrue();
+    assertThat(kit.withDisplayName("X").systemAccount()).isTrue();
+    assertThat(kit.withPlatformRole(PlatformRole.ADMIN).systemAccount()).isTrue();
+    assertThat(kit.withApproved(Instant.EPOCH, 2L).systemAccount()).isTrue();
+    assertThat(kit.withDisabledAt(Instant.EPOCH).systemAccount()).isTrue();
+    assertThat(kit.withColorScheme(ColorScheme.DARK).systemAccount()).isTrue();
+  }
 }

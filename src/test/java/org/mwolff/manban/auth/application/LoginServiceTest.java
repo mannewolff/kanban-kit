@@ -23,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.mwolff.manban.auth.domain.AppUser;
+import org.mwolff.manban.auth.domain.ColorScheme;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.mwolff.manban.common.SecureTokens;
 import org.springframework.transaction.annotation.Transactional;
@@ -297,5 +298,46 @@ class LoginServiceTest {
               UserDisabledException.class,
               UserNotApprovedException.class);
     }
+  }
+
+  // ---------------------------------------------------------------- Kit-Konto (Issue #2312, E5)
+
+  private static AppUser kitKonto() {
+    return new AppUser(
+        2L,
+        "a@x.de",
+        "Kit",
+        false,
+        PlatformRole.USER,
+        Instant.EPOCH,
+        null,
+        null,
+        ColorScheme.SYSTEM,
+        true);
+  }
+
+  @Test
+  void loginWithCode_weistDasKitKontoAbWieEinenFalschenCode() {
+    // Given
+    codeGilt("123456");
+    when(users.findById(2L)).thenReturn(Optional.of(kitKonto()));
+
+    // When / Then
+    assertThatThrownBy(() -> service.loginWithCode("a@x.de", "123456"))
+        .isInstanceOf(InvalidLoginCodeException.class);
+    verify(users, never()).save(any());
+  }
+
+  @Test
+  void loginWithLink_weistDasKitKontoAbWieEinenUnbekanntenLink() {
+    // Given
+    when(codes.consumeByLink(crypto.linkHash("tok"), NOW, MAX_ATTEMPTS))
+        .thenReturn(Optional.of(2L));
+    when(users.findById(2L)).thenReturn(Optional.of(kitKonto()));
+
+    // When / Then
+    assertThatThrownBy(() -> service.loginWithLink("tok"))
+        .isInstanceOf(InvalidLoginCodeException.class);
+    verify(users, never()).save(any());
   }
 }

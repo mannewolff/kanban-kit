@@ -70,8 +70,11 @@ public class RequestLoginCodeService {
     }
     codes.supersedeOpen(emailHash, now);
     Instant expiresAt = now.plus(properties.loginCode().ttl());
+    // Das technische Konto „Kit“ zählt wie eine unbekannte Adresse: kein Code, keine Mail, dieselbe
+    // Antwort (Issue #2312, Plan #2310 E5).
     users
         .findByEmail(normalizedEmail)
+        .filter(user -> !user.systemAccount())
         .ifPresentOrElse(
             user -> issue(user, emailHash, now, expiresAt),
             () ->

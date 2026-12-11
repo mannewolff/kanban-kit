@@ -29,7 +29,10 @@ class UserDirectoryService implements UserLookup, UserDisplayNameWriter {
   @Override
   @Transactional(readOnly = true)
   public Optional<UserSummary> findByEmail(String email) {
-    return users.findByEmail(email).map(UserDirectoryService::toSummary);
+    return users
+        .findByEmail(email)
+        .filter(user -> !user.systemAccount())
+        .map(UserDirectoryService::toSummary);
   }
 
   @Override
@@ -48,10 +51,23 @@ class UserDirectoryService implements UserLookup, UserDisplayNameWriter {
   }
 
   @Override
+  @Transactional(readOnly = true)
+  public boolean istSystemkonto(long userId) {
+    return users.findById(userId).filter(AppUser::systemAccount).isPresent();
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>Das technische Konto „Kit“ behält seinen festen Namen und gilt hier als unbekannt (Issue
+   * #2312, Plan #2310 E5).
+   */
+  @Override
   @Transactional
   public Optional<UserSummary> updateDisplayName(long userId, String displayName) {
     return users
         .findById(userId)
+        .filter(user -> !user.systemAccount())
         .map(user -> toSummary(users.save(user.withDisplayName(displayName.trim()))));
   }
 
