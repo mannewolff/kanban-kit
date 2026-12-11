@@ -428,6 +428,10 @@ class ArchitectureTest {
           // widerruft darauf die Zugaenge der App, ohne dass project das Modul kennt — analog
           // ProjectCreatedEvent.
           "MitgliedRolleVerlorenEvent",
+          // MitgliedWirdViewerEvent ist Vertrag (Issue #2318, Plan #2310 E7): publishorder nimmt
+          // darauf die Person von der Liste der Freigabeberechtigten — analog
+          // MitgliedRolleVerlorenEvent.
+          "MitgliedWirdViewerEvent",
           // ProjektDienstzugang ist Port (Issue #2314, Plan #2310 E2): accesstoken.web.security
           // nennt dem PermissionChecker Konto und gebundenes Projekt eines Zugangs des Kits —
           // umgekehrt wie bei VorschauKontextLeser, damit project accesstoken nicht kennt.

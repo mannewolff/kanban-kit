@@ -3,6 +3,7 @@ package org.mwolff.manban.publishorder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -38,8 +39,13 @@ import org.springframework.transaction.PlatformTransactionManager;
 /**
  * Die Liste der Freigabeberechtigten je Projekt (Issue #2317, Plan #2310 E13, E15, E20; fachlich
  * #2306 Kriterien 4 bis 6): zu Beginn leer, für jedes Mitglied lesbar, geändert nur von echtem
- * Owner oder Admin mit Sitzung, und nur mit einem echten Mitglied ohne Rolle Viewer.
+ * Owner oder Admin mit Sitzung, und nur mit einem echten Mitglied ohne Rolle Viewer. Wer Viewer
+ * wird oder das Projekt verlässt, fällt von der Liste (Issue #2318, E7).
  */
+// PMD.TooManyMethods, PMD.GodClass: Je Akzeptanzfall der Liste eine @Test-Methode (Issues #2317 und
+// #2318) und dazu die kleinen Aufruf-Helfer, die die Fälle lesbar halten. Die Breite misst den
+// Umfang des Vertrags, nicht ein Design-Problem des Tests.
+@SuppressWarnings({"PMD.TooManyMethods", "PMD.GodClass"})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @AutoConfigureMockMvc
 class PublishApproverIT extends AbstractIntegrationTest {
@@ -323,6 +329,114 @@ class PublishApproverIT extends AbstractIntegrationTest {
     assertThat(liste(welt.projekt(), welt.owner())).isEmpty();
   }
 
+  // --- Wer Viewer wird oder das Projekt verlässt (Issue #2318, Plan #2310 E7) ---
+
+  @Test
+  @DisplayName("Entfernen aus dem Projekt nimmt die Person von der Liste")
+  void entfernenAusDemProjektNimmtVonDerListe() throws Exception {
+    // Given
+    Welt welt = welt("raus");
+    erfolgreich(hinzufuegen(welt.projekt(), welt.memberId()).cookie(welt.owner()));
+
+    // When
+    erfolgreich(delete(mitgliedPfad(welt.projekt(), welt.memberId())).cookie(welt.owner()));
+
+    // Then
+    assertThat(liste(welt.projekt(), welt.owner())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Wer das Projekt verlässt, fällt von der Liste")
+  void verlassenDesProjektsNimmtVonDerListe() throws Exception {
+    // Given: Der Admin steht auf der Liste und nimmt sich selbst aus dem Projekt.
+    Welt welt = welt("verlassen");
+    erfolgreich(hinzufuegen(welt.projekt(), welt.adminId()).cookie(welt.owner()));
+
+    // When
+    erfolgreich(delete(mitgliedPfad(welt.projekt(), welt.adminId())).cookie(welt.admin()));
+
+    // Then
+    assertThat(liste(welt.projekt(), welt.owner())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Wechsel auf Viewer von Mitglied, Admin und Kunde nimmt die Person von der Liste")
+  void wechselAufViewerNimmtVonDerListe() throws Exception {
+    // Given
+    Welt welt = welt("viewer-wechsel");
+    List<Long> personen = List.of(welt.memberId(), welt.adminId(), welt.kundeId());
+    for (long person : personen) {
+      erfolgreich(hinzufuegen(welt.projekt(), person).cookie(welt.owner()));
+    }
+
+    // When
+    for (long person : personen) {
+      erfolgreich(rolleSetzen(welt.projekt(), person, ProjectRole.VIEWER).cookie(welt.owner()));
+    }
+
+    // Then
+    assertThat(liste(welt.projekt(), welt.owner())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Erneute Einladung als Viewer nimmt Mitglied, Admin und Kunde von der Liste")
+  void erneuteEinladungAlsViewerNimmtVonDerListe() throws Exception {
+    // Given
+    Welt welt = welt("viewer-einladung");
+    List<Long> personen = List.of(welt.memberId(), welt.adminId(), welt.kundeId());
+    for (long person : personen) {
+      erfolgreich(hinzufuegen(welt.projekt(), person).cookie(welt.owner()));
+    }
+
+    // When
+    for (String rolle : List.of("member", "admin", "kunde")) {
+      erfolgreich(
+          einladen(welt.projekt(), email("viewer-einladung", rolle), ProjectRole.VIEWER)
+              .cookie(welt.owner()));
+    }
+
+    // Then
+    assertThat(liste(welt.projekt(), welt.owner())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Nach der Rückkehr zu Mitglied steht die Person nicht wieder auf der Liste")
+  void nachRueckkehrNichtWiederAufDerListe() throws Exception {
+    // Given: Das Mitglied wird Viewer und wieder Mitglied; der Kunde verlässt das Projekt und
+    // kommt per Einladung als Mitglied zurück.
+    Welt welt = welt("rueckkehr");
+    erfolgreich(hinzufuegen(welt.projekt(), welt.memberId()).cookie(welt.owner()));
+    erfolgreich(hinzufuegen(welt.projekt(), welt.kundeId()).cookie(welt.owner()));
+    erfolgreich(
+        rolleSetzen(welt.projekt(), welt.memberId(), ProjectRole.VIEWER).cookie(welt.owner()));
+    erfolgreich(delete(mitgliedPfad(welt.projekt(), welt.kundeId())).cookie(welt.owner()));
+
+    // When
+    erfolgreich(
+        rolleSetzen(welt.projekt(), welt.memberId(), ProjectRole.MEMBER).cookie(welt.owner()));
+    erfolgreich(
+        einladen(welt.projekt(), email("rueckkehr", "kunde"), ProjectRole.MEMBER)
+            .cookie(welt.owner()));
+
+    // Then
+    assertThat(liste(welt.projekt(), welt.owner())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Wechsel von Admin auf Mitglied lässt die Person auf der Liste")
+  void wechselVonAdminAufMitgliedBleibtAufDerListe() throws Exception {
+    // Given
+    Welt welt = welt("admin-mitglied");
+    erfolgreich(hinzufuegen(welt.projekt(), welt.adminId()).cookie(welt.owner()));
+
+    // When
+    erfolgreich(
+        rolleSetzen(welt.projekt(), welt.adminId(), ProjectRole.MEMBER).cookie(welt.owner()));
+
+    // Then
+    assertThat(userIds(welt.projekt(), welt.owner())).containsExactly(welt.adminId());
+  }
+
   // --- Aufbau ----------------------------------------------------------------
 
   private Welt welt(String kennung) throws Exception {
@@ -405,6 +519,24 @@ class PublishApproverIT extends AbstractIntegrationTest {
 
   private static MockHttpServletRequestBuilder hinzufuegen(long projekt, long userId) {
     return post(pfad(projekt)).contentType(JSON).content("{\"userId\":%d}".formatted(userId));
+  }
+
+  private static String mitgliedPfad(long projekt, long userId) {
+    return "/api/projects/" + projekt + "/members/" + userId;
+  }
+
+  private static MockHttpServletRequestBuilder rolleSetzen(
+      long projekt, long userId, ProjectRole rolle) {
+    return patch(mitgliedPfad(projekt, userId))
+        .contentType(JSON)
+        .content("{\"role\":\"%s\"}".formatted(rolle.name()));
+  }
+
+  private static MockHttpServletRequestBuilder einladen(
+      long projekt, String email, ProjectRole rolle) {
+    return post("/api/projects/" + projekt + "/invitations")
+        .contentType(JSON)
+        .content("{\"email\":\"%s\",\"role\":\"%s\"}".formatted(email, rolle.name()));
   }
 
   private static MockHttpServletRequestBuilder entfernen(long projekt, long userId) {
