@@ -23,6 +23,16 @@ import org.springframework.transaction.annotation.Transactional;
  * Super-User: er passiert jede Prüfung, auch ohne Mitgliedschaft im Projekt. Für Nicht-Admins gilt:
  * alle projekt-/board-/karten-verändernden Use-Cases rufen {@link #require} auf. Nichtmitglieder
  * erhalten 404 (kein Existenz-Leak), Mitglieder ohne das Recht 403.
+ *
+ * <p>Ein <b>Zugang des Kits</b> (Issue #2314, Plan #2310 E2, E18) trägt ein technisches Konto ohne
+ * Mitgliedschaft. Nennt der {@link ProjektDienstzugang} für die laufende Anfrage genau dieses Konto
+ * und dieses Projekt, gelten in {@link #require}, {@link #hasPermission}, {@link #requireOwner},
+ * {@link #requireMembership} und {@link #requireNightRunAccess} die Rechte der Rolle OWNER — nur
+ * während der Anfrage und nur im gebundenen Projekt. Die Abfragen nach der <em>echten</em> Rolle
+ * ({@code istEchter…}, {@link #hatEchteRolle}, {@link #isRealProjectMember}, {@link
+ * #requireRealRole}) und {@link #hatNachtlaufZugriff} bleiben für das Konto falsch: Es steht in
+ * keiner Mitgliederliste, ist nicht zuweisbar und kann nicht auf die Liste der
+ * Freigabeberechtigten.
  */
 @Component
 public class PermissionChecker {
@@ -33,6 +43,7 @@ public class PermissionChecker {
   private final ProjectRepository projects;
   private final Clock clock;
   private final VorschauKontextLeser vorschauKontext;
+  private final ProjektDienstzugang dienstzugang;
 
   /** Ohne Vorschau „Ansicht als XY“: Jede Anfrage gilt als eigene Sicht des Principals. */
   public PermissionChecker(
@@ -44,7 +55,7 @@ public class PermissionChecker {
     this(memberships, rolePermissions, platformAdminChecker, projects, clock, Optional::empty);
   }
 
-  @Autowired
+  /** Ohne Zugang des Kits: Keine Anfrage trägt Rechte über den {@link ProjektDienstzugang}. */
   public PermissionChecker(
       ProjectMembershipRepository memberships,
       RolePermissionRepository rolePermissions,
@@ -52,12 +63,32 @@ public class PermissionChecker {
       ProjectRepository projects,
       Clock clock,
       VorschauKontextLeser vorschauKontext) {
+    this(
+        memberships,
+        rolePermissions,
+        platformAdminChecker,
+        projects,
+        clock,
+        vorschauKontext,
+        Optional::empty);
+  }
+
+  @Autowired
+  public PermissionChecker(
+      ProjectMembershipRepository memberships,
+      RolePermissionRepository rolePermissions,
+      PlatformAdminChecker platformAdminChecker,
+      ProjectRepository projects,
+      Clock clock,
+      VorschauKontextLeser vorschauKontext,
+      ProjektDienstzugang dienstzugang) {
     this.memberships = memberships;
     this.rolePermissions = rolePermissions;
     this.platformAdminChecker = platformAdminChecker;
     this.projects = projects;
     this.clock = clock;
     this.vorschauKontext = vorschauKontext;
+    this.dienstzugang = dienstzugang;
   }
 
   /** Ob der Benutzer plattformweit Admin (Super-User) ist. */
@@ -74,6 +105,9 @@ public class PermissionChecker {
    */
   @Transactional(readOnly = true)
   public boolean hasPermission(long userId, long projectId, Permission permission) {
+    if (istDienstzugang(userId, projectId)) {
+      return rolePermissions.isGranted(ProjectRole.OWNER, permission);
+    }
     return platformAdminChecker.isPlatformAdmin(userId)
         || memberships
             .findByProjectIdAndUserId(projectId, userId)
@@ -102,10 +136,16 @@ public class PermissionChecker {
    */
   @Transactional(readOnly = true)
   public ProjectMembership require(long userId, long projectId, Permission permission) {
+    if (istDienstzugang(userId, projectId)) {
+      if (!rolePermissions.isGranted(ProjectRole.OWNER, permission)) {
+        throw new ProjectAccessDeniedException();
+      }
+      return ownerMembership(projectId, userId);
+    }
     Optional<ProjectMembership> membership =
         memberships.findByProjectIdAndUserId(projectId, userId);
     if (platformAdminChecker.isPlatformAdmin(userId)) {
-      return membership.orElseGet(() -> adminMembership(projectId, userId));
+      return membership.orElseGet(() -> ownerMembership(projectId, userId));
     }
     ProjectMembership m = membership.orElseThrow(ProjectNotFoundException::new);
     if (!rolePermissions.isGranted(m.role(), permission)) {
@@ -120,7 +160,7 @@ public class PermissionChecker {
    */
   @Transactional(readOnly = true)
   public void requireOwner(long userId, long projectId) {
-    if (platformAdminChecker.isPlatformAdmin(userId)) {
+    if (istDienstzugang(userId, projectId) || platformAdminChecker.isPlatformAdmin(userId)) {
       return;
     }
     ProjectMembership m =
@@ -139,10 +179,13 @@ public class PermissionChecker {
    */
   @Transactional(readOnly = true)
   public ProjectMembership requireMembership(long userId, long projectId) {
+    if (istDienstzugang(userId, projectId)) {
+      return ownerMembership(projectId, userId);
+    }
     Optional<ProjectMembership> membership =
         memberships.findByProjectIdAndUserId(projectId, userId);
     if (platformAdminChecker.isPlatformAdmin(userId)) {
-      return membership.orElseGet(() -> adminMembership(projectId, userId));
+      return membership.orElseGet(() -> ownerMembership(projectId, userId));
     }
     return membership.orElseThrow(ProjectNotFoundException::new);
   }
@@ -175,6 +218,9 @@ public class PermissionChecker {
    */
   @Transactional(readOnly = true)
   public void requireNightRunAccess(long userId, long projectId) {
+    if (istDienstzugang(userId, projectId)) {
+      return;
+    }
     requireEigenerNachtlaufZugriff(userId, projectId);
     vorschauKontext
         .aktuell()
@@ -371,9 +417,21 @@ public class PermissionChecker {
   }
 
   /**
-   * Synthetische Mitgliedschaft für einen Plattform-Admin ohne echte Mitgliedschaft (Vollzugriff).
+   * Ob die laufende Anfrage mit einem Zugang des Kits läuft, der genau dieses Konto und dieses
+   * Projekt nennt (Issue #2314, Plan #2310 E2).
    */
-  private ProjectMembership adminMembership(long projectId, long userId) {
+  private boolean istDienstzugang(long userId, long projectId) {
+    return dienstzugang
+        .aktuell()
+        .filter(zugang -> zugang.kontoId() == userId && zugang.projektId() == projectId)
+        .isPresent();
+  }
+
+  /**
+   * Synthetische Mitgliedschaft mit der Rolle OWNER — für einen Plattform-Admin ohne echte
+   * Mitgliedschaft (Vollzugriff) und für den Zugang des Kits im gebundenen Projekt (E18).
+   */
+  private ProjectMembership ownerMembership(long projectId, long userId) {
     return new ProjectMembership(null, projectId, userId, ProjectRole.OWNER, clock.instant());
   }
 }

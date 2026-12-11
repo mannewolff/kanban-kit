@@ -411,6 +411,10 @@ class ArchitectureTest {
           // widerruft darauf die Zugaenge der App, ohne dass project das Modul kennt — analog
           // ProjectCreatedEvent.
           "MitgliedRolleVerlorenEvent",
+          // ProjektDienstzugang ist Port (Issue #2314, Plan #2310 E2): accesstoken.web.security
+          // nennt dem PermissionChecker Konto und gebundenes Projekt eines Zugangs des Kits —
+          // umgekehrt wie bei VorschauKontextLeser, damit project accesstoken nicht kennt.
+          "ProjektDienstzugang",
           "ProjectAccessDeniedException",
           // Exception-Vokabular als Vertrag, Plan #1694 (A4)
           "ProjectNotFoundException");
