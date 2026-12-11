@@ -1652,8 +1652,27 @@ test('vollaufAuswerten: ohne Quellen kennt der Vollauf keinen Vermerk — das Fr
 
 test('pitVollaufArgumente: Default-Umfang des Profils, Marke abgeschaltet, kein inkrementeller Zustand (E12)', () => {
   const args = pitVollaufArgumente();
-  assert.deepEqual(args, ['-B', '-Ppit', '-Dskip.frontend=true', '-Dpit.marke=0', '-DreportsDirectory=target/pit-reports-vollauf', 'test']);
+  assert.deepEqual(args, [
+    '-B',
+    '-Ppit',
+    '-Dskip.frontend=true',
+    '-Dpit.marke=0',
+    '-DreportsDirectory=target/pit-reports-vollauf',
+    '-DtempDir=surefire-vollauf',
+    'test',
+  ]);
   assert.equal(args.some((a) => a.startsWith('-Dpit.targetClasses')), false);
+});
+
+test('pitVollaufArgumente: eigenes Surefire-Arbeitsverzeichnis neben der Aenderungspruefung (Issue #2333)', () => {
+  // Surefire loescht sein tempDir (Vorgabe target/surefire) nach dem Testlauf. Laufen Vollauf und
+  // Aenderungspruefung gleichzeitig im selben target/, nahm der eine dem anderen die Booter-JAR weg.
+  const vollauf = pitVollaufArgumente().filter((a) => a.startsWith('-DtempDir='));
+  const aenderung = pitArgumente(['src/main/java/org/mwolff/manban/card/application/A.java']).filter((a) =>
+    a.startsWith('-DtempDir='),
+  );
+  assert.deepEqual(vollauf, ['-DtempDir=surefire-vollauf']);
+  assert.notDeepEqual(vollauf, aenderung);
 });
 
 test('laufen: ein Vollauf laesst den Bericht einer gleichzeitigen Aenderungspruefung liegen (Issue #2087)', () => {

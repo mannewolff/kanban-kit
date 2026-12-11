@@ -642,11 +642,27 @@ export function pitArgumente(dateien) {
  * Altlast-Vermerk, geurteilt wird allein ueber den Bericht gegen die Sperrschwelle.
  * `-DreportsDirectory` trennt seinen Bericht von dem der Aenderungspruefung (siehe
  * `PIT_VOLLAUF_BERICHT_TEILE`).
+ *
+ * `-DtempDir` trennt ebenso das Arbeitsverzeichnis von Surefire (Issue #2333): Surefire loescht
+ * sein `tempDir` (Vorgabe `target/surefire`) nach dem Testlauf. Lief die Aenderungspruefung
+ * gleichzeitig, nahm ihr Ende dem Vollauf die Booter-JAR weg („Unable to access jarfile …
+ * surefirebooter-….jar"), und der Vollauf endete ohne Bericht.
  */
 export function pitVollaufArgumente() {
   const verzeichnis = PIT_VOLLAUF_BERICHT_TEILE.slice(0, -1).join('/');
-  return ['-B', '-Ppit', '-Dskip.frontend=true', '-Dpit.marke=0', `-DreportsDirectory=${verzeichnis}`, 'test'];
+  return [
+    '-B',
+    '-Ppit',
+    '-Dskip.frontend=true',
+    '-Dpit.marke=0',
+    `-DreportsDirectory=${verzeichnis}`,
+    `-DtempDir=${SUREFIRE_VOLLAUF_VERZEICHNIS}`,
+    'test',
+  ];
 }
+
+/** Surefire-Arbeitsverzeichnis des Vollaufs, relativ zu `target/` (siehe `pitVollaufArgumente`). */
+const SUREFIRE_VOLLAUF_VERZEICHNIS = 'surefire-vollauf';
 
 /**
  * Der Aufruf des Werkzeugs, fuer beide Unterkommandos: Verengt wird AUSSCHLIESSLICH `mutate`
