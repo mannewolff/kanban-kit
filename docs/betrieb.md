@@ -995,7 +995,7 @@ sie begrenzen und **wie**:
 | | Zählbremse gegen Massenversuche | Durchsatzbremse für Zugriffstoken |
 | --- | --- | --- |
 | Greift auf | Registrierung, Code-Anforderung, Code-Eingabe | jeden Aufruf mit Zugriffstoken (CLI, Nachtlauf) |
-| Zählt je | Herkunft (IP) und Vorgang | Person, über alle ihre Token hinweg |
+| Zählt je | Herkunft (IP) und Vorgang | Person, über alle ihre Token hinweg; ein Zugang des Kits für sich |
 | Regel | N Versuche je Fenster, dann feste Sperre | kontinuierlich nachgefüllt, nur der Überschuss wird abgewiesen |
 | `type` im Problem-Detail | `about:blank` | `urn:manban:overload` |
 
@@ -1006,17 +1006,23 @@ Minutenfenster ließe dagegen 120 Befehle in zwei Sekunden über die Fenstergren
 Aufruf führt nichts aus und zählt nicht auf das Kontingent; `Retry-After` nennt die Wartezeit in
 Sekunden. Das mitgelieferte Werkzeug wiederholt daran selbst.
 
+**Zugang des Kits:** Ein Zugang der Art „Kit“ zählt für sich, nicht je Person. Alle Zugänge des
+Kits gehören demselben technischen Konto; zählten sie gemeinsam, bremste ein Projekt alle anderen.
+Jeder Kit-Zugang hat deshalb sein eigenes Kontingent in der Höhe der Werte unten, gewöhnliche
+Zugänge einer Person teilen sich weiter eines.
+
 | Variable | Bedeutung | Default |
 |----------|-----------|---------|
 | `MANBAN_THROUGHPUT_ENABLED` | Durchsatzbremse einschalten | `true` |
-| `MANBAN_THROUGHPUT_PER_MINUTE` | Befehle je Person und Minute | `60` |
+| `MANBAN_THROUGHPUT_PER_MINUTE` | Befehle je Person und Minute, bei einem Zugang des Kits je Zugang | `60` |
 | `MANBAN_THROUGHPUT_CONCURRENT` | davon gleichzeitig laufend | `10` |
-| `MANBAN_THROUGHPUT_MAX_TRACKED_PERSONS` | Obergrenze der verfolgten Personen (Speicherschutz) | `100000` |
+| `MANBAN_THROUGHPUT_MAX_TRACKED_PERSONS` | Obergrenze der verfolgten Personen und Kit-Zugänge (Speicherschutz) | `100000` |
 
 **Im Protokoll** steht bei anhaltender Überschreitung höchstens eine `WARN`-Zeile je Person und
-Minute. Jede Abweisung wird außerdem je Person und Stunde aufsummiert abgelegt und nach 90 Tagen
-aufgeräumt. Für mehrere Instanzen gilt dieselbe Einschränkung wie bei der Zählbremse: Jede zählt
-für sich.
+Minute; bei einem Zugang des Kits nennt sie statt der Person die negative Kennung des Zugangs
+(`Person -12` ist der Kit-Zugang 12). Jede Abweisung wird außerdem je Person und Stunde aufsummiert
+abgelegt, die eines Kit-Zugangs unter dem Konto des Kits, und nach 90 Tagen aufgeräumt. Für
+mehrere Instanzen gilt dieselbe Einschränkung wie bei der Zählbremse: Jede zählt für sich.
 
 ## Anmeldecode und Mails (ohne Mailserver)
 

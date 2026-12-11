@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import org.jspecify.annotations.Nullable;
+import org.mwolff.manban.accesstoken.application.KanbanPrincipal;
 import org.mwolff.manban.accesstoken.web.security.PatAuthenticationFilter;
 import org.mwolff.manban.ratelimit.application.RejectionRecorder;
 import org.mwolff.manban.ratelimit.application.ThroughputLimiter;
@@ -29,6 +30,12 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * Authentifizierung die Authority {@code AUTH_PAT} trägt, und zählt je Person ({@code userId}) —
  * über alle ihre Token, Läufe und Sitzungen hinweg. Die Weboberfläche kommt über die
  * Session-Authority und ist damit <em>strukturell</em> außen vor, nicht per Sonderregel.
+ *
+ * <p><strong>Zugang des Kits:</strong> Alle Zugänge des Kits gehören demselben technischen Konto.
+ * Zählte der Filter auch sie je Konto, bremste ein Projekt alle anderen. Ein Zugang des Kits zählt
+ * darum für sich, unter der negierten Zugangs-Kennung — ein eigener Zahlenraum, der keiner Person
+ * begegnet, weil Kennungen positiv sind (Issue #2315, Plan #2310 E6). Das Abweisungs-Protokoll
+ * nennt weiter das Kit-Konto.
  *
  * <p><strong>Warum hinter der Authentifizierung:</strong> Anders als die Auth-Bremse ({@link
  * RateLimitFilter}), die vor der Filterkette an der Herkunft zählt, braucht diese Bremse die Person
@@ -71,12 +78,13 @@ public class ThroughputFilter extends OncePerRequestFilter {
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
       throws ServletException, IOException {
-    Long person = patPerson(SecurityContextHolder.getContext().getAuthentication());
+    Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+    Long person = patPerson(authentication);
     if (person == null) {
       filterChain.doFilter(request, response);
       return;
     }
-    switch (limiter.tryAcquire(person)) {
+    switch (limiter.tryAcquire(zaehlschluessel(authentication, person))) {
       case Admitted admitted -> {
         Permit permit = admitted.permit();
         try (permit) {
@@ -99,6 +107,16 @@ public class ThroughputFilter extends OncePerRequestFilter {
       return null;
     }
     return userId;
+  }
+
+  /**
+   * Der Schlüssel, unter dem gezählt wird: für einen Zugang des Kits die negierte Zugangs-Kennung
+   * (E6), sonst die Person.
+   */
+  private static long zaehlschluessel(Authentication authentication, long person) {
+    return authentication.getDetails() instanceof KanbanPrincipal principal && principal.kitZugang()
+        ? -principal.tokenId()
+        : person;
   }
 
   /**
