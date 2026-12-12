@@ -456,6 +456,32 @@ class EntscheidungsketteServiceTest {
         .isEqualTo(new AkteurView(Akteurtyp.WERKZEUG, "Kit · Keller", MODELL, false));
   }
 
+  /** Ohne Namen des Zugangs bleibt der Name leer, statt „Kit · null“ zu heißen (Issue #2330). */
+  @Test
+  void einEintragDesKitKontosOhneNamenDesZugangsBleibtOhneNamen() {
+    when(leser.lade(PAKET)).thenReturn(kette(karte(PAKET, 30, "Paket", "ARBEITSPAKET")));
+    when(comments.kettenKommentare(anyLong(), anyLong(), anyCollection()))
+        .thenReturn(
+            List.of(
+                new KettenKommentarView(
+                    1,
+                    PAKET,
+                    "Kit",
+                    "## Code-Review (Schritt 6)\n",
+                    T0,
+                    "TOKEN",
+                    null,
+                    MODELL,
+                    null,
+                    null,
+                    true)));
+
+    EntscheidungsketteView sicht = service.kette(NUTZER, PAKET);
+
+    assertThat(glieder(sicht, Dokumentart.PAKET, Gliedart.CODE_REVIEW).getFirst().ausgefuehrtVon())
+        .isEqualTo(new AkteurView(Akteurtyp.WERKZEUG, null, MODELL, false));
+  }
+
   @Test
   void einGewoehnlicherZugangBehaeltSeinenNamen_auchWennErKitHeisst() {
     KettenKarte paket = karte(PAKET, 30, "Paket", "ARBEITSPAKET");
