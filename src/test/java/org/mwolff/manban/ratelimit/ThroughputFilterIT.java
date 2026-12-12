@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 
 /**
  * Die Durchsatzbremse in der echten Filterkette (Issue #1002, Plan #995 E1): Sie greift auf dem
@@ -67,18 +69,69 @@ class ThroughputFilterIT extends AbstractIntegrationTest {
     }
   }
 
+  /**
+   * Der Angriff aus Issue #2329: Alle Zugänge des Kits gehören demselben technischen Konto. Zählte
+   * die Bremse sie unter diesem Konto, sperrte der Inhaber eines Zugangs die Zugänge aller anderen
+   * Projekte mit aus. Mit echten Zugängen zweier Projekte, weil der Schlüssel aus der Auflösung des
+   * Tokens kommt und nicht aus dem Filter allein.
+   */
+  @Test
+  void exhaustedKitQuotaOfOneProject_leavesTheKitAccessOfAnotherProjectUntouched()
+      throws Exception {
+    // Given: zwei Projekte verschiedener Owner, jedes mit einem Zugang des Kits.
+    String angreifer = kitToken("kit-angreifer@example.com", "Angreifer");
+    String opfer = kitToken("kit-opfer@example.com", "Opfer");
+
+    // When: Der Inhaber des ersten Zugangs schöpft sein Kontingent (2 je Minute) aus.
+    kitAufruf(angreifer).andExpect(status().isOk());
+    kitAufruf(angreifer).andExpect(status().isOk());
+    kitAufruf(angreifer)
+        .andExpect(status().isTooManyRequests())
+        .andExpect(jsonPath("$.type").value("urn:manban:overload"));
+
+    // Then: Der Zugang des anderen Projekts hat sein volles eigenes Kontingent.
+    kitAufruf(opfer).andExpect(status().isOk());
+    kitAufruf(opfer).andExpect(status().isOk());
+  }
+
+  private ResultActions kitAufruf(String token) throws Exception {
+    return mvc.perform(get("/api/kanban/items").header("X-Kanban-Token", token));
+  }
+
+  /** Legt ein Projekt mit Board für den Owner an und darin einen Zugang des Kits. */
+  private String kitToken(String ownerEmail, String name) throws Exception {
+    Cookie owner = anmeldung.anmelden(ownerEmail, PlatformRole.USER);
+    Cookie admin = anmeldung.anmelden("throughput-admin@example.com", PlatformRole.ADMIN);
+    long projekt =
+        anlegen(
+                admin,
+                "/api/projects",
+                "{\"name\":\"%s\",\"ownerEmail\":\"%s\"}".formatted(name, ownerEmail))
+            .get("id")
+            .asLong();
+    long board =
+        anlegen(owner, "/api/projects/" + projekt + "/boards", "{\"name\":\"B\"}")
+            .get("id")
+            .asLong();
+    return anlegen(
+            owner,
+            "/api/access-tokens/kit",
+            "{\"projectId\":%d,\"boardId\":%d,\"name\":\"Kit %s\"}".formatted(projekt, board, name))
+        .get("plaintext")
+        .asText();
+  }
+
   private String unboundToken(Cookie session) throws Exception {
-    String body =
-        mvc.perform(
-                post("/api/access-tokens")
-                    .cookie(session)
-                    .contentType("application/json")
-                    .content("{\"name\":\"cli\"}"))
+    return anlegen(session, "/api/access-tokens", "{\"name\":\"cli\"}").get("plaintext").asText();
+  }
+
+  private JsonNode anlegen(Cookie session, String pfad, String inhalt) throws Exception {
+    return json.readTree(
+        mvc.perform(post(pfad).cookie(session).contentType("application/json").content(inhalt))
             .andExpect(status().isCreated())
             .andReturn()
             .getResponse()
-            .getContentAsString();
-    return json.readTree(body).get("plaintext").asText();
+            .getContentAsString());
   }
 
   private Cookie session() {
