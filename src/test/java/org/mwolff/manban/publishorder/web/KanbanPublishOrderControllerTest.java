@@ -18,6 +18,8 @@ import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mwolff.manban.accesstoken.application.KanbanPrincipal;
 import org.mwolff.manban.publishorder.application.GelesenerAuftrag;
 import org.mwolff.manban.publishorder.application.PublishOrderService;
@@ -38,9 +40,10 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
- * Die Verträge V2 bis V5 an HTTP (Issues #2319, #2320, #2322), Dienst gemockt — Muster {@code
- * PublishApproverControllerTest} mit standalone MockMvc; der Zugang steht wie beim {@code
- * PatAuthenticationFilter} in den Details der Authentication, die als Principal der Anfrage kommt.
+ * Die Verträge V2 bis V5 an HTTP (Issues #2319, #2320, #2322) und das Tippen der Phrase (Issue
+ * #2350), Dienst gemockt — Muster {@code PublishApproverControllerTest} mit standalone MockMvc; der
+ * Zugang steht wie beim {@code PatAuthenticationFilter} in den Details der Authentication, die als
+ * Principal der Anfrage kommt.
  */
 class KanbanPublishOrderControllerTest {
 
@@ -275,6 +278,51 @@ class KanbanPublishOrderControllerTest {
       zugang(anderer);
 
       mvc.perform(bestaetigen()).andExpect(status().isForbidden());
+    }
+    verifyNoInteractions(service);
+  }
+
+  // --- Tippen der Phrase (Issue #2350, Plan #2347 E2, E4) ----------------------
+
+  private MockHttpServletRequestBuilder tippen(String rumpf) {
+    return post(PFAD + "/42/phrase-confirmation")
+        .principal(anmeldung)
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(rumpf);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void derZugangDerDesktopAppMeldetDasTippenMitDemZusatz(boolean mergeProduction) throws Exception {
+    zugang(gebunden(true, false));
+
+    mvc.perform(tippen("{\"mergeProduction\":" + mergeProduction + "}"))
+        .andExpect(status().isNoContent())
+        .andExpect(content().string(""));
+
+    verify(service).bestaetigenDurchTippen(USER, PROJECT, BOARD, 42L, mergeProduction);
+  }
+
+  @Test
+  void jederAndereZugangMeldetKeinTippen() throws Exception {
+    for (KanbanPrincipal anderer :
+        List.of(
+            gebunden(false, true),
+            gebunden(false, false),
+            new KanbanPrincipal(USER, 11L, null, null, "Laptop"))) {
+      zugang(anderer);
+
+      mvc.perform(tippen("{\"mergeProduction\":false}")).andExpect(status().isForbidden());
+    }
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void ohneZusatzWirdDasTippenAbgewiesen() throws Exception {
+    zugang(gebunden(true, false));
+
+    for (String rumpf : List.of("{}", "{\"mergeProduction\":null}", "")) {
+      mvc.perform(tippen(rumpf)).andExpect(status().isBadRequest());
     }
     verifyNoInteractions(service);
   }

@@ -14,7 +14,7 @@ import org.mwolff.manban.publishorder.domain.PublishOrder;
 
 /**
  * Port der Veröffentlichungsaufträge (Issue #2319, Plan #2310 E8, E9; Issue #2320, E11, E14; Issue
- * #2321, V4). Die Transaktion stellt der Dienst.
+ * #2321, V4; Issue #2350, Plan #2347 E3). Die Transaktion stellt der Dienst.
  */
 public interface PublishOrderStore {
 
@@ -41,6 +41,14 @@ public interface PublishOrderStore {
 
   /** Ob die Liste der Freigabeberechtigten des Projekts jemanden nennt (E8). */
   boolean listeNenntJemanden(long projectId);
+
+  /**
+   * Ob die Person im Projekt jetzt freigabeberechtigt ist, nach derselben Bedingung wie {@link
+   * Bestaetigung#eligible()}: auf der Liste, echtes Mitglied ohne Rolle Viewer, Konto nicht
+   * gesperrt. Eine eigene Anweisung; nach {@link #sperreZumBestaetigen} aufgerufen, sieht sie auch
+   * einen Entzug, der während des Wartens festgeschrieben wurde (Plan #2347 E3).
+   */
+  boolean istFreigabeberechtigt(long projectId, long userId);
 
   /**
    * Der Eintrag mit dieser Kennung am Board, die Zeile gesperrt bis zum Ende der Transaktion (E11),

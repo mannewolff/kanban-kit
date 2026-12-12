@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.InOrder;
 import org.mwolff.manban.auth.application.AuthProperties;
 import org.mwolff.manban.project.application.BoardQuelle;
 import org.mwolff.manban.project.application.FremdesBoardException;
@@ -42,7 +44,8 @@ import org.mwolff.manban.publishorder.domain.PublishOrder;
  * Dienst des Veröffentlichungsauftrags (Issue #2319, Plan #2310 E8, E9, E10, E12, E14): Anlegen mit
  * wörtlichem Vergleich bei Wiederholung, Lesen mit berechneter Auskunft; Melden nach V5 (Issue
  * #2320, E10, E11); Bestätigen nach V4 (Issue #2321, E8, E10, E11). Jeder Schreibweg lehnt bei
- * fremdem Board ab, nach seiner Rechteprüfung (Issue #2340).
+ * fremdem Board ab, nach seiner Rechteprüfung (Issue #2340). Bestätigen durch Tippen der Phrase mit
+ * seiner festen Reihenfolge der Abweisungen (Issue #2350, Plan #2347 E3, E4).
  */
 // PMD.TooManyMethods: je Regel des Dienstes ein Test — Anlegen, Lesen, Melden und seit Issue #2321
 // Bestätigen; zusammengelegt nennte ein Fehlschlag seine Regel nicht.
@@ -54,6 +57,10 @@ class PublishOrderServiceTest {
   private static final long PROJECT = 1L;
   private static final long BOARD = 5L;
   private static final String RUN = "lauf-1";
+
+  /** Verfall eines Eintrags, der sich zu {@link #NOW} noch bestätigen lässt. */
+  private static final String GUELTIG = "2026-12-11T11:00:00Z";
+
   private static final AnlegenderZugang KIT =
       new AnlegenderZugang(AnlegenderZugang.Art.KIT, "Rechner");
 
@@ -336,15 +343,17 @@ class PublishOrderServiceTest {
   /** Ein Mitglied klickt; am Eintrag steht {@code bestaetigung}, er verfällt um {@code verfall}. */
   private void eintragZumKlick(
       Auftragszustand zustand, String verfall, @Nullable Bestaetigung bestaetigung) {
-    Auftragsangaben angaben =
-        new Auftragsangaben(RUN, "3f2c", false, "rechner", "2026-12-11T09:00:00Z", verfall);
     when(store.projekt(42L)).thenReturn(OptionalLong.of(PROJECT));
     when(permissions.isRealProjectMember(USER, PROJECT)).thenReturn(true);
     when(store.sperreZumBestaetigen(42L))
-        .thenReturn(
-            Optional.of(
-                new PublishOrder(
-                    42L, PROJECT, BOARD, angaben, KIT, zustand, bestaetigung, null, null)));
+        .thenReturn(Optional.of(eintrag(zustand, verfall, bestaetigung)));
+  }
+
+  private static PublishOrder eintrag(
+      Auftragszustand zustand, String verfall, @Nullable Bestaetigung bestaetigung) {
+    Auftragsangaben angaben =
+        new Auftragsangaben(RUN, "3f2c", false, "rechner", "2026-12-11T09:00:00Z", verfall);
+    return new PublishOrder(42L, PROJECT, BOARD, angaben, KIT, zustand, bestaetigung, null, null);
   }
 
   private static Bestaetigung bestaetigung(boolean eligible) {
@@ -490,5 +499,161 @@ class PublishOrderServiceTest {
     assertThatThrownBy(() -> service.bestaetigenMitApp(USER, PROJECT, BOARD, 42L))
         .isInstanceOf(FremdesBoardException.class);
     verifyNoInteractions(store);
+  }
+
+  // --- Bestätigen durch Tippen der Phrase (Issue #2350, Plan #2347 E3, E4) -----
+
+  /** Ob die tippende Person freigabeberechtigt ist. */
+  private void berechtigt(boolean ja) {
+    when(store.istFreigabeberechtigt(PROJECT, USER)).thenReturn(ja);
+  }
+
+  private void tippen(boolean mergeProduction) {
+    service.bestaetigenDurchTippen(USER, PROJECT, BOARD, 42L, mergeProduction);
+  }
+
+  @Test
+  void dasTippenEinerBerechtigtenPersonBestaetigtAlsGetippt() {
+    eintragZumKlick(Auftragszustand.OPEN, GUELTIG, null);
+    berechtigt(true);
+
+    tippen(false);
+
+    verify(store).bestaetige(42L, USER, NOW, Bestaetigung.Weg.APP, true);
+  }
+
+  @Test
+  void dasTippenErsetztEineNichtZaehlendeBestaetigung() {
+    eintragZumKlick(Auftragszustand.CONFIRMED, GUELTIG, bestaetigung(false));
+    berechtigt(true);
+
+    tippen(false);
+
+    verify(store).bestaetige(42L, USER, NOW, Bestaetigung.Weg.APP, true);
+  }
+
+  @Test
+  void dasTippenLaesstEineZaehlendeBestaetigungStehen() {
+    eintragZumKlick(Auftragszustand.CONFIRMED, GUELTIG, bestaetigung(true));
+    berechtigt(true);
+
+    tippen(false);
+
+    keineBestaetigungGeschrieben();
+  }
+
+  /** Auch neben einer zählenden Bestätigung geht die Abweisung vor. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void ohneFreigabeberechtigungWirdDasTippenAbgewiesen(boolean schonBestaetigt) {
+    eintragZumKlick(
+        schonBestaetigt ? Auftragszustand.CONFIRMED : Auftragszustand.OPEN,
+        GUELTIG,
+        schonBestaetigt ? bestaetigung(true) : null);
+    berechtigt(false);
+
+    assertThatThrownBy(() -> tippen(false))
+        .isInstanceOfSatisfying(
+            PublishOrderTypistNotEligibleException.class,
+            e -> assertThat(e.schluessel()).isEqualTo("publishorder.auftrag.tippen-ohne-freigabe"));
+    keineBestaetigungGeschrieben();
+  }
+
+  /** Der Zusatz geht der Berechtigung und einer zählenden Bestätigung vor. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void weichtDerZusatzAbWirdDasTippenAbgewiesen(boolean berechtigt) {
+    eintragZumKlick(Auftragszustand.CONFIRMED, GUELTIG, bestaetigung(true));
+    berechtigt(berechtigt);
+
+    assertThatThrownBy(() -> tippen(true))
+        .isInstanceOfSatisfying(
+            PublishOrderPhraseMismatchException.class,
+            e -> assertThat(e.schluessel()).isEqualTo("publishorder.auftrag.zusatz-weicht-ab"));
+    keineBestaetigungGeschrieben();
+  }
+
+  @ParameterizedTest
+  @EnumSource(names = {"STARTED", "REJECTED", "EXPIRED"})
+  void einBeendeterEintragNimmtKeinTippenAn(Auftragszustand zustand) {
+    eintragZumKlick(zustand, "2026-12-11T09:00:00Z", bestaetigung(true));
+
+    assertThatThrownBy(() -> tippen(true)).isInstanceOf(PublishOrderNotConfirmableException.class);
+    keineBestaetigungGeschrieben();
+  }
+
+  @Test
+  void nachDemVerfallszeitpunktWirdDasTippenVorDemZusatzAbgewiesen() {
+    eintragZumKlick(Auftragszustand.OPEN, "2026-12-11T10:00:00Z", null);
+
+    assertThatThrownBy(() -> tippen(true)).isInstanceOf(PublishOrderLapsedException.class);
+    keineBestaetigungGeschrieben();
+  }
+
+  /** Das Warten auf die Sperre reicht über den Verfall hinaus; die Uhr zählt danach. */
+  @Test
+  void verfaelltDerEintragBeimWartenAufDieSperreWirdDasTippenAbgewiesen() {
+    eintragZumKlick(Auftragszustand.OPEN, GUELTIG, null);
+    berechtigt(true);
+    Clock uhr = mock(Clock.class);
+    when(uhr.instant()).thenReturn(NOW);
+    when(store.sperreZumBestaetigen(42L))
+        .thenAnswer(
+            aufruf -> {
+              when(uhr.instant()).thenReturn(Instant.parse(GUELTIG));
+              return Optional.of(eintrag(Auftragszustand.OPEN, GUELTIG, null));
+            });
+    service =
+        new PublishOrderService(
+            store,
+            permissions,
+            boardQuelle,
+            new AuthProperties("https://board.example.org", null, null, null, null),
+            uhr);
+
+    assertThatThrownBy(() -> tippen(false)).isInstanceOf(PublishOrderLapsedException.class);
+    keineBestaetigungGeschrieben();
+  }
+
+  /** Nach dem Warten auf die Sperre gilt der Stand von dann (Plan #2347 E3). */
+  @Test
+  void dieBerechtigungWirdErstNachDerSperreGelesen() {
+    eintragZumKlick(Auftragszustand.OPEN, GUELTIG, null);
+    berechtigt(true);
+
+    tippen(false);
+
+    InOrder folge = inOrder(store);
+    folge.verify(store).sperreZumBestaetigen(42L);
+    folge.verify(store).istFreigabeberechtigt(PROJECT, USER);
+    folge.verify(store).bestaetige(42L, USER, NOW, Bestaetigung.Weg.APP, true);
+  }
+
+  @Test
+  void anEinemAnderenBoardWirdDasTippenAbgewiesen() {
+    eintragZumKlick(Auftragszustand.OPEN, GUELTIG, null);
+    berechtigt(true);
+
+    assertThatThrownBy(() -> service.bestaetigenDurchTippen(USER, PROJECT, BOARD + 1, 42L, false))
+        .isInstanceOf(PublishOrderNotFoundException.class);
+    keineBestaetigungGeschrieben();
+  }
+
+  @Test
+  void ohneMitgliedschaftWirdDasTippenAbgewiesenUndNichtsGesperrt() {
+    when(permissions.isRealProjectMember(USER, PROJECT)).thenReturn(false);
+
+    assertThatThrownBy(() -> tippen(false)).isInstanceOf(PublishOrderNotFoundException.class);
+    verifyNoInteractions(store);
+    verifyNoInteractions(boardQuelle);
+  }
+
+  @Test
+  void beiFremdemBoardWirdDasTippenAbgewiesen() {
+    eintragZumKlick(Auftragszustand.OPEN, GUELTIG, null);
+    fremdesBoard();
+
+    assertThatThrownBy(() -> tippen(false)).isInstanceOf(FremdesBoardException.class);
+    verify(store, never()).sperreZumBestaetigen(anyLong());
   }
 }

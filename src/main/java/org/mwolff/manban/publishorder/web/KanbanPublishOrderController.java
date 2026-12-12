@@ -42,7 +42,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Den Veröffentlichungsauftrag anlegen, lesen, seinen Stand melden und ihn über den Zugang der
  * Desktop-App bestätigen (Issues #2319, #2320 und #2322, Plan #2310 E8 bis E12, E14, E19; Verträge
- * V2 bis V5; fachlich #2306 Kriterien 3 und 7 bis 12).
+ * V2 bis V5; fachlich #2306 Kriterien 3 und 7 bis 12), auch durch das Tippen der Phrase (Issue
+ * #2350, Plan #2347 E2 bis E4, E10, E14).
  *
  * <p>Der Weg ohne Menschen über die {@code /api/kanban/**}-Strecke: Projekt und Board kommen aus
  * der Bindung des Zugangs, nicht aus dem Aufruf. Anlegen und melden dürfen der Zugang des Kits und
@@ -351,12 +352,86 @@ class KanbanPublishOrderController {
       @Nullable Authentication authentication,
       @Parameter(description = "Kennung des Eintrags aus V2.", example = "42") @PathVariable
           long id) {
+    KanbanPrincipal zugang = appZugang(authentication);
+    service.bestaetigenMitApp(zugang.userId(), projektId(zugang), boardId(zugang), id);
+  }
+
+  @Operation(
+      summary = "Veröffentlichungsauftrag durch Tippen der Phrase bestätigen",
+      description =
+          """
+          Meldet, dass der Inhaber des Zugangs die Phrase zum Veröffentlichen ohne Aufsicht selbst \
+          getippt hat, und bestätigt damit den Eintrag mit der id aus V2 am Board des Zugangs. \
+          Aufrufen darf allein der Zugang der Desktop-App; jeder andere, auch einer ohne Bindung \
+          an ein Board, wird mit 403 abgewiesen. Ob wirklich ein Mensch getippt hat, kann das \
+          Board nicht prüfen; dafür steht die aufrufende App ein.
+
+          mergeProduction sagt, ob der Mensch den Zusatz für den Produktionszweig getippt hat, \
+          und muss mit dem Eintrag übereinstimmen. Anders als beim Klick bestätigt nur, wer im \
+          Augenblick des Aufrufs freigabeberechtigt ist: auf der Liste der Freigabeberechtigten, \
+          Mitglied ohne Rolle Viewer und nicht gesperrt.
+
+          Steht schon eine Bestätigung, die jetzt zählt, bleibt sie stehen; jede andere wird \
+          ersetzt. Bei 400, 403, 404 und 409 hat der Aufruf nichts bestätigt, und eine vorhandene \
+          Bestätigung bleibt stehen.""")
+  @ApiResponse(
+      responseCode = "204",
+      description = "Der Auftrag ist bestätigt, durch diesen Aufruf oder schon vorher.")
+  @ApiResponse(
+      responseCode = "400",
+      description = "mergeProduction fehlt (Details in fieldErrors); nichts ist bestätigt.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "403",
+      description =
+          "Der Aufruf kommt nicht mit dem Zugang der Desktop-App, oder die Person ist nicht"
+              + " freigabeberechtigt; nichts ist bestätigt.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "404",
+      description =
+          "Am Board des Zugangs steht kein Eintrag mit dieser id, oder die Person hinter dem"
+              + " Zugang ist kein Mitglied des Projekts; nichts ist bestätigt.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "409",
+      description =
+          "mergeProduction weicht vom Eintrag ab, der Auftrag ist gestartet, abgelehnt oder"
+              + " verfallen, sein Verfallszeitpunkt ist vorbei, oder das Board des Projekts liegt"
+              + " in einem fremden System; nichts ist bestätigt.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiVertrag(stabilitaet = Stabilitaet.AENDERBAR)
+  @PostMapping("/{id}/phrase-confirmation")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void bestaetigenDurchTippen(
+      @Nullable Authentication authentication,
+      @Parameter(description = "Kennung des Eintrags aus V2.", example = "42") @PathVariable
+          long id,
+      @Valid @RequestBody PhraseConfirmationRequest request) {
+    KanbanPrincipal zugang = appZugang(authentication);
+    service.bestaetigenDurchTippen(
+        zugang.userId(), projektId(zugang), boardId(zugang), id, request.mergeProduction());
+  }
+
+  /** Erlaubt ist genau eine Art Zugang; jede andere, auch eine künftige, bestätigt nicht. */
+  private static KanbanPrincipal appZugang(@Nullable Authentication authentication) {
     KanbanPrincipal zugang = principal(authentication);
-    // Erlaubt ist genau eine Art; jede andere, auch eine künftige, bestätigt nicht.
     if (!zugang.appZugang()) {
       throw new PublishOrderConfirmDeniedException();
     }
-    service.bestaetigenMitApp(zugang.userId(), projektId(zugang), boardId(zugang), id);
+    return zugang;
   }
 
   private static KanbanPrincipal principal(@Nullable Authentication authentication) {
@@ -449,6 +524,17 @@ class KanbanPublishOrderController {
           @Nullable
           @Size(max = SATZ_MAX)
           String text) {}
+
+  /** Das Tippen der Phrase (Issue #2350, Plan #2347 E4). */
+  @Schema(description = "Was der Mensch getippt hat.")
+  record PhraseConfirmationRequest(
+      @Schema(
+              description =
+                  "Ob der Mensch den Zusatz für den Produktionszweig getippt hat; muss mit dem"
+                      + " Eintrag übereinstimmen.",
+              example = "false")
+          @NotNull
+          Boolean mergeProduction) {}
 
   /** Antwort von V2. */
   @Schema(description = "Die Kennung des Eintrags.")

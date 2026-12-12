@@ -71,11 +71,13 @@ class SchreibsperreIT extends AbstractIntegrationTest {
   private static final String PUBLISH_ORDERS = "/api/kanban/publish-orders";
 
   /**
-   * Aufrufe, die nur der Zugang der Desktop-App ausführen darf (Issue #2340): Mit dem gewöhnlichen
-   * Zugang endeten sie an der Art des Zugangs, noch vor der Sperre.
+   * Aufrufe, die nur der Zugang der Desktop-App ausführen darf (Issues #2340 und #2350): Mit dem
+   * gewöhnlichen Zugang endeten sie an der Art des Zugangs, noch vor der Sperre.
    */
   private static final Set<String> NUR_APP_ZUGANG =
-      Set.of("POST " + PUBLISH_ORDERS + "/{id}/confirmation");
+      Set.of(
+          "POST " + PUBLISH_ORDERS + "/{id}/confirmation",
+          "POST " + PUBLISH_ORDERS + "/{id}/phrase-confirmation");
 
   /** Format, mit dem die Beschreibung ein Dateifeld kennzeichnet. */
   private static final String BINAER = "binary";
@@ -265,7 +267,8 @@ class SchreibsperreIT extends AbstractIntegrationTest {
             "PUT /api/kanban/items/{id}/move",
             "POST /api/kanban/publish-orders",
             "POST /api/kanban/publish-orders/{id}/state",
-            "POST /api/kanban/publish-orders/{id}/confirmation");
+            "POST /api/kanban/publish-orders/{id}/confirmation",
+            "POST /api/kanban/publish-orders/{id}/phrase-confirmation");
     assertThat(ungesperrt(gepruefte)).isEmpty();
   }
 

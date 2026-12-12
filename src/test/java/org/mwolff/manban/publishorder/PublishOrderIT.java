@@ -1,6 +1,7 @@
 package org.mwolff.manban.publishorder;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -31,7 +32,9 @@ import org.mwolff.manban.project.application.FremdesBoardException;
 import org.mwolff.manban.project.application.ProjectMembershipRepository;
 import org.mwolff.manban.project.domain.ProjectMembership;
 import org.mwolff.manban.project.domain.ProjectRole;
+import org.mwolff.manban.publishorder.application.PublishOrderNotFoundException;
 import org.mwolff.manban.publishorder.application.PublishOrderService;
+import org.mwolff.manban.publishorder.application.PublishOrderTypistNotEligibleException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -48,18 +51,21 @@ import org.springframework.transaction.PlatformTransactionManager;
  * und den Auftrag nach Anmeldung im Browser bestätigen (Issue #2321, E8, E10, E11, E13; Vertrag V4;
  * Kriterien 8, 9 und 11) und über den Zugang der Desktop-App, den einzigen Zugang, der bestätigt
  * (Issue #2322, E10; Vertrag V4; Kriterien 3 und 8). Dazu, ob die Bestätigung getippt oder geklickt
- * wurde (Issue #2348, Plan #2347 E5, E6).
+ * wurde (Issue #2348, Plan #2347 E5, E6), und das Bestätigen durch Tippen der Phrase (Issue #2350,
+ * Plan #2347 E2 bis E4).
  */
-// PMD.TooManyMethods, PMD.GodClass, PMD.CyclomaticComplexity, PMD.CouplingBetweenObjects: Je
+// PMD.TooManyMethods, PMD.GodClass, PMD.CyclomaticComplexity, PMD.CouplingBetweenObjects,
+// PMD.ExcessiveImports: Je
 // Akzeptanzfall des Vertrags eine @Test-Methode und dazu die kleinen Aufruf-Helfer; die höchste
 // Komplexität einer Methode ist 4, erst die Summe liegt über der Schwelle. Die Breite misst den
 // Umfang der Verträge V2 bis V5 und der beiden Listen;
-// die Akzeptanzkriterien von #2320, #2321 und #2322 verlangen die Fälle in dieser Klasse.
+// die Akzeptanzkriterien von #2320, #2321, #2322 und #2350 verlangen die Fälle in dieser Klasse.
 @SuppressWarnings({
   "PMD.TooManyMethods",
   "PMD.GodClass",
   "PMD.CyclomaticComplexity",
-  "PMD.CouplingBetweenObjects"
+  "PMD.CouplingBetweenObjects",
+  "PMD.ExcessiveImports"
 })
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @AutoConfigureMockMvc
@@ -314,6 +320,53 @@ class PublishOrderIT extends AbstractIntegrationTest {
     wieAngemeldet.andExpect(status().isForbidden());
     // Und der Eintrag bleibt ohne Bestätigung
     ohneBestaetigung(welt, "lauf-ungebunden");
+  }
+
+  @Test
+  @DisplayName("Szenario: Auftrag am Abend, Ergebnis am Morgen")
+  void auftragAmAbendErgebnisAmMorgen() throws Exception {
+    // Angenommen der Mensch ist freigabeberechtigt
+    Welt welt = welt("tippen-abend");
+    aufListe(welt.projekt(), welt.ownerId());
+
+    // Wenn er die Phrase tippt: Das Kit legt den Auftrag an, die App meldet das Tippen
+    String id = anlegenGueltig(welt.kit(), LAUF_GETIPPT);
+    leer(tippen(welt.app(), id, false));
+
+    // Dann liest das Kit eine Bestätigung, die zählt, mit der Person und dem Anlass
+    JsonNode furKit = lesen(welt.kit(), LAUF_GETIPPT);
+    assertThat(furKit.get(STATE).asText()).isEqualTo(CONFIRMED);
+    assertThat(furKit.get(CONFIRMATION).get(USER_ID).asLong()).isEqualTo(welt.ownerId());
+    assertThat(furKit.get(CONFIRMATION).get(ELIGIBLE).asBoolean()).isTrue();
+    getipptFurAlle(welt, "APP", true);
+    // Und es startet; den Lauf und die Kommentare an den Karten prüft die Abnahme (E12)
+    leer(melden(welt.kit(), id, meldung("started", null, "Der Lauf ist gestartet.")));
+    JsonNode danach = eintragAmBoard(welt.owner(), welt.board(), LAUF_GETIPPT);
+    assertThat(danach.get(STATE).asText()).isEqualTo("started");
+    assertThat(danach.get(CONFIRMATION).get(USER_ID).asLong()).isEqualTo(welt.ownerId());
+  }
+
+  @Test
+  @DisplayName("Szenario: Ohne Bestätigung kein Start")
+  void ohneBestaetigungKeinStart() throws Exception {
+    // Angenommen die Phrase kam nicht von einer freigabeberechtigten Person
+    Welt welt = welt("tippen-kein-start");
+    aufListe(welt.projekt(), welt.kundeId());
+    String id = anlegenGueltig(welt.kit(), LAUF_GETIPPT);
+    tippen(welt.app(), id, false).andExpect(status().isForbidden());
+    // Und der Auftrag liegt offen am Board
+    ohneBestaetigung(welt, LAUF_GETIPPT);
+
+    // Wenn niemand von der Liste ihn bestätigt, bis er verfällt
+    leer(melden(welt.kit(), id, meldung(EXPIRED, EXPIRED, "Der Auftrag ist verfallen.")));
+
+    // Dann zeigt der Auftrag am Board, dass er verfallen ist
+    JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), LAUF_GETIPPT);
+    assertThat(amBoard.get(STATE).asText()).isEqualTo(EXPIRED);
+    assertThat(amBoard.get(CONFIRMATION).isNull()).isTrue();
+    // Und auch eine berechtigte Person bestätigt ihn nicht mehr durch Tippen
+    aufListe(welt.projekt(), welt.ownerId());
+    tippenAbgewiesen(welt, id, false, 409);
   }
 
   // --- V2: Anlegen -----------------------------------------------------------
@@ -1190,6 +1243,222 @@ class PublishOrderIT extends AbstractIntegrationTest {
     assertThat(spalteGetippt(welt.board())).isFalse();
   }
 
+  // --- Bestätigen durch Tippen der Phrase (Issue #2350, Plan #2347 E2 bis E4) ----
+
+  @Test
+  @DisplayName("Wer nicht auf der Liste steht, bestätigt nicht durch Tippen, auch bei leerer Liste")
+  void ohneListenplatzWirdDasTippenAbgewiesen() throws Exception {
+    Welt welt = welt("tippen-liste");
+    String id = anlegenGueltig(welt.kit(), LAUF_GETIPPT);
+
+    tippenAbgewiesen(welt, id, false, 403);
+
+    aufListe(welt.projekt(), welt.kundeId());
+    tippenAbgewiesen(welt, id, false, 403);
+  }
+
+  @Test
+  @DisplayName("Wer Viewer wurde oder wessen Konto gesperrt ist, bestätigt nicht durch Tippen")
+  void alsViewerOderGesperrtWirdDasTippenAbgewiesen() throws Exception {
+    Welt viewer = welt("tippen-viewer");
+    Welt gesperrt = welt("tippen-gesperrt");
+    for (Welt welt : List.of(viewer, gesperrt)) {
+      aufListe(welt.projekt(), welt.ownerId());
+      anlegenGueltig(welt.kit(), LAUF_GETIPPT);
+    }
+    jdbc.update(
+        "UPDATE project_membership SET role = 'VIEWER' WHERE project_id = ? AND user_id = ?",
+        viewer.projekt(),
+        viewer.ownerId());
+    sperreKonto(gesperrt.ownerId());
+
+    for (Welt welt : List.of(viewer, gesperrt)) {
+      String id = lesen(welt.kit(), LAUF_GETIPPT).get("id").asText();
+      // Der Zugang dieser Person gilt schon nicht mehr; die Regel am Auftrag hält auch ohne ihn.
+      tippenAbgewiesen(welt, id, false, 401);
+      assertThatThrownBy(() -> tippenImDienst(welt, welt.ownerId(), id))
+          .isInstanceOf(PublishOrderTypistNotEligibleException.class);
+      ohneBestaetigung(welt, LAUF_GETIPPT);
+    }
+  }
+
+  @Test
+  @DisplayName("Weicht der Zusatz ab, wird das Tippen in beiden Richtungen abgewiesen (409)")
+  void weichtDerZusatzAbWirdDasTippenAbgewiesen() throws Exception {
+    Welt welt = welt("tippen-zusatz");
+    aufListe(welt.projekt(), welt.ownerId());
+    String ohneZusatz = anlegenGueltig(welt.kit(), "lauf-ohne-zusatz");
+    String mitZusatz =
+        anlegenId(
+            welt.kit(),
+            auftrag("lauf-mit-zusatz")
+                .put(MERGE_PRODUCTION, true)
+                .put(EXPIRES_AT, Instant.now().plus(1, ChronoUnit.HOURS).toString()));
+
+    tippenAbgewiesen(welt, ohneZusatz, true, 409);
+    tippenAbgewiesen(welt, mitZusatz, false, 409);
+
+    leer(tippen(welt.app(), mitZusatz, true));
+    assertThat(bestaetigungFurKit(welt, "lauf-mit-zusatz").get("typed").asBoolean()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Ein beendeter und ein verfallener Auftrag nehmen kein Tippen an (409)")
+  void beendeteAuftraegeNehmenKeinTippenAn() throws Exception {
+    Welt welt = welt("tippen-beendet");
+    aufListe(welt.projekt(), welt.ownerId());
+    for (String zustand : List.of("started", "rejected", EXPIRED)) {
+      String id = anlegenGueltig(welt.kit(), "lauf-tippen-" + zustand);
+      leer(melden(welt.kit(), id, meldung(zustand, null, "Ende")));
+
+      tippenAbgewiesen(welt, id, false, 409);
+    }
+    String vorbei =
+        anlegenId(welt.kit(), auftrag("lauf-vorbei").put(EXPIRES_AT, "2020-01-01T00:00:00Z"));
+    tippenAbgewiesen(welt, vorbei, false, 409);
+  }
+
+  @Test
+  @DisplayName("Fehlt mergeProduction, wird das Tippen abgewiesen (400)")
+  void ohneMergeProductionWirdDasTippenAbgewiesen() throws Exception {
+    Welt welt = welt("tippen-pflichtfeld");
+    aufListe(welt.projekt(), welt.ownerId());
+    String id = anlegenGueltig(welt.kit(), LAUF_GETIPPT);
+
+    for (String rumpf : List.of("{}", "{\"mergeProduction\":null}")) {
+      mvc.perform(
+              post(phrasePfad(id))
+                  .header(TOKEN_HEADER, welt.app())
+                  .contentType(JSON)
+                  .content(rumpf))
+          .andExpect(status().isBadRequest());
+    }
+
+    ohneBestaetigung(welt, LAUF_GETIPPT);
+  }
+
+  @Test
+  @DisplayName("An einem anderen Board und ohne Mitgliedschaft wird das Tippen abgewiesen (404)")
+  void anAnderemBoardOderOhneMitgliedschaftWirdDasTippenAbgewiesen() throws Exception {
+    Welt welt = welt("tippen-fremd");
+    aufListe(welt.projekt(), welt.ownerId());
+    Welt fremd = welt("tippen-fremd-anderes");
+    String imFremdenProjekt = anlegenGueltig(fremd.kit(), LAUF_GETIPPT);
+    String zweiterKit = kitZugang(welt.owner(), welt.projekt(), welt.zweitesBoard());
+    String amZweitenBoard = anlegenGueltig(zweiterKit, LAUF_GETIPPT);
+
+    for (String id : List.of(imFremdenProjekt, amZweitenBoard, "999999999")) {
+      tippen(welt.app(), id, false).andExpect(status().isNotFound());
+    }
+    ohneBestaetigung(fremd, LAUF_GETIPPT);
+    assertThat(lesen(zweiterKit, LAUF_GETIPPT).get(CONFIRMATION).isNull()).isTrue();
+
+    // Eine Person ohne Mitgliedschaft, auch am richtigen Board.
+    String eigener = anlegenGueltig(welt.kit(), LAUF_GETIPPT);
+    assertThatThrownBy(() -> tippenImDienst(welt, fremd.ownerId(), eigener))
+        .isInstanceOf(PublishOrderNotFoundException.class);
+    ohneBestaetigung(welt, LAUF_GETIPPT);
+  }
+
+  @Test
+  @DisplayName("Liegt das Board in einem fremden System, wird das Tippen abgewiesen (409)")
+  void beiFremdverwaltetemBoardWirdDasTippenAbgewiesen() throws Exception {
+    Welt welt = welt("tippen-fremdverwaltet");
+    aufListe(welt.projekt(), welt.ownerId());
+    String id = anlegenGueltig(welt.kit(), LAUF_GETIPPT);
+    verbindeMitFremdemBoard(welt);
+
+    gesperrt(tippen(welt.app(), id, false));
+
+    ohneBestaetigung(welt, LAUF_GETIPPT);
+  }
+
+  @Test
+  @DisplayName("Eine zählende Bestätigung bleibt beim Tippen stehen, eine andere wird ersetzt")
+  void dasTippenErsetztNurEineNichtZaehlendeBestaetigung() throws Exception {
+    Welt welt = welt("tippen-steht");
+    aufListe(welt.projekt(), welt.ownerId());
+    String id = anlegenGueltig(welt.kit(), LAUF_GETIPPT);
+    String appDesKunden = appZugang(welt.kunde(), welt.projekt(), welt.board());
+
+    // Die Bestätigung des Kunden zählt nicht und wird ersetzt.
+    leer(klick(welt.kunde(), id));
+    leer(tippen(welt.app(), id, false));
+    assertThat(bestaetigungFurKit(welt, LAUF_GETIPPT).get(USER_ID).asLong())
+        .isEqualTo(welt.ownerId());
+    getipptFurAlle(welt, "APP", true);
+
+    // Jetzt zählt sie: Wer nicht berechtigt ist oder einen anderen Zusatz tippt, wird abgewiesen.
+    List<Map<String, Object>> vorher = zeilen(welt.board());
+    tippen(appDesKunden, id, false).andExpect(status().isForbidden());
+    tippen(welt.app(), id, true).andExpect(status().isConflict());
+    // Und eine zweite berechtigte Person ändert nichts.
+    aufListe(welt.projekt(), welt.kundeId());
+    leer(tippen(appDesKunden, id, false));
+    assertThat(zeilen(welt.board())).isEqualTo(vorher);
+  }
+
+  @Test
+  @DisplayName("Nur der Zugang der Desktop-App meldet das Tippen, auch keine Anmeldung (403)")
+  void nurDieDesktopAppMeldetDasTippen() throws Exception {
+    Welt welt = welt("tippen-zugang");
+    aufListe(welt.projekt(), welt.ownerId());
+    String id = anlegenGueltig(welt.kit(), LAUF_GETIPPT);
+    String ungebunden = token(welt.owner(), "/api/access-tokens", "{\"name\":\"Laptop\"}");
+
+    for (String zugang : List.of(welt.kit(), welt.gewoehnlich(), ungebunden)) {
+      tippen(zugang, id, false).andExpect(status().isForbidden());
+    }
+    mvc.perform(
+            post(phrasePfad(id)).cookie(welt.owner()).contentType(JSON).content(phraseRumpf(false)))
+        .andExpect(status().isForbidden());
+
+    ohneBestaetigung(welt, LAUF_GETIPPT);
+  }
+
+  @Test
+  @DisplayName("Wer beim Warten an der Zeile von der Liste fällt, bestätigt nicht durch Tippen")
+  void werBeimWartenVonDerListeFaelltBestaetigtNicht() throws Exception {
+    // Given
+    Welt welt = welt("tippen-rennen");
+    aufListe(welt.projekt(), welt.ownerId());
+    String id = anlegenGueltig(welt.kit(), LAUF_GETIPPT);
+
+    // When: Der Entzug hält die Zeile, bis das Tippen nachweislich an ihr wartet.
+    TransactionRace.Result rennen =
+        new TransactionRace(transactionManager, dataSource)
+            .run(
+                () -> {
+                  jdbc.queryForList(
+                      "SELECT id FROM publish_order WHERE id = ? FOR UPDATE", Long.parseLong(id));
+                  jdbc.update(
+                      "DELETE FROM project_publish_approver WHERE project_id = ? AND user_id = ?",
+                      welt.projekt(),
+                      welt.ownerId());
+                },
+                () -> tippenImDienst(welt, welt.ownerId(), id));
+
+    // Then
+    assertThat(rennen.firstFailure()).isNull();
+    assertThat(rennen.secondFailure()).isInstanceOf(PublishOrderTypistNotEligibleException.class);
+    ohneBestaetigung(welt, LAUF_GETIPPT);
+  }
+
+  @Test
+  @DisplayName("Ein Klick nach einem nicht mehr zählenden Tippen gilt nicht als getippt")
+  void einKlickNachEinemNichtMehrZaehlendenTippen() throws Exception {
+    Welt welt = welt("tippen-dann-klick");
+    aufListe(welt.projekt(), welt.ownerId());
+    String id = anlegenGueltig(welt.kit(), LAUF_GETIPPT);
+    leer(tippen(welt.app(), id, false));
+    getipptFurAlle(welt, "APP", true);
+    jdbc.update("DELETE FROM project_publish_approver WHERE project_id = ?", welt.projekt());
+
+    leer(klickMitZugang(welt.app(), id));
+
+    getipptFurAlle(welt, "APP", false);
+  }
+
   // --- Einträge je Board und mobil -------------------------------------------
 
   @Test
@@ -1481,6 +1750,38 @@ class PublishOrderIT extends AbstractIntegrationTest {
   /** Die Bestätigung über einen Zugang (V4), ohne Rumpf. */
   private ResultActions klickMitZugang(String zugang, String id) throws Exception {
     return mvc.perform(post(PFAD + "/" + id + "/confirmation").header(TOKEN_HEADER, zugang));
+  }
+
+  private static String phrasePfad(String id) {
+    return PFAD + "/" + id + "/phrase-confirmation";
+  }
+
+  private static String phraseRumpf(boolean mergeProduction) {
+    return "{\"mergeProduction\":" + mergeProduction + "}";
+  }
+
+  /** Die App meldet das Tippen der Phrase, mit oder ohne den Zusatz (Issue #2350). */
+  private ResultActions tippen(String zugang, String id, boolean mergeProduction) throws Exception {
+    return mvc.perform(
+        post(phrasePfad(id))
+            .header(TOKEN_HEADER, zugang)
+            .contentType(JSON)
+            .content(phraseRumpf(mergeProduction)));
+  }
+
+  /**
+   * Das Tippen des Owners wird mit {@code code} abgewiesen, kein Eintrag des Boards ändert sich.
+   */
+  private void tippenAbgewiesen(Welt welt, String id, boolean mergeProduction, int code)
+      throws Exception {
+    List<Map<String, Object>> vorher = zeilen(welt.board());
+    tippen(welt.app(), id, mergeProduction).andExpect(status().is(code));
+    assertThat(zeilen(welt.board())).isEqualTo(vorher);
+  }
+
+  private void tippenImDienst(Welt welt, long userId, String id) {
+    auftraege.bestaetigenDurchTippen(
+        userId, welt.projekt(), welt.board(), Long.parseLong(id), false);
   }
 
   private void ohneBestaetigung(Welt welt, String runId) throws Exception {

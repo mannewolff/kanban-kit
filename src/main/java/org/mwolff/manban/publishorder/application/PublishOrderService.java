@@ -2,7 +2,6 @@ package org.mwolff.manban.publishorder.application;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Optional;
 import java.util.OptionalLong;
 import org.mwolff.manban.auth.application.AuthProperties;
 import org.mwolff.manban.project.application.BoardQuelle;
@@ -40,6 +39,11 @@ import org.springframework.transaction.annotation.Transactional;
  * nicht dazu. Beurteilt wird der Eintrag erst unter der Sperre seiner Zeile. Bestätigt wird nach
  * Anmeldung im Browser oder über den Zugang der Desktop-App, dort nur an seinem Board; die Regeln
  * sind dieselben. Welche Art Zugang ankommt, prüft {@code web}.
+ *
+ * <p><b>Bestätigen durch Tippen der Phrase (Issue #2350, Plan #2347 E2 bis E4):</b> Nur über den
+ * Zugang der Desktop-App. Anders als beim Klick bestätigt nur, wer freigabeberechtigt ist und den
+ * Zusatz so getippt hat, wie der Eintrag ihn nennt; sonst bleibt der Eintrag, wie er war. Ob ein
+ * Mensch getippt hat, kann das Board nicht prüfen; dafür steht das Kit ein (E10).
  *
  * <p><b>Fremdes Board (Issue #2340):</b> Liegt das Board des Projekts in einem fremden System,
  * lehnen Anlegen, Melden und Bestätigen mit {@link
@@ -166,7 +170,9 @@ public class PublishOrderService {
       throw new PublishOrderNotFoundException();
     }
     boardQuelle.pruefeSchreibbar(projectId);
-    bestaetigeGesperrt(store.sperreZumBestaetigen(id), userId, Bestaetigung.Weg.SESSION);
+    PublishOrder auftrag =
+        store.sperreZumBestaetigen(id).orElseThrow(PublishOrderNotFoundException::new);
+    klicke(auftrag, userId, Bestaetigung.Weg.SESSION);
   }
 
   /**
@@ -181,23 +187,63 @@ public class PublishOrderService {
    */
   @Transactional
   public void bestaetigenMitApp(long userId, long projectId, long boardId, long id) {
+    klicke(sperreAmBoard(userId, projectId, boardId, id), userId, Bestaetigung.Weg.APP);
+  }
+
+  /**
+   * Bestätigt den Eintrag am Board des Zugangs der Desktop-App, weil dessen Inhaber die Phrase
+   * getippt hat (Issue #2350, Plan #2347 E2 bis E4). Jede Abweisung geht einer schon stehenden
+   * Bestätigung vor; abgewiesen bleibt der Eintrag, wie er war. Steht eine Bestätigung, die zählt,
+   * bleibt sie stehen, jede andere wird ersetzt.
+   *
+   * @param mergeProduction ob der Mensch den Zusatz für den Produktionszweig getippt hat
+   * @throws PublishOrderNotFoundException wenn das Board keinen Eintrag mit dieser Kennung hat oder
+   *     der Inhaber kein echtes Mitglied des Projekts ist (404)
+   * @throws org.mwolff.manban.project.application.FremdesBoardException bei fremdem Board (409)
+   * @throws PublishOrderNotConfirmableException wenn der Eintrag beendet ist (409)
+   * @throws PublishOrderLapsedException wenn der Verfallszeitpunkt vorbei ist (409)
+   * @throws PublishOrderPhraseMismatchException wenn der Eintrag den Zusatz anders nennt (409)
+   * @throws PublishOrderTypistNotEligibleException wenn der Inhaber nicht freigabeberechtigt ist
+   *     (403)
+   */
+  @Transactional
+  public void bestaetigenDurchTippen(
+      long userId, long projectId, long boardId, long id, boolean mergeProduction) {
+    PublishOrder auftrag = sperreAmBoard(userId, projectId, boardId, id);
+    Instant jetzt = pruefeBestaetigbar(auftrag);
+    if (auftrag.angaben().mergeProduction() != mergeProduction) {
+      throw new PublishOrderPhraseMismatchException();
+    }
+    // Erst nach der Sperre gelesen: Ein Entzug während des Wartens wirkt.
+    if (!store.istFreigabeberechtigt(projectId, userId)) {
+      throw new PublishOrderTypistNotEligibleException();
+    }
+    setzeBestaetigung(auftrag, userId, jetzt, Bestaetigung.Weg.APP, true);
+  }
+
+  /** Der gesperrte Eintrag am Board des Zugangs der Desktop-App, für ein echtes Mitglied. */
+  private PublishOrder sperreAmBoard(long userId, long projectId, long boardId, long id) {
     if (!permissions.isRealProjectMember(userId, projectId)) {
       throw new PublishOrderNotFoundException();
     }
     boardQuelle.pruefeSchreibbar(projectId);
-    bestaetigeGesperrt(
-        store.sperreZumBestaetigen(id).filter(auftrag -> auftrag.boardId() == boardId),
-        userId,
-        Bestaetigung.Weg.APP);
+    return store
+        .sperreZumBestaetigen(id)
+        .filter(auftrag -> auftrag.boardId() == boardId)
+        .orElseThrow(PublishOrderNotFoundException::new);
+  }
+
+  /** Der Klick nach V4 am gesperrten Eintrag, für beide Wege gleich (E10, E11). */
+  private void klicke(PublishOrder auftrag, long userId, Bestaetigung.Weg weg) {
+    setzeBestaetigung(auftrag, userId, pruefeBestaetigbar(auftrag), weg, false);
   }
 
   /**
-   * Die Regeln aus V4 am gesperrten Eintrag, für beide Wege gleich (E10, E11). Beide sind ein
-   * Klick, nie das Tippen der Phrase (Plan #2347 E5).
+   * Weist einen beendeten oder verfallenen Eintrag ab.
+   *
+   * @return der Zeitpunkt, zu dem geprüft wurde
    */
-  private void bestaetigeGesperrt(
-      Optional<PublishOrder> gesperrt, long userId, Bestaetigung.Weg weg) {
-    PublishOrder auftrag = gesperrt.orElseThrow(PublishOrderNotFoundException::new);
+  private Instant pruefeBestaetigbar(PublishOrder auftrag) {
     if (auftrag.zustand().endgueltig()) {
       throw new PublishOrderNotConfirmableException();
     }
@@ -206,10 +252,15 @@ public class PublishOrderService {
     if (auftrag.verfallszeitpunktVorbei(jetzt)) {
       throw new PublishOrderLapsedException();
     }
-    if (auftrag.zaehlendBestaetigt()) {
-      return;
+    return jetzt;
+  }
+
+  /** Eine Bestätigung, die jetzt zählt, bleibt stehen; jede andere wird ersetzt (E10). */
+  private void setzeBestaetigung(
+      PublishOrder auftrag, long userId, Instant jetzt, Bestaetigung.Weg weg, boolean typed) {
+    if (!auftrag.zaehlendBestaetigt()) {
+      store.bestaetige(auftrag.id(), userId, jetzt, weg, typed);
     }
-    store.bestaetige(auftrag.id(), userId, jetzt, weg, false);
   }
 
   /** Adresse der Seite mit der Liste der Freigabeberechtigten (E14). */

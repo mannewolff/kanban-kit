@@ -35,6 +35,7 @@ import org.springframework.stereotype.Component;
 class JdbcPublishOrderStore implements PublishOrderStore {
 
   private static final String P_PROJECT_ID = "projectId";
+  private static final String P_USER_ID = "userId";
 
   private static final String INSERT =
       "INSERT INTO publish_order (project_id, board_id, run_id, commit_sha, merge_production,"
@@ -45,19 +46,29 @@ class JdbcPublishOrderStore implements PublishOrderStore {
           + " ON CONFLICT (board_id, run_id) DO NOTHING RETURNING id";
 
   /**
-   * Die Spalten eines Eintrags. Berechtigt ist die bestätigende Person, wenn sie auf der Liste
-   * steht, echtes Mitglied ohne Rolle Viewer ist und ihr Konto nicht gesperrt ist (E8).
+   * Wann eine Person freigabeberechtigt ist: Sie steht auf der Liste, ist echtes Mitglied ohne
+   * Rolle Viewer, und ihr Konto ist nicht gesperrt (E8). Die Bedingung steht nur hier; wer sie
+   * verwendet, hängt das Paar aus Projekt und Person und die schließende Klammer an.
    */
+  private static final String BERECHTIGT =
+      "EXISTS (SELECT 1 FROM project_publish_approver a"
+          + " JOIN project_membership am ON am.project_id = a.project_id"
+          + " AND am.user_id = a.user_id"
+          + " JOIN app_user au ON au.id = a.user_id"
+          + " WHERE am.role <> 'VIEWER' AND au.disabled_at IS NULL"
+          + " AND (a.project_id, a.user_id) = ";
+
+  /** Die Spalten eines Eintrags, mit der Berechtigung der bestätigenden Person (E8). */
   private static final String SPALTEN =
       "SELECT o.id, o.project_id, o.board_id, o.run_id, o.commit_sha, o.merge_production,"
           + " o.requested_on, o.requested_at, o.expires_at_text, o.creator_access_art,"
           + " o.creator_access_name, o.state, o.reason, o.text, o.confirmed_by, o.confirmed_at,"
           + " o.confirmed_via, o.confirmed_typed, u.display_name AS confirmed_name,"
-          + " EXISTS (SELECT 1 FROM project_publish_approver a"
-          + " JOIN project_membership am ON am.project_id = a.project_id"
-          + " AND am.user_id = a.user_id"
-          + " WHERE a.project_id = o.project_id AND a.user_id = o.confirmed_by"
-          + " AND am.role <> 'VIEWER' AND u.disabled_at IS NULL) AS eligible";
+          + " "
+          + BERECHTIGT
+          + "(o.project_id, o.confirmed_by)) AS eligible";
+
+  private static final String IST_BERECHTIGT = "SELECT " + BERECHTIGT + "(:projectId, :userId))";
 
   private static final String BESTAETIGER = " LEFT JOIN app_user u ON u.id = o.confirmed_by";
 
@@ -184,6 +195,17 @@ class JdbcPublishOrderStore implements PublishOrderStore {
   }
 
   @Override
+  public boolean istFreigabeberechtigt(long projectId, long userId) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            IST_BERECHTIGT,
+            new MapSqlParameterSource()
+                .addValue(P_PROJECT_ID, projectId)
+                .addValue(P_USER_ID, userId),
+            Boolean.class));
+  }
+
+  @Override
   public Optional<PublishOrder> sperre(long boardId, long id) {
     return jdbc
         .query(
@@ -223,7 +245,7 @@ class JdbcPublishOrderStore implements PublishOrderStore {
         UPDATE_BESTAETIGUNG,
         new MapSqlParameterSource()
             .addValue("id", id)
-            .addValue("userId", userId)
+            .addValue(P_USER_ID, userId)
             .addValue("zeitpunkt", utc(zeitpunkt))
             .addValue("weg", weg.name())
             .addValue("typed", typed));
@@ -251,7 +273,7 @@ class JdbcPublishOrderStore implements PublishOrderStore {
     return jdbc.query(
         LISTE_DES_BOARDS,
         new MapSqlParameterSource()
-            .addValue("userId", userId)
+            .addValue(P_USER_ID, userId)
             .addValue("boardId", boardId)
             .addValue("anzahl", anzahl),
         LISTENEINTRAG);
@@ -261,7 +283,7 @@ class JdbcPublishOrderStore implements PublishOrderStore {
   public List<ListenEintrag> juengsteDerPerson(long userId, int anzahl) {
     return jdbc.query(
         LISTE_DER_PERSON,
-        new MapSqlParameterSource().addValue("userId", userId).addValue("anzahl", anzahl),
+        new MapSqlParameterSource().addValue(P_USER_ID, userId).addValue("anzahl", anzahl),
         LISTENEINTRAG);
   }
 

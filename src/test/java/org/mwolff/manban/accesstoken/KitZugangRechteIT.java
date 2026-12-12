@@ -148,7 +148,8 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
         .containsEntry("POST /api/kanban/publish-orders", 201)
         .containsEntry("GET /api/kanban/publish-orders/{runId}", 200)
         .containsEntry("POST /api/kanban/publish-orders/{id}/state", 204)
-        .containsEntry("POST /api/kanban/publish-orders/{id}/confirmation", 403);
+        .containsEntry("POST /api/kanban/publish-orders/{id}/confirmation", 403)
+        .containsEntry("POST /api/kanban/publish-orders/{id}/phrase-confirmation", 403);
   }
 
   @Test
@@ -398,7 +399,14 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
         // Bestätigen darf allein der Zugang der Desktop-App: Beide Zugänge sehen dieselbe Absage.
         new Aufruf(
             "POST /api/kanban/publish-orders/{id}/confirmation",
-            w -> post(PUBLISH_ORDERS + "/" + w.auftrag() + "/confirmation")));
+            w -> post(PUBLISH_ORDERS + "/" + w.auftrag() + "/confirmation")),
+        // Ebenso das Tippen der Phrase (Issue #2350): nur der Zugang der Desktop-App.
+        new Aufruf(
+            "POST /api/kanban/publish-orders/{id}/phrase-confirmation",
+            w ->
+                mitRumpf(
+                    post(PUBLISH_ORDERS + "/" + w.auftrag() + "/phrase-confirmation"),
+                    "{\"mergeProduction\":false}")));
   }
 
   private static String auftragsRumpf(String runId) {
