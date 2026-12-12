@@ -4,6 +4,8 @@ import { ApiError } from '../../api/client'
 import { publishOrdersApi, type PublishOrder, type PublishOrderReason, type PublishOrderState } from '../../api/publishOrders'
 import { formatierer } from '../../i18n/format'
 import { renderMitSprache } from '../../i18n/renderMitSprache'
+import { cssRegel } from '../../test/cssRegel'
+import { TEXT_SCHWACH } from '../../theme'
 import { VeroeffentlichungPlatte } from './VeroeffentlichungPlatte'
 
 vi.mock('../../api/publishOrders', () => ({ publishOrdersApi: { confirm: vi.fn() } }))
@@ -93,6 +95,17 @@ describe('VeroeffentlichungPlatte — Angaben (Issue #2326)', () => {
   it('lässt den Rechner weg, wenn er nicht geliefert wird', () => {
     platte([auftrag({ requestedOn: undefined })])
     expect(screen.getByRole('region')).not.toHaveTextContent('Rechner')
+    // Es bleiben genau die vier übrigen Angaben, ohne eine leere Zeile an seiner Stelle.
+    expect(screen.getAllByRole('term').map((b) => b.textContent)).toEqual(['Stand', 'Lauf', 'Produktionszweig', 'Angelegt mit'])
+  })
+
+  it('zeigt jede Angabe als gemeldeten Wert, nicht in der schwachen Farbe', () => {
+    platte([auftrag()])
+    const werte = screen.getAllByRole('definition')
+    expect(werte).toHaveLength(5)
+    for (const wert of werte) {
+      expect(cssRegel(wert)).not.toContain(TEXT_SCHWACH)
+    }
   })
 
   it.each<[PublishOrderState, string, string]>([
@@ -123,6 +136,13 @@ describe('VeroeffentlichungPlatte — Angaben (Issue #2326)', () => {
     platte([auftrag({ text: 'Bitte <b>jetzt</b> **bestätigen**.' })])
     // Als HTML oder Markdown gelesen stünde der Satz nicht mehr wörtlich in einem Element.
     expect(screen.getByText('Bitte <b>jetzt</b> **bestätigen**.')).toBeInTheDocument()
+  })
+
+  it('setzt den Satz in einen eigenen Absatz, der seine Zeilenumbrüche behält', () => {
+    platte([auftrag({ text: 'Bitte bestätigen.' })])
+    const satz = screen.getByText('Bitte bestätigen.')
+    expect(satz).not.toBe(screen.getByRole('listitem'))
+    expect(cssRegel(satz)).toContain('white-space: pre-wrap')
   })
 
   it('nennt Projekt und Board nur, wenn der Ort gefragt ist', () => {
@@ -187,6 +207,7 @@ describe('VeroeffentlichungPlatte — Bestätigen (Issue #2326)', () => {
     ['genau zum Verfallszeitpunkt', '2026-12-11T20:30:00Z'],
     ['mit Versatz geschrieben und vorbei', '2026-12-11T21:00:00+01:00'],
     ['nicht lesbar', 'demnächst'],
+    ['Region nicht am Ende, also nicht lesbar', '2026-12-11T22:30:00[Europe/Berlin]+01:00'],
   ])('zeigt nach expiresAt statt des Knopfs den Hinweis: %s', (_name, expiresAt) => {
     platte([auftrag({ expiresAt })])
     expect(knopf()).not.toBeInTheDocument()
