@@ -619,6 +619,29 @@ class PublishOrderIT extends AbstractIntegrationTest {
     assertThat(lesen(welt.kit(), "lauf-e").get(CONFIRMATION).get(ELIGIBLE).asBoolean()).isFalse();
   }
 
+  @Test
+  @DisplayName("Fehlt Person, Zeit oder Weg, nennt der Eintrag keine Bestätigung")
+  void eineUnvollstaendigeBestaetigungWirdNichtGenannt() throws Exception {
+    // Given: ein Auftrag, dessen Bestätigung zunächst vollständig ist.
+    Welt welt = welt("unvollstaendig");
+    anlegen(welt.kit(), auftrag("lauf-u")).andExpect(status().isCreated());
+    bestaetigen(welt.board(), "lauf-u", welt.ownerId(), "SESSION");
+    assertThat(bestaetigungFurKit(welt, "lauf-u").get(USER_ID).asLong()).isEqualTo(welt.ownerId());
+
+    for (String ohneAngabe :
+        List.of(
+            "UPDATE publish_order SET confirmed_by = NULL WHERE board_id = ?",
+            "UPDATE publish_order SET confirmed_at = NULL WHERE board_id = ?",
+            "UPDATE publish_order SET confirmed_via = NULL WHERE board_id = ?")) {
+      // When: genau eine der drei Angaben fehlt.
+      bestaetigen(welt.board(), "lauf-u", welt.ownerId(), "SESSION");
+      jdbc.update(ohneAngabe, welt.board());
+
+      // Then
+      assertThat(bestaetigungFurKit(welt, "lauf-u").isNull()).as(ohneAngabe).isTrue();
+    }
+  }
+
   // --- V5: Melden ------------------------------------------------------------
 
   @Test
