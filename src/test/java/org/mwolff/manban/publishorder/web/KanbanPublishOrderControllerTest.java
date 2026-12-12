@@ -186,7 +186,7 @@ class KanbanPublishOrderControllerTest {
     zugang(gebunden(true, false));
     Bestaetigung bestaetigung =
         new Bestaetigung(
-            9L, "Erika", Instant.parse("2026-12-11T19:30:00Z"), Bestaetigung.Weg.APP, true);
+            9L, "Erika", Instant.parse("2026-12-11T19:30:00Z"), Bestaetigung.Weg.APP, true, true);
     PublishOrder auftrag =
         new PublishOrder(
             42L,
@@ -218,6 +218,7 @@ class KanbanPublishOrderControllerTest {
         .andExpect(jsonPath("$.confirmation.at").value("2026-12-11T19:30:00Z"))
         .andExpect(jsonPath("$.confirmation.access").value("APP"))
         .andExpect(jsonPath("$.confirmation.eligible").value(true))
+        .andExpect(jsonPath("$.confirmation.typed").value(true))
         .andExpect(jsonPath("$.approversDefined").value(true))
         .andExpect(
             jsonPath("$.approversUrl")

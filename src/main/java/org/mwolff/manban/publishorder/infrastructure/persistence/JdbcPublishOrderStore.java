@@ -25,10 +25,11 @@ import org.springframework.stereotype.Component;
 
 /**
  * JDBC-Adapter der Veröffentlichungsaufträge (Issues #2319 bis #2321) — Tabelle {@code
- * publish_order} aus {@code V84}. Die Angaben aus V2 stehen wörtlich, {@code expires_at} zusätzlich
- * als Zeitpunkt (Plan #2310 E9). Die Eindeutigkeit des Laufs je Board hält {@code
- * uq_publish_order_board_run}; ein gleichzeitiges zweites Anlegen wartet an ihr und ändert nichts.
- * Ob die Bestätigung zählt, rechnet die Abfrage beim Lesen (E8). Die Transaktion stellt der Dienst.
+ * publish_order} aus {@code V84} und {@code V85}. Die Angaben aus V2 stehen wörtlich, {@code
+ * expires_at} zusätzlich als Zeitpunkt (Plan #2310 E9). Die Eindeutigkeit des Laufs je Board hält
+ * {@code uq_publish_order_board_run}; ein gleichzeitiges zweites Anlegen wartet an ihr und ändert
+ * nichts. Ob die Bestätigung zählt, rechnet die Abfrage beim Lesen (E8). Die Transaktion stellt der
+ * Dienst.
  */
 @Component
 class JdbcPublishOrderStore implements PublishOrderStore {
@@ -51,7 +52,7 @@ class JdbcPublishOrderStore implements PublishOrderStore {
       "SELECT o.id, o.project_id, o.board_id, o.run_id, o.commit_sha, o.merge_production,"
           + " o.requested_on, o.requested_at, o.expires_at_text, o.creator_access_art,"
           + " o.creator_access_name, o.state, o.reason, o.text, o.confirmed_by, o.confirmed_at,"
-          + " o.confirmed_via, u.display_name AS confirmed_name,"
+          + " o.confirmed_via, o.confirmed_typed, u.display_name AS confirmed_name,"
           + " EXISTS (SELECT 1 FROM project_publish_approver a"
           + " JOIN project_membership am ON am.project_id = a.project_id"
           + " AND am.user_id = a.user_id"
@@ -84,13 +85,15 @@ class JdbcPublishOrderStore implements PublishOrderStore {
 
   private static final String UPDATE_BESTAETIGUNG =
       "UPDATE publish_order SET state = 'confirmed', confirmed_by = :userId,"
-          + " confirmed_at = :zeitpunkt, confirmed_via = :weg WHERE id = :id";
+          + " confirmed_at = :zeitpunkt, confirmed_via = :weg, confirmed_typed = :typed"
+          + " WHERE id = :id";
 
   private static final String UPDATE_MELDUNG =
       "UPDATE publish_order SET state = :state, reason = :reason, text = :text,"
           + " confirmed_by = CASE WHEN :loeschen THEN NULL ELSE confirmed_by END,"
           + " confirmed_at = CASE WHEN :loeschen THEN NULL ELSE confirmed_at END,"
-          + " confirmed_via = CASE WHEN :loeschen THEN NULL ELSE confirmed_via END"
+          + " confirmed_via = CASE WHEN :loeschen THEN NULL ELSE confirmed_via END,"
+          + " confirmed_typed = CASE WHEN :loeschen THEN false ELSE confirmed_typed END"
           + " WHERE id = :id";
 
   /** Die Spalten eines Listeneintrags: dazu Ort und ob der Lesende echter Kunde ist (E12). */
@@ -214,14 +217,16 @@ class JdbcPublishOrderStore implements PublishOrderStore {
   }
 
   @Override
-  public void bestaetige(long id, long userId, Instant zeitpunkt, Bestaetigung.Weg weg) {
+  public void bestaetige(
+      long id, long userId, Instant zeitpunkt, Bestaetigung.Weg weg, boolean typed) {
     jdbc.update(
         UPDATE_BESTAETIGUNG,
         new MapSqlParameterSource()
             .addValue("id", id)
             .addValue("userId", userId)
             .addValue("zeitpunkt", utc(zeitpunkt))
-            .addValue("weg", weg.name()));
+            .addValue("weg", weg.name())
+            .addValue("typed", typed));
   }
 
   @Override
@@ -288,6 +293,9 @@ class JdbcPublishOrderStore implements PublishOrderStore {
   /**
    * Die Bestätigung, wenn eine steht. Ist das Konto der bestätigenden Person gelöscht, setzt der
    * Fremdschlüssel {@code confirmed_by} auf {@code null}; dann nennt der Eintrag keine Bestätigung.
+   *
+   * <p>Getippt gilt nur zusammen mit dem Weg {@code APP}: Eine ältere Version setzt die Spalte beim
+   * Klick im Browser nicht zurück (Plan #2347 E5).
    */
   private static @Nullable Bestaetigung bestaetigung(ResultSet rs) throws SQLException {
     Long userId = rs.getObject("confirmed_by", Long.class);
@@ -296,12 +304,14 @@ class JdbcPublishOrderStore implements PublishOrderStore {
     if (userId == null || at == null || weg == null) {
       return null;
     }
+    Bestaetigung.Weg bestaetigtUeber = Bestaetigung.Weg.valueOf(weg);
     return new Bestaetigung(
         userId,
         rs.getString("confirmed_name"),
         at.toInstant(),
-        Bestaetigung.Weg.valueOf(weg),
-        rs.getBoolean("eligible"));
+        bestaetigtUeber,
+        rs.getBoolean("eligible"),
+        bestaetigtUeber == Bestaetigung.Weg.APP && rs.getBoolean("confirmed_typed"));
   }
 
   private static OffsetDateTime utc(Instant zeitpunkt) {

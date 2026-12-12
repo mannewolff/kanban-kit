@@ -348,11 +348,11 @@ class PublishOrderServiceTest {
   }
 
   private static Bestaetigung bestaetigung(boolean eligible) {
-    return new Bestaetigung(9L, "Erika", NOW, Bestaetigung.Weg.APP, eligible);
+    return new Bestaetigung(9L, "Erika", NOW, Bestaetigung.Weg.APP, eligible, false);
   }
 
   private void keineBestaetigungGeschrieben() {
-    verify(store, never()).bestaetige(anyLong(), anyLong(), any(), any());
+    verify(store, never()).bestaetige(anyLong(), anyLong(), any(), any(), anyBoolean());
   }
 
   @Test
@@ -361,7 +361,7 @@ class PublishOrderServiceTest {
 
     service.bestaetigen(USER, 42L);
 
-    verify(store).bestaetige(42L, USER, NOW, Bestaetigung.Weg.SESSION);
+    verify(store).bestaetige(42L, USER, NOW, Bestaetigung.Weg.SESSION, false);
   }
 
   @Test
@@ -370,7 +370,7 @@ class PublishOrderServiceTest {
 
     service.bestaetigen(USER, 42L);
 
-    verify(store).bestaetige(42L, USER, NOW, Bestaetigung.Weg.SESSION);
+    verify(store).bestaetige(42L, USER, NOW, Bestaetigung.Weg.SESSION, false);
   }
 
   @Test
@@ -451,7 +451,7 @@ class PublishOrderServiceTest {
 
     service.bestaetigenMitApp(USER, PROJECT, BOARD, 42L);
 
-    verify(store).bestaetige(42L, USER, NOW, Bestaetigung.Weg.APP);
+    verify(store).bestaetige(42L, USER, NOW, Bestaetigung.Weg.APP, false);
   }
 
   @Test

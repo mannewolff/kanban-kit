@@ -59,8 +59,13 @@ public interface PublishOrderStore {
    */
   Optional<PublishOrder> sperreZumBestaetigen(long id);
 
-  /** Setzt oder ersetzt die Bestätigung und stellt den Eintrag auf {@code confirmed} (V4). */
-  void bestaetige(long id, long userId, Instant zeitpunkt, Bestaetigung.Weg weg);
+  /**
+   * Setzt oder ersetzt die Bestätigung und stellt den Eintrag auf {@code confirmed} (V4).
+   *
+   * @param typed ob durch Tippen der Phrase bestätigt wurde; auch {@code false} wird geschrieben,
+   *     damit von der ersetzten Bestätigung nichts bleibt (Plan #2347 E5)
+   */
+  void bestaetige(long id, long userId, Instant zeitpunkt, Bestaetigung.Weg weg, boolean typed);
 
   /**
    * Schreibt Zustand, Grund und Satz einer Meldung (V5).

@@ -90,7 +90,12 @@ class PublishOrderControllerTest {
   void jeBoardLiefertAlleFelderDesEintrags() throws Exception {
     Bestaetigung bestaetigung =
         new Bestaetigung(
-            9L, "Erika", Instant.parse("2026-12-11T19:30:00Z"), Bestaetigung.Weg.SESSION, false);
+            9L,
+            "Erika",
+            Instant.parse("2026-12-11T19:30:00Z"),
+            Bestaetigung.Weg.SESSION,
+            false,
+            false);
     when(service.jeBoard(USER, BOARD))
         .thenReturn(List.of(eintrag(false, bestaetigung, Meldegrund.EXPIRED)));
 
@@ -112,6 +117,7 @@ class PublishOrderControllerTest {
         .andExpect(jsonPath("$[0].confirmation.at").value("2026-12-11T19:30:00Z"))
         .andExpect(jsonPath("$[0].confirmation.access").value("SESSION"))
         .andExpect(jsonPath("$[0].confirmation.eligible").value(false))
+        .andExpect(jsonPath("$[0].confirmation.typed").value(false))
         .andExpect(jsonPath("$[0].projectId").value(1))
         .andExpect(jsonPath("$[0].projectName").value("Projekt A"))
         .andExpect(jsonPath("$[0].boardId").value(BOARD))

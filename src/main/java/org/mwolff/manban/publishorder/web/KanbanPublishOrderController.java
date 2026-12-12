@@ -512,7 +512,9 @@ class KanbanPublishOrderController {
   }
 
   /** Die Bestätigung in V3 (E19). */
-  @Schema(description = "Wer bestätigt hat, wann, auf welchem Weg und ob es jetzt zählt.")
+  @Schema(
+      description =
+          "Wer bestätigt hat, wann, auf welchem Weg, ob es jetzt zählt und ob getippt wurde.")
   record ConfirmationView(
       @Schema(description = "Interne ID der Person, die bestätigt hat.", example = "5") long userId,
       @Schema(description = "Anzeigename der Person.", example = "Erika Muster") String name,
@@ -525,7 +527,13 @@ class KanbanPublishOrderController {
       @Schema(
               description = "Ob die Person im Augenblick des Lesens freigabeberechtigt ist.",
               example = "true")
-          boolean eligible) {
+          boolean eligible,
+      @Schema(
+              description =
+                  "Ob durch Tippen der Phrase zum Veröffentlichen bestätigt wurde; false bei einem"
+                      + " Klick. Getippt wird nur über die Desktop-App, access ist dann APP.",
+              example = "false")
+          boolean typed) {
 
     static ConfirmationView of(Bestaetigung bestaetigung) {
       return new ConfirmationView(
@@ -533,7 +541,8 @@ class KanbanPublishOrderController {
           bestaetigung.name(),
           bestaetigung.at(),
           bestaetigung.weg().name(),
-          bestaetigung.eligible());
+          bestaetigung.eligible(),
+          bestaetigung.typed());
     }
   }
 }

@@ -191,7 +191,10 @@ public class PublishOrderService {
         Bestaetigung.Weg.APP);
   }
 
-  /** Die Regeln aus V4 am gesperrten Eintrag, für beide Wege gleich (E10, E11). */
+  /**
+   * Die Regeln aus V4 am gesperrten Eintrag, für beide Wege gleich (E10, E11). Beide sind ein
+   * Klick, nie das Tippen der Phrase (Plan #2347 E5).
+   */
   private void bestaetigeGesperrt(
       Optional<PublishOrder> gesperrt, long userId, Bestaetigung.Weg weg) {
     PublishOrder auftrag = gesperrt.orElseThrow(PublishOrderNotFoundException::new);
@@ -206,7 +209,7 @@ public class PublishOrderService {
     if (auftrag.zaehlendBestaetigt()) {
       return;
     }
-    store.bestaetige(auftrag.id(), userId, jetzt, weg);
+    store.bestaetige(auftrag.id(), userId, jetzt, weg, false);
   }
 
   /** Adresse der Seite mit der Liste der Freigabeberechtigten (E14). */

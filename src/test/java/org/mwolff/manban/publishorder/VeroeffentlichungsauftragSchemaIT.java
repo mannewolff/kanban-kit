@@ -3,6 +3,8 @@ package org.mwolff.manban.publishorder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
@@ -18,10 +20,12 @@ import org.testcontainers.containers.PostgreSQLContainer;
 /**
  * Verifiziert {@code V84__veroeffentlichungsauftrag.sql} (Issue #2311, Plan #2310 E1, E7, E9, E16):
  * höchstens ein technisches Konto, Zugänge der Art Kit nur mit Board, die Freigabeliste hängt an
- * der Mitgliedschaft, und der Veröffentlichungsauftrag ist je Board und Lauf eindeutig.
+ * der Mitgliedschaft, und der Veröffentlichungsauftrag ist je Board und Lauf eindeutig. Dazu {@code
+ * V85__bestaetigung_durch_tippen.sql} (Issue #2348, Plan #2347 E5): ob durch Tippen bestätigt
+ * wurde, steht in einer eigenen Spalte, die Wege der Bestätigung bleiben.
  *
  * <p>Eigener Container, um bis {@code V83} zu migrieren, dort einen Bestand an Zugängen anzulegen
- * und ihn über die Migration zu heben.
+ * und ihn über die Migration zu heben; bei {@code V84} kommt ein bestätigter Auftrag dazu.
  */
 // PMD.TooManyMethods: Je Constraint und Kaskade ein Test, damit ein Fehlschlag seine Regel aus V84
 // nennt (Issue #2311, Akzeptanzkriterium).
@@ -40,6 +44,7 @@ class VeroeffentlichungsauftragSchemaIT {
   private static final String PRUEFUNG_GRUND = "ck_publish_order_reason";
   private static final String PRUEFUNG_SATZ = "ck_publish_order_text";
   private static final String PRUEFUNG_WEG = "ck_publish_order_confirmed_via";
+  private static final String SPALTE_GETIPPT = "confirmed_typed";
 
   private static JdbcTemplate jdbc;
   private static long besitzer;
@@ -47,6 +52,8 @@ class VeroeffentlichungsauftragSchemaIT {
   private static long bestandsBoard;
   private static long bestandsStandard;
   private static long bestandsApp;
+  private static long bestandsAuftrag;
+  private static Map<String, Object> auftragVorV85;
 
   private long board;
 
@@ -76,6 +83,10 @@ class VeroeffentlichungsauftragSchemaIT {
             projekt,
             bestandsBoard);
     migriereBis(dataSource, "84");
+    bestandsAuftrag = auftrag(bestandsBoard, "lauf-bestand");
+    bestaetige(bestandsAuftrag, besitzer, "APP");
+    auftragVorV85 = zeile(bestandsAuftrag);
+    migriereBis(dataSource, "85");
   }
 
   @BeforeEach
@@ -377,16 +388,55 @@ class VeroeffentlichungsauftragSchemaIT {
     long auftrag = auftrag(board, "lauf-bestaetigt");
     long person = konto(false);
 
-    jdbc.update(
-        "UPDATE publish_order SET state = 'confirmed', confirmed_by = ?, confirmed_at = now(),"
-            + " confirmed_via = 'APP' WHERE id = ?",
-        person,
-        auftrag);
+    bestaetige(auftrag, person, "APP");
 
     assertThat(
             jdbc.queryForObject(
                 "SELECT confirmed_by FROM publish_order WHERE id = ?", Long.class, auftrag))
         .isEqualTo(person);
+  }
+
+  // --- publish_order.confirmed_typed (V85, Plan #2347 E5) -----------------------------------
+
+  @Test
+  void einBestaetigterAuftragAusV84BleibtUnveraendertUndGiltAlsNichtGetippt() {
+    Map<String, Object> erwartet = new HashMap<>(auftragVorV85);
+    erwartet.put(SPALTE_GETIPPT, false);
+
+    assertThat(auftragVorV85).containsEntry("state", "confirmed").doesNotContainKey(SPALTE_GETIPPT);
+    assertThat(zeile(bestandsAuftrag)).isEqualTo(erwartet);
+  }
+
+  @Test
+  void ohneAngabeGiltEinAuftragAlsNichtGetippt() {
+    assertThat(zeile(auftrag(board, "lauf-ungetippt"))).containsEntry(SPALTE_GETIPPT, false);
+  }
+
+  @Test
+  void dieGetippteBestaetigungIstNieUnbestimmt() {
+    long auftrag = auftrag(board, "lauf-unbestimmt");
+
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    "UPDATE publish_order SET confirmed_typed = NULL WHERE id = ?", auftrag))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining(SPALTE_GETIPPT);
+  }
+
+  /** Eine ältere Version setzt die Spalte beim Klick nicht zurück; das darf nicht scheitern. */
+  @Test
+  void keinWegDerBestaetigungSchliesstDieSpalteAus() {
+    long auftrag = auftrag(board, "lauf-jeder-weg");
+    jdbc.update("UPDATE publish_order SET confirmed_typed = true WHERE id = ?", auftrag);
+
+    for (String weg : new String[] {"SESSION", "APP"}) {
+      bestaetige(auftrag, besitzer, weg);
+
+      assertThat(zeile(auftrag))
+          .containsEntry("confirmed_via", weg)
+          .containsEntry(SPALTE_GETIPPT, true);
+    }
   }
 
   private static void migriereBis(DataSource dataSource, String version) {
@@ -452,7 +502,20 @@ class VeroeffentlichungsauftragSchemaIT {
         "SELECT art FROM kanban_access_token WHERE id = ?", String.class, zugang);
   }
 
-  private long auftrag(long boardId, String lauf) {
+  private static void bestaetige(long auftrag, long person, String weg) {
+    jdbc.update(
+        "UPDATE publish_order SET state = 'confirmed', confirmed_by = ?, confirmed_at = now(),"
+            + " confirmed_via = ? WHERE id = ?",
+        person,
+        weg,
+        auftrag);
+  }
+
+  private static Map<String, Object> zeile(long auftrag) {
+    return jdbc.queryForMap("SELECT * FROM publish_order WHERE id = ?", auftrag);
+  }
+
+  private static long auftrag(long boardId, String lauf) {
     return id(
         "INSERT INTO publish_order (project_id, board_id, run_id, commit_sha, merge_production,"
             + " requested_on, requested_at, expires_at_text, expires_at, creator_access_art,"

@@ -1135,6 +1135,9 @@
         "name" : {
           "type" : "string"
         },
+        "typed" : {
+          "type" : "boolean"
+        },
         "userId" : {
           "format" : "int64",
           "type" : "integer"

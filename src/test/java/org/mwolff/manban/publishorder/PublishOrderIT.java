@@ -47,7 +47,8 @@ import org.springframework.transaction.PlatformTransactionManager;
  * E10, E11; Vertrag V5; Kriterien 10 bis 12), die Einträge je Board und mobil lesen (E12, E13, E14)
  * und den Auftrag nach Anmeldung im Browser bestätigen (Issue #2321, E8, E10, E11, E13; Vertrag V4;
  * Kriterien 8, 9 und 11) und über den Zugang der Desktop-App, den einzigen Zugang, der bestätigt
- * (Issue #2322, E10; Vertrag V4; Kriterien 3 und 8).
+ * (Issue #2322, E10; Vertrag V4; Kriterien 3 und 8). Dazu, ob die Bestätigung getippt oder geklickt
+ * wurde (Issue #2348, Plan #2347 E5, E6).
  */
 // PMD.TooManyMethods, PMD.GodClass, PMD.CyclomaticComplexity, PMD.CouplingBetweenObjects: Je
 // Akzeptanzfall des Vertrags eine @Test-Methode und dazu die kleinen Aufruf-Helfer; die höchste
@@ -83,6 +84,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
   private static final String USER_ID = "userId";
   private static final String CONFIRMED = "confirmed";
   private static final String EXPIRED = "expired";
+  private static final String LAUF_GETIPPT = "lauf-getippt";
 
   @Autowired private MockMvc mvc;
   @Autowired private ObjectMapper json;
@@ -1105,6 +1107,89 @@ class PublishOrderIT extends AbstractIntegrationTest {
     assertThat(lesen(welt.kit(), "lauf-app-steht")).isEqualTo(ersetzt);
   }
 
+  // --- Getippt oder geklickt (Issue #2348, Plan #2347 E5, E6) --------------------
+
+  @Test
+  @DisplayName("Ein Klick im Browser gilt nicht als getippt")
+  void einKlickImBrowserGiltNichtAlsGetippt() throws Exception {
+    Welt welt = welt("getippt-browser");
+    String id = anlegenGueltig(welt.kit(), LAUF_GETIPPT);
+
+    leer(klick(welt.owner(), id));
+
+    getipptFurAlle(welt, "SESSION", false);
+  }
+
+  @Test
+  @DisplayName("Ein Klick in der Desktop-App gilt nicht als getippt")
+  void einKlickInDerDesktopAppGiltNichtAlsGetippt() throws Exception {
+    Welt welt = welt("getippt-app");
+    String id = anlegenGueltig(welt.kit(), LAUF_GETIPPT);
+
+    leer(klickMitZugang(welt.app(), id));
+
+    getipptFurAlle(welt, "APP", false);
+  }
+
+  @Test
+  @DisplayName("Eine getippte Bestätigung über die Desktop-App lesen das Kit und das Board")
+  void eineGetippteBestaetigungLesenKitUndBoard() throws Exception {
+    Welt welt = welt("getippt-ja");
+    anlegenGueltig(welt.kit(), LAUF_GETIPPT);
+
+    bestaetigen(welt.board(), LAUF_GETIPPT, welt.ownerId(), "APP");
+    setzeGetippt(welt.board());
+
+    getipptFurAlle(welt, "APP", true);
+  }
+
+  @Test
+  @DisplayName("Neben dem Weg des Browsers zählt die gesetzte Spalte nicht (ältere Version)")
+  void nebenDemWegDesBrowsersZaehltDieSpalteNicht() throws Exception {
+    Welt welt = welt("getippt-aeltere");
+    anlegenGueltig(welt.kit(), LAUF_GETIPPT);
+
+    bestaetigen(welt.board(), LAUF_GETIPPT, welt.ownerId(), "SESSION");
+    setzeGetippt(welt.board());
+
+    getipptFurAlle(welt, "SESSION", false);
+  }
+
+  @Test
+  @DisplayName("Ersetzt ein Klick eine nicht zählende getippte Bestätigung, fällt die Spalte")
+  void einKlickErsetztEineGetippteBestaetigung() throws Exception {
+    Welt welt = welt("getippt-ersetzt");
+    String id = anlegenGueltig(welt.kit(), LAUF_GETIPPT);
+    bestaetigen(welt.board(), LAUF_GETIPPT, welt.kundeId(), "APP");
+
+    // Niemand steht auf der Liste: Keine Bestätigung zählt, jeder Klick ersetzt die stehende.
+    setzeGetippt(welt.board());
+    leer(klickMitZugang(welt.app(), id));
+    assertThat(spalteGetippt(welt.board())).isFalse();
+    getipptFurAlle(welt, "APP", false);
+
+    setzeGetippt(welt.board());
+    leer(klick(welt.owner(), id));
+    assertThat(spalteGetippt(welt.board())).isFalse();
+    getipptFurAlle(welt, "SESSION", false);
+  }
+
+  @Test
+  @DisplayName("open mit Grund setzt die Spalte zurück, open ohne Grund lässt sie stehen")
+  void offenMitGrundSetztDieSpalteZurueck() throws Exception {
+    Welt welt = welt("getippt-offen");
+    String id = anlegenGueltig(welt.kit(), LAUF_GETIPPT);
+    bestaetigen(welt.board(), LAUF_GETIPPT, welt.ownerId(), "APP");
+    setzeGetippt(welt.board());
+
+    leer(melden(welt.kit(), id, meldung("open", null, "Das Kit wartet.")));
+    getipptFurAlle(welt, "APP", true);
+
+    leer(melden(welt.kit(), id, meldung("open", "confirmer-not-eligible", "Nicht berechtigt")));
+    ohneBestaetigung(welt, LAUF_GETIPPT);
+    assertThat(spalteGetippt(welt.board())).isFalse();
+  }
+
   // --- Einträge je Board und mobil -------------------------------------------
 
   @Test
@@ -1301,6 +1386,17 @@ class PublishOrderIT extends AbstractIntegrationTest {
         runId);
   }
 
+  /** Setzt die Spalte von Hand, wie es das Tippen der Phrase tut. */
+  private void setzeGetippt(long board) {
+    jdbc.update("UPDATE publish_order SET confirmed_typed = true WHERE board_id = ?", board);
+  }
+
+  private boolean spalteGetippt(long board) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            "SELECT confirmed_typed FROM publish_order WHERE board_id = ?", Boolean.class, board));
+  }
+
   /** Gibt das Board des Projekts an ein fremdes System ab; ab da spiegelt kanban-kit nur noch. */
   private void verbindeMitFremdemBoard(Welt welt) {
     jdbc.update(
@@ -1395,6 +1491,19 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
   private JsonNode bestaetigungFurKit(Welt welt, String runId) throws Exception {
     return lesen(welt.kit(), runId).get(CONFIRMATION);
+  }
+
+  /** Weg und {@code typed}, gleich für das Kit, die Liste des Boards und die mobile Liste. */
+  private void getipptFurAlle(Welt welt, String weg, boolean getippt) throws Exception {
+    for (JsonNode bestaetigung :
+        List.of(
+            bestaetigungFurKit(welt, LAUF_GETIPPT),
+            eintragAmBoard(welt.owner(), welt.board(), LAUF_GETIPPT).get(CONFIRMATION),
+            mobilListe(welt.owner()).get(0).get(CONFIRMATION))) {
+      assertThat(bestaetigung.get("access").asText()).isEqualTo(weg);
+      assertThat(bestaetigung.get("typed").isBoolean()).isTrue();
+      assertThat(bestaetigung.get("typed").asBoolean()).isEqualTo(getippt);
+    }
   }
 
   private ObjectNode meldung(String zustand, @Nullable String grund, String satz) {
