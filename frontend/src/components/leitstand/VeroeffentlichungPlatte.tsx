@@ -165,9 +165,10 @@ function Bestaetigung({ bestaetigung }: Readonly<{ bestaetigung: PublishOrderCon
   const t = useT().LEITSTAND_VEROEFFENTLICHUNG
   const { sprache } = useSprache()
   const zeit = formatierer(sprache).datumUhrzeit(bestaetigung.at)
+  const weg = bestaetigung.typed ? t.WEG_GETIPPT : t.WEG[bestaetigung.access]
   return (
     <Box>
-      <Box>{t.BESTAETIGT_VON(bestaetigung.name, zeit, t.WEG[bestaetigung.access])}</Box>
+      <Box>{t.BESTAETIGT_VON(bestaetigung.name, zeit, weg)}</Box>
       <Box sx={{ fontWeight: bestaetigung.eligible ? 400 : 600 }}>{bestaetigung.eligible ? t.ZAEHLT : t.ZAEHLT_NICHT}</Box>
     </Box>
   )

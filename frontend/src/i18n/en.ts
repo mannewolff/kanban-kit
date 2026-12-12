@@ -1012,6 +1012,7 @@ export const en: Woerterbuch = {
     },
     BESTAETIGT_VON: (name, zeit, weg) => `Confirmed by ${name} on ${zeit} ${weg}.`,
     WEG: { SESSION: 'on the board', APP: 'in the desktop app' },
+    WEG_GETIPPT: 'by typing the phrase in the desktop app',
     ZAEHLT: 'The confirmation counts.',
     ZAEHLT_NICHT: 'Does not count: the person is not an approver.',
     FRIST_VORBEI: 'The deadline has passed. This order can no longer be confirmed.',

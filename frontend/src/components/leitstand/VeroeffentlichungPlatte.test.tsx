@@ -42,6 +42,7 @@ const bestaetigung = (teil: Partial<NonNullable<PublishOrder['confirmation']>> =
   name: 'Erika Muster',
   at: '2026-12-11T20:10:00Z',
   access: 'SESSION' as const,
+  typed: false,
   eligible: true,
   ...teil,
 })
@@ -173,18 +174,27 @@ describe('VeroeffentlichungPlatte — Angaben (Issue #2326)', () => {
 
 describe('VeroeffentlichungPlatte — Bestätigung (Issue #2326)', () => {
   it.each([
-    ['SESSION', 'im Board'],
-    ['APP', 'in der Desktop-App'],
-  ] as const)('nennt Person, Zeit und Weg %s', (access, weg) => {
-    platte([auftrag({ state: 'confirmed', confirmation: bestaetigung({ access }) })])
-    const zeit = formatierer('de').datumUhrzeit('2026-12-11T20:10:00Z')
-    expect(screen.getByText(`Bestätigt von Erika Muster am ${zeit} ${weg}.`)).toBeInTheDocument()
+    ['SESSION', false, 'im Board', 'on the board'],
+    ['APP', false, 'in der Desktop-App', 'in the desktop app'],
+    ['APP', true, 'durch Tippen der Phrase in der Desktop-App', 'by typing the phrase in the desktop app'],
+  ] as const)('nennt Person, Zeit und Weg %s, getippt: %s', (access, typed, weg, wegEnglisch) => {
+    const auftraege = [auftrag({ state: 'confirmed', confirmation: bestaetigung({ access, typed }) })]
+    const zeit = (sprache: 'de' | 'en') => formatierer(sprache).datumUhrzeit('2026-12-11T20:10:00Z')
+    const { unmount } = platte(auftraege)
+    expect(screen.getByText(`Bestätigt von Erika Muster am ${zeit('de')} ${weg}.`)).toBeInTheDocument()
     expect(screen.getByText('Die Bestätigung zählt.')).toBeInTheDocument()
     expect(screen.queryByText(/Zählt nicht/)).not.toBeInTheDocument()
+    unmount()
+    platte(auftraege, { sprache: 'en' })
+    expect(screen.getByText(`Confirmed by Erika Muster on ${zeit('en')} ${wegEnglisch}.`)).toBeInTheDocument()
+    expect(screen.getByText('The confirmation counts.')).toBeInTheDocument()
   })
 
-  it('sagt „zählt nicht“, wenn die Person nicht freigabeberechtigt ist', () => {
-    platte([auftrag({ state: 'confirmed', confirmation: bestaetigung({ eligible: false }) })])
+  it.each([
+    ['beim Klick', { access: 'SESSION', typed: false }],
+    ['beim Tippen', { access: 'APP', typed: true }],
+  ] as const)('sagt %s „zählt nicht“, wenn die Person nicht freigabeberechtigt ist', (_name, anlass) => {
+    platte([auftrag({ state: 'confirmed', confirmation: bestaetigung({ ...anlass, eligible: false }) })])
     expect(screen.getByText('Zählt nicht: Die Person ist nicht freigabeberechtigt.')).toBeInTheDocument()
     expect(screen.queryByText('Die Bestätigung zählt.')).not.toBeInTheDocument()
   })

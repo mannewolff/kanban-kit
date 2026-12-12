@@ -1080,6 +1080,7 @@ export const de = {
     },
     BESTAETIGT_VON: (name: string, zeit: string, weg: string) => `Bestätigt von ${name} am ${zeit} ${weg}.`,
     WEG: { SESSION: 'im Board', APP: 'in der Desktop-App' },
+    WEG_GETIPPT: 'durch Tippen der Phrase in der Desktop-App',
     ZAEHLT: 'Die Bestätigung zählt.',
     ZAEHLT_NICHT: 'Zählt nicht: Die Person ist nicht freigabeberechtigt.',
     FRIST_VORBEI: 'Die Frist ist vorbei. Dieser Auftrag kann nicht mehr bestätigt werden.',

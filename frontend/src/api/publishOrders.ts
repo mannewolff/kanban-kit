@@ -25,6 +25,8 @@ export interface PublishOrderConfirmation {
   name: string
   at: string
   access: 'SESSION' | 'APP'
+  /** Ob die Person die Phrase in der Desktop-App getippt hat, statt zu klicken. */
+  typed: boolean
   eligible: boolean
 }
 
