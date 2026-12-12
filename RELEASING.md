@@ -79,6 +79,36 @@ lightweight, damit `git push --follow-tags` ihn mitnimmt — kein separater Tag-
 nächsten Release wiederum die Range-Untergrenze bildet. Ein `push main` (Patch-Bump) erzeugt
 bewusst weder Changelog-Block noch Tag.
 
+## Veröffentlichen ohne Aufsicht einrichten
+
+Mit der Phrase `push main unattended` prüft und veröffentlicht das Kit ohne Aufsicht. Vor dem ersten
+Auftrag ist einmal von Hand einzurichten, in dieser Reihenfolge:
+
+1. **Build-Dienst und Prüfzweig:** Beide stehen in `.claude/workflow.config.json` (Anforderung #2344).
+2. **Kit auf dem ausführenden Rechner:** Auf dem Rechner, den `pacer.machine` in derselben Datei nennt,
+   ist die neueste Version des Kits installiert, mindestens die, die das Tippen als Bestätigung kennt.
+   Danach läuft dort einmal `node .claude/kit/board.mjs pacer install`.
+3. **Zugang des Kits:** Am Board unter **Administration → Zugänge des Kits** einen Zugang für das Board
+   von kanban-kit anlegen und auf diesem Rechner als eigenen Zugang des Kits hinterlegen, in der Datei
+   `kit-token.json` im Ordner der globalen Anmeldung (`TBX_CONFIG_DIR`, sonst `~/.config/toolbox-cli`).
+   Sie liegt außerhalb des Projekts und wird nie eingecheckt. `node .claude/kit/board.mjs doctor`
+   meldet den Zugang danach nicht mehr als fehlend.
+4. **Freigabeberechtigte:** Am Board auf der Seite **Freigabeberechtigte** mindestens eine Person
+   eintragen. Solange die Liste leer ist, zählt keine Bestätigung.
+5. **Desktop-App:** Jede Person, deren Tippen zählen soll, hat in der Desktop-App ihren eigenen Zugang
+   hinterlegt.
+
+Im Betrieb gilt:
+
+- **Bestätigen:** Tippen in der Desktop-App bestätigt den Auftrag, wenn die Person freigabeberechtigt
+  ist. Tippen im Terminal legt ihn nur an; dort braucht es den Klick am Board. Die Regeln stehen in
+  [docs/rollen-und-rechte.md](docs/rollen-und-rechte.md#veröffentlichungsauftrag).
+- **Zusatz `merge production`:** Er geht nur aus einer nicht abgeschirmten Sitzung. Aus einer
+  abgeschirmten lehnt das Kit die Phrase mit dem Zusatz ab.
+- **Verfall und Kostengrenze:** Sie folgen den Vorgaben des Kits; kanban-kit stellt nichts Eigenes ein.
+- **Abbrechen:** in der App mit „Lauf abbrechen“ oder mit
+  `node .claude/kit/night.mjs --publish-run --abort`.
+
 ## hotfix production
 
 Für einen Fehler in Produktion, der nicht bis zum nächsten `merge production` warten kann. Der

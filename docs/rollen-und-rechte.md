@@ -334,6 +334,7 @@ Er steht auf der Platte „Veröffentlichung“ im Board-Leitstand und auf der m
 | Lesen | jedes Mitglied | erlaubt | erlaubt | erlaubt |
 | Stand melden | – | erlaubt | erlaubt | abgewiesen (403) |
 | Bestätigen | jedes Mitglied | abgewiesen (403) | abgewiesen (403) | **erlaubt**, für seinen Inhaber |
+| Durch Tippen der Phrase bestätigen | – | abgewiesen (403) | abgewiesen (403) | **erlaubt**, nur für einen freigabeberechtigten Inhaber |
 
 Jeder Zugang tut das nur an seinem Board. Anlegen und melden kann ein gewöhnlicher Zugang nur, wenn
 sein Inhaber im Projekt Karten anlegen darf (`TICKET_CREATE`). Auch ein **ungebundenes** Token
@@ -350,6 +351,18 @@ dessen Bestätigung zählt ab da nicht mehr. Klicken kann auch, wer nicht auf de
 Eintrag zeigt dann, dass die Bestätigung nicht zählt, und der Klick einer anderen Person ersetzt sie.
 Eine Bestätigung, die zählt, bleibt dagegen stehen. Ist der Auftrag gestartet, abgelehnt oder
 verfallen oder sein Verfallszeitpunkt vorbei, nimmt das Board keine Bestätigung mehr an.
+
+**Bestätigen durch Tippen:** Wer die Phrase `push main unattended` in der Desktop-App selbst tippt,
+bestätigt den Auftrag damit; der Eintrag nennt das Tippen als Anlass. Dafür gelten eigene Regeln:
+
+- **Nur Freigabeberechtigte:** Tippt jemand ohne Berechtigung, weist das Board ab (403), und der Auftrag
+  bleibt, wie er war. Beim Klick ist das anders: Den hält das Board fest und zeigt ihn als nicht zählend.
+- **Der Zusatz muss passen:** Nennt der Auftrag den Zusatz `merge production` und wurde er nicht
+  mitgetippt, oder umgekehrt, weist das Board ab (409), und der Auftrag bleibt ebenfalls, wie er war.
+- **Im Terminal zählt das Tippen nicht:** Die Phrase in einer Sitzung im Terminal legt den Auftrag an,
+  bestätigt ihn aber nicht. Dort bleibt der Klick.
+- **Was das Board prüft:** Es erkennt den Zugang der Desktop-App. Ob ein Mensch getippt hat, kann es
+  nicht prüfen; dafür steht das Kit ein.
 
 **Was ein Kunde nicht sieht:** den Rechner, von dem der Auftrag kam. Er fehlt ihm in der Oberfläche und
 bleibt auch leer, wenn er den Auftrag über einen eigenen Zugang liest. Alles andere am Eintrag sieht er
