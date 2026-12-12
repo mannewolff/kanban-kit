@@ -155,6 +155,22 @@ class KanbanPublishOrderControllerTest {
   }
 
   @Test
+  void ohneAnmeldungIstEsKeinGebundenerZugang() throws Exception {
+    mvc.perform(get(PFAD + "/lauf-1")).andExpect(status().isConflict());
+
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void einZugangMitProjektAberOhneBoardIstNichtGebunden() throws Exception {
+    zugang(new KanbanPrincipal(USER, 11L, PROJECT, null, "Laptop"));
+
+    mvc.perform(lesen("lauf-1")).andExpect(status().isConflict());
+
+    verifyNoInteractions(service);
+  }
+
+  @Test
   void einRumpfMitVerboteneZeichenImLaufIstUngueltig() throws Exception {
     zugang(gebunden(false, true));
 
