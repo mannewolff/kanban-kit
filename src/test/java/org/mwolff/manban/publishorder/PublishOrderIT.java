@@ -3,6 +3,7 @@ package org.mwolff.manban.publishorder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -13,6 +14,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -25,6 +27,7 @@ import org.mwolff.manban.AbstractIntegrationTest;
 import org.mwolff.manban.TestAnmeldung;
 import org.mwolff.manban.TransactionRace;
 import org.mwolff.manban.auth.domain.PlatformRole;
+import org.mwolff.manban.project.application.FremdesBoardException;
 import org.mwolff.manban.project.application.ProjectMembershipRepository;
 import org.mwolff.manban.project.domain.ProjectMembership;
 import org.mwolff.manban.project.domain.ProjectRole;
@@ -831,6 +834,33 @@ class PublishOrderIT extends AbstractIntegrationTest {
     assertThat(lesen(fremd.kit(), "lauf-f").get(STATE).asText()).isEqualTo("open");
   }
 
+  // --- Schreibsperre bei fremdverwaltetem Board --------------------------------
+
+  @Test
+  @DisplayName(
+      "Angriff: Bei fremdverwaltetem Board legt kein Zugang an und ändert keinen Zustand (409)")
+  void beiFremdverwaltetemBoardBleibtJederAuftragWieErWar() throws Exception {
+    // Given: Kit-Zugang und gewöhnlicher Zugang dürfen schreiben, bis das Projekt sein Board an
+    // ein fremdes System abgibt (Issue #2337).
+    Welt welt = welt("fremdverwaltet");
+    String id = anlegenId(welt.kit(), "lauf-vorher");
+    anlegenId(welt.gewoehnlich(), "lauf-vorher-gewoehnlich");
+    verbindeMitFremdemBoard(welt);
+    List<Map<String, Object>> vorher = zeilen(welt.board());
+
+    for (String zugang : List.of(welt.kit(), welt.gewoehnlich())) {
+      // When: Der Inhaber legt einen neuen Auftrag an und meldet am bestehenden einen Endzustand.
+      ResultActions anlage = anlegen(zugang, auftrag("lauf-angriff"));
+      ResultActions meldung = melden(zugang, id, meldung("started", null, "Angriff"));
+
+      // Then: Beides scheitert an der Schreibsperre, nicht an einem anderen Konflikt.
+      gesperrt(anlage);
+      gesperrt(meldung);
+    }
+    assertThat(vorher).hasSize(2);
+    assertThat(zeilen(welt.board())).isEqualTo(vorher);
+  }
+
   // --- V4: Bestätigen nach Anmeldung ------------------------------------------
 
   @Test
@@ -1271,6 +1301,22 @@ class PublishOrderIT extends AbstractIntegrationTest {
         runId);
   }
 
+  /** Gibt das Board des Projekts an ein fremdes System ab; ab da spiegelt kanban-kit nur noch. */
+  private void verbindeMitFremdemBoard(Welt welt) {
+    jdbc.update(
+        "INSERT INTO fremdboard_verbindung (project_id, art, basis_url, projekt_pfad,"
+            + " zugang_verschluesselt, statuslabels, board_id, angebunden_am)"
+            + " VALUES (?, 'GITLAB', 'https://gitlab.com', 'gruppe/projekt', 'geheim',"
+            + " '{\"ready\":\"Ready\"}'::jsonb, ?, now())",
+        welt.projekt(),
+        welt.board());
+  }
+
+  /** Alle Aufträge des Boards mit jeder Spalte, so wie sie gespeichert sind. */
+  private List<Map<String, Object>> zeilen(long board) {
+    return jdbc.queryForList("SELECT * FROM publish_order WHERE board_id = ? ORDER BY id", board);
+  }
+
   private int anzahlAuftraege(long board) {
     Integer anzahl =
         jdbc.queryForObject(
@@ -1362,6 +1408,12 @@ class PublishOrderIT extends AbstractIntegrationTest {
             .header(TOKEN_HEADER, zugang)
             .contentType(JSON)
             .content(meldung.toString()));
+  }
+
+  private static void gesperrt(ResultActions antwort) throws Exception {
+    antwort
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.type").value(FremdesBoardException.PROBLEM_TYP));
   }
 
   private static void leer(ResultActions antwort) throws Exception {
