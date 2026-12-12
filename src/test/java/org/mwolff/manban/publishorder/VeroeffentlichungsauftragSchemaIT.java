@@ -29,7 +29,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 class VeroeffentlichungsauftragSchemaIT {
 
   private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.15");
+      new PostgreSQLContainer<>("postgres:16.16");
 
   private static final String INDEX_SYSTEMKONTO = "uq_app_user_system_account";
   private static final String PRUEFUNG_KIT_BOARD = "ck_kanban_access_token_kit_board";

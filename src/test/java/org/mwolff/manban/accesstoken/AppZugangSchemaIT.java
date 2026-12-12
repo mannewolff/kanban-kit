@@ -26,7 +26,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 class AppZugangSchemaIT {
 
   private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.15");
+      new PostgreSQLContainer<>("postgres:16.16");
 
   private static final String INDEX_APP_BOARD = "uq_kanban_access_token_app_board";
   private static final String PRUEFUNG_APP_BOARD = "ck_kanban_access_token_app_board";

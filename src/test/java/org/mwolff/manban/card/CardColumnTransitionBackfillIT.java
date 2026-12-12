@@ -17,7 +17,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 class CardColumnTransitionBackfillIT {
 
   private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.15");
+      new PostgreSQLContainer<>("postgres:16.16");
 
   static {
     POSTGRES.start();

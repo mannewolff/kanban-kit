@@ -23,7 +23,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 class BenachrichtigungSchemaIT {
 
   private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.15");
+      new PostgreSQLContainer<>("postgres:16.16");
 
   private static final String ZUSTAND_OFFEN = "OFFEN";
 

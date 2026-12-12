@@ -742,7 +742,7 @@ test('zieleBilden: die eigenen Abbilder der echten Liste tragen ihre Basis', asy
   }, { tagsHolen: NUR_EIGENER_TAG });
   const basis = (name) => ziele.find((z) => z.name === name).basis;
   assert.equal(basis('kanban-kit:pruefung'), 'eclipse-temurin:25.0.4.1_1-jre');
-  assert.equal(basis('kanban-kit-backup:pruefung'), 'postgres:16.15-bookworm');
+  assert.equal(basis('kanban-kit-backup:pruefung'), 'postgres:16.16-bookworm');
   for (const name of [basis('kanban-kit:pruefung'), basis('kanban-kit-backup:pruefung')]) {
     assert.ok(ziele.some((z) => z.name === name && !z.rolle), name);
   }
