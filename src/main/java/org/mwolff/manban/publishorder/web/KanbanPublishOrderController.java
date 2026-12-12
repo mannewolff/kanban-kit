@@ -148,8 +148,9 @@ class KanbanPublishOrderController {
   @ApiResponse(
       responseCode = "409",
       description =
-          "Der Lauf steht am Board schon mit anderen Angaben, oder der Zugang ist an kein Board"
-              + " gebunden; nichts wird gespeichert.",
+          "Der Lauf steht am Board schon mit anderen Angaben, der Zugang ist an kein Board"
+              + " gebunden, oder das Board des Projekts liegt in einem fremden System; nichts wird"
+              + " gespeichert.",
       content =
           @Content(
               mediaType = ApiSchemas.PROBLEM_JSON,
@@ -272,7 +273,8 @@ class KanbanPublishOrderController {
       responseCode = "409",
       description =
           "Der Auftrag ist gestartet, abgelehnt oder verfallen, und die Meldung weicht von seinem"
-              + " Stand ab, oder der Zugang ist an kein Board gebunden; nichts wird gespeichert.",
+              + " Stand ab, der Zugang ist an kein Board gebunden, oder das Board des Projekts"
+              + " liegt in einem fremden System; nichts wird gespeichert.",
       content =
           @Content(
               mediaType = ApiSchemas.PROBLEM_JSON,
@@ -336,8 +338,8 @@ class KanbanPublishOrderController {
   @ApiResponse(
       responseCode = "409",
       description =
-          "Der Auftrag ist gestartet, abgelehnt oder verfallen, oder sein Verfallszeitpunkt ist"
-              + " vorbei.",
+          "Der Auftrag ist gestartet, abgelehnt oder verfallen, sein Verfallszeitpunkt ist"
+              + " vorbei, oder das Board des Projekts liegt in einem fremden System.",
       content =
           @Content(
               mediaType = ApiSchemas.PROBLEM_JSON,

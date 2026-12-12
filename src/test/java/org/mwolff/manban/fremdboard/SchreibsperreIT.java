@@ -68,6 +68,14 @@ class SchreibsperreIT extends AbstractIntegrationTest {
   private static final String TOKEN_HEADER = "X-Kanban-Token";
   private static final String OWNER = "owner-sperre@example.com";
   private static final String NIGHT_RUNS = "POST /api/kanban/night-runs";
+  private static final String PUBLISH_ORDERS = "/api/kanban/publish-orders";
+
+  /**
+   * Aufrufe, die nur der Zugang der Desktop-App ausführen darf (Issue #2340): Mit dem gewöhnlichen
+   * Zugang endeten sie an der Art des Zugangs, noch vor der Sperre.
+   */
+  private static final Set<String> NUR_APP_ZUGANG =
+      Set.of("POST " + PUBLISH_ORDERS + "/{id}/confirmation");
 
   /** Format, mit dem die Beschreibung ein Dateifeld kennzeichnet. */
   private static final String BINAER = "binary";
@@ -154,6 +162,7 @@ class SchreibsperreIT extends AbstractIntegrationTest {
 
   private Cookie session;
   private String token;
+  private String appToken;
   private Map<String, Long> ids;
   private JsonNode beschreibung;
 
@@ -203,19 +212,38 @@ class SchreibsperreIT extends AbstractIntegrationTest {
                 "{\"name\":\"Kit\",\"projectId\":%d,\"boardId\":%d}".formatted(projekt, board)))
             .get("plaintext")
             .asText();
+    appToken =
+        lies(schreibe(
+                post("/api/access-tokens/app"),
+                "{\"projectId\":%d,\"boardId\":%d}".formatted(projekt, board)))
+            .get("plaintext")
+            .asText();
+    long auftrag =
+        id(
+            mvc.perform(
+                    post(PUBLISH_ORDERS)
+                        .header(TOKEN_HEADER, token)
+                        .contentType(JSON)
+                        .content(
+                            """
+                            {"runId":"lauf-sperre","commit":"3f2c1a9e","mergeProduction":false,
+                             "requestedOn":"rechner","requestedAt":"2026-12-11T20:30:00Z",
+                             "expiresAt":"2099-12-11T21:30:00Z"}"""))
+                .andExpect(status().isCreated()));
     long userId = jdbc.queryForObject("SELECT id FROM app_user WHERE email = ?", Long.class, OWNER);
     ids =
-        Map.of(
-            "project", projekt,
-            "board", board,
-            "column", spalte,
-            "card", card,
-            "zweite", zweite,
-            "vorhaben", vorhaben,
-            "label", label,
-            "comment", kommentar,
-            "attachment", anhang,
-            "user", userId);
+        Map.ofEntries(
+            Map.entry("project", projekt),
+            Map.entry("board", board),
+            Map.entry("column", spalte),
+            Map.entry("card", card),
+            Map.entry("zweite", zweite),
+            Map.entry("vorhaben", vorhaben),
+            Map.entry("label", label),
+            Map.entry("comment", kommentar),
+            Map.entry("attachment", anhang),
+            Map.entry("publishOrder", auftrag),
+            Map.entry("user", userId));
     verbindeMitFremdemBoard(projekt, board);
   }
 
@@ -234,7 +262,10 @@ class SchreibsperreIT extends AbstractIntegrationTest {
             "POST /api/kanban/items",
             "POST /api/kanban/items/{id}/comments",
             "PATCH /api/kanban/items/{id}/comments/{commentId}",
-            "PUT /api/kanban/items/{id}/move");
+            "PUT /api/kanban/items/{id}/move",
+            "POST /api/kanban/publish-orders",
+            "POST /api/kanban/publish-orders/{id}/state",
+            "POST /api/kanban/publish-orders/{id}/confirmation");
     assertThat(ungesperrt(gepruefte)).isEmpty();
   }
 
@@ -255,19 +286,13 @@ class SchreibsperreIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Zugang der App wird bei fremdem Board abgewiesen")
   void zugangDerAppWirdBeiFremdemBoardAbgewiesen() throws Exception {
-    // Given: Die Desktop-App (#2097) schreibt über /api/kanban; geantwortet wird in GitLab.
-    String app =
-        lies(schreibe(
-                post("/api/access-tokens/app"),
-                "{\"projectId\":%d,\"boardId\":%d}"
-                    .formatted(ids.get("project"), ids.get("board"))))
-            .get("plaintext")
-            .asText();
+    // Given: Die Desktop-App (#2097) schreibt über /api/kanban; geantwortet wird in GitLab. Ihr
+    // Zugang stammt aus dem Aufbau.
 
     // When / Then
     mvc.perform(
             post("/api/kanban/items/" + ids.get("card") + "/comments")
-                .header(TOKEN_HEADER, app)
+                .header(TOKEN_HEADER, appToken)
                 .contentType(JSON)
                 .content("{\"body\":\"Antwort aus der App\"}"))
         .andExpect(status().isConflict())
@@ -364,9 +389,10 @@ class SchreibsperreIT extends AbstractIntegrationTest {
       }
     }
     anfrage.queryParams(abfrageParameter(op));
-    return op.pfad().startsWith("/api/kanban/")
-        ? anfrage.header(TOKEN_HEADER, token)
-        : anfrage.cookie(session);
+    if (!op.pfad().startsWith("/api/kanban/")) {
+      return anfrage.cookie(session);
+    }
+    return anfrage.header(TOKEN_HEADER, NUR_APP_ZUGANG.contains(op.name()) ? appToken : token);
   }
 
   /**
@@ -418,6 +444,9 @@ class SchreibsperreIT extends AbstractIntegrationTest {
     }
     if (pfad.startsWith("/api/kanban/items/")) {
       return ids.get("card");
+    }
+    if (pfad.startsWith(PUBLISH_ORDERS + "/")) {
+      return ids.get("publishOrder");
     }
     if (pfad.startsWith("/api/projects/")) {
       return ids.get("project");

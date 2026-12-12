@@ -866,6 +866,9 @@
           "format" : "int64",
           "type" : "integer"
         },
+        "kitZugang" : {
+          "type" : "boolean"
+        },
         "origin" : {
           "type" : "string"
         },

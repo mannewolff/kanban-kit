@@ -24,6 +24,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mwolff.manban.auth.application.AuthProperties;
+import org.mwolff.manban.project.application.BoardQuelle;
+import org.mwolff.manban.project.application.FremdesBoardException;
 import org.mwolff.manban.project.application.PermissionChecker;
 import org.mwolff.manban.project.application.ProjectAccessDeniedException;
 import org.mwolff.manban.project.application.ProjectNotFoundException;
@@ -39,7 +41,8 @@ import org.mwolff.manban.publishorder.domain.PublishOrder;
 /**
  * Dienst des Veröffentlichungsauftrags (Issue #2319, Plan #2310 E8, E9, E10, E12, E14): Anlegen mit
  * wörtlichem Vergleich bei Wiederholung, Lesen mit berechneter Auskunft; Melden nach V5 (Issue
- * #2320, E10, E11); Bestätigen nach V4 (Issue #2321, E8, E10, E11).
+ * #2320, E10, E11); Bestätigen nach V4 (Issue #2321, E8, E10, E11). Jeder Schreibweg lehnt bei
+ * fremdem Board ab, nach seiner Rechteprüfung (Issue #2340).
  */
 // PMD.TooManyMethods: je Regel des Dienstes ein Test — Anlegen, Lesen, Melden und seit Issue #2321
 // Bestätigen; zusammengelegt nennte ein Fehlschlag seine Regel nicht.
@@ -56,18 +59,21 @@ class PublishOrderServiceTest {
 
   private PublishOrderStore store;
   private PermissionChecker permissions;
+  private BoardQuelle boardQuelle;
   private PublishOrderService service;
 
   @BeforeEach
   void setUp() {
     store = mock(PublishOrderStore.class);
     permissions = mock(PermissionChecker.class);
+    boardQuelle = mock(BoardQuelle.class);
     service = dienst("https://board.example.org/");
   }
 
   private PublishOrderService dienst(String baseUrl) {
     AuthProperties auth = new AuthProperties(baseUrl, null, null, null, null);
-    return new PublishOrderService(store, permissions, auth, Clock.fixed(NOW, ZoneOffset.UTC));
+    return new PublishOrderService(
+        store, permissions, boardQuelle, auth, Clock.fixed(NOW, ZoneOffset.UTC));
   }
 
   private static Auftragsangaben angaben(boolean mergeProduction) {
@@ -152,6 +158,22 @@ class PublishOrderServiceTest {
     assertThatThrownBy(() -> service.anlegen(USER, PROJECT, BOARD, angaben(false), KIT))
         .isInstanceOf(ProjectAccessDeniedException.class);
     verify(store, never()).legeAn(anyLong(), anyLong(), any(), any(), any(), any());
+    verifyNoInteractions(boardQuelle);
+  }
+
+  @Test
+  void beiFremdemBoardWirdNichtAngelegt() {
+    fremdesBoard();
+
+    assertThatThrownBy(() -> service.anlegen(USER, PROJECT, BOARD, angaben(false), KIT))
+        .isInstanceOf(FremdesBoardException.class);
+    verify(permissions).require(USER, PROJECT, Permission.TICKET_CREATE);
+    verifyNoInteractions(store);
+  }
+
+  /** Das Board des Projekts liegt in einem fremden System: Jeder Schreibweg lehnt ab. */
+  private void fremdesBoard() {
+    doThrow(new FremdesBoardException()).when(boardQuelle).pruefeSchreibbar(PROJECT);
   }
 
   // --- Lesen -----------------------------------------------------------------
@@ -293,6 +315,20 @@ class PublishOrderServiceTest {
                     USER, PROJECT, BOARD, 42L, new Meldung(Auftragszustand.STARTED, null, "x")))
         .isInstanceOf(ProjectAccessDeniedException.class);
     verifyNoInteractions(store);
+    verifyNoInteractions(boardQuelle);
+  }
+
+  @Test
+  void beiFremdemBoardWirdNichtGemeldet() {
+    fremdesBoard();
+
+    assertThatThrownBy(
+            () ->
+                service.melden(
+                    USER, PROJECT, BOARD, 42L, new Meldung(Auftragszustand.STARTED, null, "x")))
+        .isInstanceOf(FremdesBoardException.class);
+    verify(permissions).require(USER, PROJECT, Permission.TICKET_CREATE);
+    verifyNoInteractions(store);
   }
 
   // --- Bestätigen (V4) -------------------------------------------------------
@@ -375,6 +411,18 @@ class PublishOrderServiceTest {
     assertThatThrownBy(() -> service.bestaetigen(USER, 42L))
         .isInstanceOf(PublishOrderNotFoundException.class);
     verify(store, never()).sperreZumBestaetigen(anyLong());
+    verifyNoInteractions(boardQuelle);
+  }
+
+  @Test
+  void beiFremdemBoardNimmtDerEintragKeinenKlickAn() {
+    eintragZumKlick(Auftragszustand.OPEN, "2026-12-11T11:00:00Z", null);
+    fremdesBoard();
+
+    assertThatThrownBy(() -> service.bestaetigen(USER, 42L))
+        .isInstanceOf(FremdesBoardException.class);
+    verify(store, never()).sperreZumBestaetigen(anyLong());
+    keineBestaetigungGeschrieben();
   }
 
   @Test
@@ -430,6 +478,17 @@ class PublishOrderServiceTest {
 
     assertThatThrownBy(() -> service.bestaetigenMitApp(USER, PROJECT, BOARD, 42L))
         .isInstanceOf(PublishOrderNotFoundException.class);
+    verifyNoInteractions(store);
+    verifyNoInteractions(boardQuelle);
+  }
+
+  @Test
+  void beiFremdemBoardBestaetigtDieDesktopAppNicht() {
+    eintragZumKlick(Auftragszustand.OPEN, "2026-12-11T11:00:00Z", null);
+    fremdesBoard();
+
+    assertThatThrownBy(() -> service.bestaetigenMitApp(USER, PROJECT, BOARD, 42L))
+        .isInstanceOf(FremdesBoardException.class);
     verifyNoInteractions(store);
   }
 }

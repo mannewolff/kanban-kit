@@ -1470,7 +1470,8 @@ class KanbanCompatServiceTest {
                     "Nachtlauf",
                     "claude-opus-5",
                     null,
-                    "Manne"),
+                    "Manne",
+                    true),
                 new CardService.ActivityView(
                     10L, null, "MOVED", "Verschoben", second, null, null, null, "READY", null)));
 
@@ -1489,7 +1490,8 @@ class KanbanCompatServiceTest {
             KanbanCompatService.Activity::tokenName,
             KanbanCompatService.Activity::agent,
             KanbanCompatService.Activity::columnKey,
-            KanbanCompatService.Activity::actorName)
+            KanbanCompatService.Activity::actorName,
+            KanbanCompatService.Activity::kitZugang)
         .containsExactly(
             tuple(
                 9L,
@@ -1501,8 +1503,10 @@ class KanbanCompatServiceTest {
                 "Nachtlauf",
                 "claude-opus-5",
                 null,
-                "Manne"),
-            tuple(10L, null, "MOVED", "Verschoben", second, null, null, null, "READY", null));
+                "Manne",
+                true),
+            tuple(
+                10L, null, "MOVED", "Verschoben", second, null, null, null, "READY", null, false));
   }
 
   @Test

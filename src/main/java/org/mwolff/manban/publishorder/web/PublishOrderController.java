@@ -134,8 +134,8 @@ class PublishOrderController {
   @ApiResponse(
       responseCode = "409",
       description =
-          "Der Auftrag ist gestartet, abgelehnt oder verfallen, oder sein Verfallszeitpunkt ist"
-              + " vorbei.",
+          "Der Auftrag ist gestartet, abgelehnt oder verfallen, sein Verfallszeitpunkt ist"
+              + " vorbei, oder das Board des Projekts liegt in einem fremden System.",
       content =
           @Content(
               mediaType = ApiSchemas.PROBLEM_JSON,

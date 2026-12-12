@@ -517,7 +517,8 @@ public class KanbanCompatService {
                     a.tokenName(),
                     a.agent(),
                     a.columnKey(),
-                    a.actorName()))
+                    a.actorName(),
+                    a.kitZugang()))
         .toList();
   }
 
@@ -796,7 +797,13 @@ public class KanbanCompatService {
                   "Anzeigename der auslösenden Person; bei Herkunft TOKEN der Besitzer des"
                       + " Tokens, die Herkunft selbst steht in tokenName.",
               example = "Manne")
-          @Nullable String actorName) {}
+          @Nullable String actorName,
+      @Schema(
+              description =
+                  "Ob ein Zugang des Kits die Änderung schrieb, vom Leitstand geprüft; der Name"
+                      + " des Zugangs steht dann in tokenName.",
+              example = "false")
+          boolean kitZugang) {}
 
   /**
    * Ergebnis des Ingests: {@code created=false}, wenn ein {@code externalKey} auf eine bereits

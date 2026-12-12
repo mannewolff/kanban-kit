@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.OptionalLong;
 import org.mwolff.manban.auth.application.AuthProperties;
+import org.mwolff.manban.project.application.BoardQuelle;
 import org.mwolff.manban.project.application.PermissionChecker;
 import org.mwolff.manban.project.domain.Permission;
 import org.mwolff.manban.publishorder.domain.AnlegenderZugang;
@@ -39,19 +40,30 @@ import org.springframework.transaction.annotation.Transactional;
  * nicht dazu. Beurteilt wird der Eintrag erst unter der Sperre seiner Zeile. Bestätigt wird nach
  * Anmeldung im Browser oder über den Zugang der Desktop-App, dort nur an seinem Board; die Regeln
  * sind dieselben. Welche Art Zugang ankommt, prüft {@code web}.
+ *
+ * <p><b>Fremdes Board (Issue #2340):</b> Liegt das Board des Projekts in einem fremden System,
+ * lehnen Anlegen, Melden und Bestätigen mit {@link
+ * org.mwolff.manban.project.application.FremdesBoardException} ab (409) — nach der Rechteprüfung,
+ * damit ein Nicht-Mitglied nicht erfährt, dass das Board anderswo liegt. Lesen bleibt offen.
  */
 @Service
 public class PublishOrderService {
 
   private final PublishOrderStore store;
   private final PermissionChecker permissions;
+  private final BoardQuelle boardQuelle;
   private final AuthProperties auth;
   private final Clock clock;
 
   public PublishOrderService(
-      PublishOrderStore store, PermissionChecker permissions, AuthProperties auth, Clock clock) {
+      PublishOrderStore store,
+      PermissionChecker permissions,
+      BoardQuelle boardQuelle,
+      AuthProperties auth,
+      Clock clock) {
     this.store = store;
     this.permissions = permissions;
+    this.boardQuelle = boardQuelle;
     this.auth = auth;
     this.clock = clock;
   }
@@ -64,6 +76,7 @@ public class PublishOrderService {
    *     Zeitpunkt in ISO-8601 mit Zeitzone ist (400)
    * @throws PublishOrderConflictException wenn der Lauf am Board schon mit anderen Angaben steht
    *     (409)
+   * @throws org.mwolff.manban.project.application.FremdesBoardException bei fremdem Board (409)
    */
   @Transactional
   public long anlegen(
@@ -73,6 +86,7 @@ public class PublishOrderService {
       Auftragsangaben angaben,
       AnlegenderZugang anleger) {
     permissions.require(userId, projectId, Permission.TICKET_CREATE);
+    boardQuelle.pruefeSchreibbar(projectId);
     Instant verfall = angaben.verfall().orElseThrow(InvalidPublishOrderTimeException::new);
     OptionalLong neu = store.legeAn(projectId, boardId, angaben, verfall, anleger, clock.instant());
     if (neu.isPresent()) {
@@ -112,10 +126,12 @@ public class PublishOrderService {
    *     (404)
    * @throws PublishOrderFinishedException wenn der Eintrag beendet ist und die Meldung von seinem
    *     Stand abweicht (409)
+   * @throws org.mwolff.manban.project.application.FremdesBoardException bei fremdem Board (409)
    */
   @Transactional
   public void melden(long userId, long projectId, long boardId, long id, Meldung meldung) {
     permissions.require(userId, projectId, Permission.TICKET_CREATE);
+    boardQuelle.pruefeSchreibbar(projectId);
     PublishOrder auftrag =
         store.sperre(boardId, id).orElseThrow(PublishOrderNotFoundException::new);
     if (auftrag.zustand().endgueltig()) {
@@ -141,6 +157,7 @@ public class PublishOrderService {
    *     echtes Mitglied seines Projekts ist (404, kein Existenz-Leak)
    * @throws PublishOrderNotConfirmableException wenn der Eintrag beendet ist (409)
    * @throws PublishOrderLapsedException wenn der Verfallszeitpunkt vorbei ist (409)
+   * @throws org.mwolff.manban.project.application.FremdesBoardException bei fremdem Board (409)
    */
   @Transactional
   public void bestaetigen(long userId, long id) {
@@ -148,6 +165,7 @@ public class PublishOrderService {
     if (!permissions.isRealProjectMember(userId, projectId)) {
       throw new PublishOrderNotFoundException();
     }
+    boardQuelle.pruefeSchreibbar(projectId);
     bestaetigeGesperrt(store.sperreZumBestaetigen(id), userId, Bestaetigung.Weg.SESSION);
   }
 
@@ -159,12 +177,14 @@ public class PublishOrderService {
    *     der Inhaber kein echtes Mitglied des Projekts ist (404)
    * @throws PublishOrderNotConfirmableException wenn der Eintrag beendet ist (409)
    * @throws PublishOrderLapsedException wenn der Verfallszeitpunkt vorbei ist (409)
+   * @throws org.mwolff.manban.project.application.FremdesBoardException bei fremdem Board (409)
    */
   @Transactional
   public void bestaetigenMitApp(long userId, long projectId, long boardId, long id) {
     if (!permissions.isRealProjectMember(userId, projectId)) {
       throw new PublishOrderNotFoundException();
     }
+    boardQuelle.pruefeSchreibbar(projectId);
     bestaetigeGesperrt(
         store.sperreZumBestaetigen(id).filter(auftrag -> auftrag.boardId() == boardId),
         userId,

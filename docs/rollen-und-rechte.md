@@ -339,6 +339,10 @@ Jeder Zugang tut das nur an seinem Board. Anlegen und melden kann ein gewöhnlic
 sein Inhaber im Projekt Karten anlegen darf (`TICKET_CREATE`). Auch ein **ungebundenes** Token
 bestätigt nie. Ein Plattform-Admin ohne Projektrolle kann ebenfalls nicht bestätigen.
 
+**Fremdes Board:** Liegt das Board des Projekts in einem fremden System, nimmt kanban-kit keinen
+Veröffentlichungsauftrag an. Anlegen, Stand melden und Bestätigen werden dann auf jedem Weg mit 409
+abgewiesen, nach der Rechteprüfung; Lesen bleibt möglich.
+
 **Wann eine Bestätigung zählt:** wenn die Person, die bestätigt hat, auf der Liste der
 Freigabeberechtigten steht, Mitglied des Projekts ohne Rolle Viewer ist und ihr Konto nicht gesperrt
 ist. Das Board berechnet das bei jedem Lesen neu: Wer nach dem Klick von der Liste genommen wird,

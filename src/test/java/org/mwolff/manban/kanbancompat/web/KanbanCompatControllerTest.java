@@ -281,7 +281,8 @@ class KanbanCompatControllerTest {
                 "Nachtlauf",
                 "claude-opus-5",
                 null,
-                "Manne"));
+                "Manne",
+                true));
     when(service.listActivity(PRINCIPAL, 8L)).thenReturn(activity);
 
     // When

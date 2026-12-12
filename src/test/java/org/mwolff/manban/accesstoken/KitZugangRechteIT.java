@@ -58,6 +58,8 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
   private static final String PLAINTEXT = "plaintext";
   private static final String KANBAN = "/api/kanban";
   private static final String ITEMS = KANBAN + "/items/";
+  private static final String PUBLISH_ORDERS = KANBAN + "/publish-orders";
+  private static final String LAUF_WELT = "lauf-welt";
   private static final String LABELS = "/labels";
   private static final String COLUMNS = "columns";
   private static final String NAME = "name";
@@ -87,7 +89,7 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
   /**
    * Eine Welt: ein Projekt mit Board, zwei Karten, einem Kommentar und einem Anhang der
    * Owner-Sitzung und den Labels, dazu ein Zugang des Kits und ein gewöhnlicher gebundener Zugang
-   * des Owners.
+   * des Owners, der den Veröffentlichungsauftrag {@code lauf-welt} angelegt hat.
    */
   private record Welt(
       long projekt,
@@ -97,6 +99,7 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
       int zweiteNummer,
       long kommentar,
       long anhang,
+      long auftrag,
       Cookie owner,
       String kit,
       String gewoehnlich) {}
@@ -141,7 +144,11 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
         .containsEntry("POST /api/kanban/items", 201)
         .containsEntry("PUT /api/kanban/items/{id}/move", 200)
         .containsEntry("POST /api/kanban/items/{id}/comments", 201)
-        .containsEntry("POST /api/kanban/night-runs", 200);
+        .containsEntry("POST /api/kanban/night-runs", 200)
+        .containsEntry("POST /api/kanban/publish-orders", 201)
+        .containsEntry("GET /api/kanban/publish-orders/{runId}", 200)
+        .containsEntry("POST /api/kanban/publish-orders/{id}/state", 204)
+        .containsEntry("POST /api/kanban/publish-orders/{id}/confirmation", 403);
   }
 
   @Test
@@ -376,7 +383,29 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
                      "reason":"cards-removed","cards":0}""")),
         new Aufruf(
             "POST /api/kanban/fremdboard/anstoss",
-            w -> mitRumpf(post(KANBAN + "/fremdboard/anstoss"), "{\"nummer\":42}")));
+            w -> mitRumpf(post(KANBAN + "/fremdboard/anstoss"), "{\"nummer\":42}")),
+        new Aufruf(
+            "POST /api/kanban/publish-orders",
+            w -> mitRumpf(post(PUBLISH_ORDERS), auftragsRumpf("lauf-vergleich"))),
+        new Aufruf(
+            "GET /api/kanban/publish-orders/{runId}", w -> get(PUBLISH_ORDERS + "/" + LAUF_WELT)),
+        new Aufruf(
+            "POST /api/kanban/publish-orders/{id}/state",
+            w ->
+                mitRumpf(
+                    post(PUBLISH_ORDERS + "/" + w.auftrag() + "/state"),
+                    "{\"state\":\"open\",\"text\":\"wartet\"}")),
+        // Bestätigen darf allein der Zugang der Desktop-App: Beide Zugänge sehen dieselbe Absage.
+        new Aufruf(
+            "POST /api/kanban/publish-orders/{id}/confirmation",
+            w -> post(PUBLISH_ORDERS + "/" + w.auftrag() + "/confirmation")));
+  }
+
+  private static String auftragsRumpf(String runId) {
+    return """
+        {"runId":"%s","commit":"3f2c1a9e","mergeProduction":false,"requestedOn":"rechner",
+         "requestedAt":"2026-12-11T20:30:00Z","expiresAt":"2099-12-11T21:30:00Z"}"""
+        .formatted(runId);
   }
 
   private static MockHttpServletRequestBuilder mitRumpf(
@@ -455,6 +484,12 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
                         .formatted(projekt, boardId)))
             .get(PLAINTEXT)
             .asText();
+    long auftrag =
+        id(
+            mvc.perform(
+                    mitRumpf(post(PUBLISH_ORDERS), auftragsRumpf(LAUF_WELT))
+                        .header(TOKEN_HEADER, gewoehnlich))
+                .andExpect(status().isCreated()));
     return new Welt(
         projekt,
         boardId,
@@ -463,6 +498,7 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
         nummer(zweite),
         kommentar,
         anhang,
+        auftrag,
         owner,
         kitZugang(owner, projekt, boardId),
         gewoehnlich);
