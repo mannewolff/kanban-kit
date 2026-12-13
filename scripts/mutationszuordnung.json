@@ -105,6 +105,7 @@
   "src/test/java/org/mwolff/manban/kanbancompat/KanbanCompatIT.java": ["src/main/java/org/mwolff/manban/kanbancompat/application/KanbanCompatService.java", "src/main/java/org/mwolff/manban/kanbancompat/web/KanbanCompatController.java"],
   "src/test/java/org/mwolff/manban/kanbancompat/KanbanCompatIdempotencyIT.java": ["src/main/java/org/mwolff/manban/kanbancompat/application/IdempotencyGuard.java", "src/main/java/org/mwolff/manban/kanbancompat/application/KanbanCompatService.java"],
   "src/test/java/org/mwolff/manban/kanbancompat/KanbanCompatUpdateIT.java": ["src/main/java/org/mwolff/manban/kanbancompat/application/KanbanCompatService.java"],
+  "src/test/java/org/mwolff/manban/TaktgeberStillIT.java": ["src/test/java/org/mwolff/manban/AbstractIntegrationTest.java"],
   "src/test/java/org/mwolff/manban/TextLimitsIT.java": ["src/main/java/org/mwolff/manban/common/TextLimits.java"],
   "src/test/java/org/mwolff/manban/accesstoken/AccessTokenIT.java": ["src/main/java/org/mwolff/manban/accesstoken/application/AccessTokenService.java", "src/main/java/org/mwolff/manban/accesstoken/web/AccessTokenController.java"],
   "src/test/java/org/mwolff/manban/accesstoken/BoundTokenScopeIT.java": ["src/main/java/org/mwolff/manban/accesstoken/application/AccessTokenService.java"],
