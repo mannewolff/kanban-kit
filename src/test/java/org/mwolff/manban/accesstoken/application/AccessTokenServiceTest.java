@@ -144,7 +144,7 @@ class AccessTokenServiceTest {
     when(tokens.save(any(AccessToken.class))).thenAnswer(inv -> saved(inv.getArgument(0)));
 
     // When
-    service.create(1L, "CI", null, null);
+    service.create(1L, "CI", null, null, null);
 
     // Then
     ArgumentCaptor<AccessToken> captor = ArgumentCaptor.forClass(AccessToken.class);
@@ -159,7 +159,7 @@ class AccessTokenServiceTest {
     when(tokens.save(any(AccessToken.class))).thenAnswer(inv -> saved(inv.getArgument(0)));
 
     // When
-    AccessTokenService.CreatedAccessToken created = service.create(1L, "CI", null, null);
+    AccessTokenService.CreatedAccessToken created = service.create(1L, "CI", null, null, null);
 
     // Then
     assertThat(created.plaintext()).isEqualTo("tk_plain");
@@ -175,7 +175,7 @@ class AccessTokenServiceTest {
 
     // When
     ArgumentCaptor<AccessToken> captor = ArgumentCaptor.forClass(AccessToken.class);
-    service.create(1L, "CI", 5L, 20L);
+    service.create(1L, "CI", 5L, 20L, null);
 
     // Then
     verify(tokens).save(captor.capture());
@@ -191,14 +191,14 @@ class AccessTokenServiceTest {
     when(boardService.findProjectId(20L)).thenReturn(Optional.of(5L));
 
     // When / Then
-    assertThatThrownBy(() -> service.create(1L, "CI", null, 20L))
+    assertThatThrownBy(() -> service.create(1L, "CI", null, 20L, null))
         .isInstanceOf(InvalidTokenBindingException.class);
   }
 
   @Test
   void create_throwsInvalidBinding_whenOnlyProjectIdSet() {
     // When / Then: projectId gesetzt, boardId fehlt -> unschlüssige Bindung
-    assertThatThrownBy(() -> service.create(1L, "CI", 5L, null))
+    assertThatThrownBy(() -> service.create(1L, "CI", 5L, null, null))
         .isInstanceOf(InvalidTokenBindingException.class);
   }
 
@@ -208,7 +208,7 @@ class AccessTokenServiceTest {
     when(boardService.findProjectId(20L)).thenReturn(Optional.empty());
 
     // When / Then
-    assertThatThrownBy(() -> service.create(1L, "CI", 5L, 20L))
+    assertThatThrownBy(() -> service.create(1L, "CI", 5L, 20L, null))
         .isInstanceOf(InvalidTokenBindingException.class);
   }
 
@@ -218,7 +218,7 @@ class AccessTokenServiceTest {
     when(boardService.findProjectId(20L)).thenReturn(Optional.of(99L));
 
     // When / Then
-    assertThatThrownBy(() -> service.create(1L, "CI", 5L, 20L))
+    assertThatThrownBy(() -> service.create(1L, "CI", 5L, 20L, null))
         .isInstanceOf(InvalidTokenBindingException.class);
   }
 
@@ -229,7 +229,7 @@ class AccessTokenServiceTest {
     when(permissions.hasPermission(1L, 5L, Permission.TICKET_CREATE)).thenReturn(false);
 
     // When / Then
-    assertThatThrownBy(() -> service.create(1L, "CI", 5L, 20L))
+    assertThatThrownBy(() -> service.create(1L, "CI", 5L, 20L, null))
         .isInstanceOf(ProjectAccessDeniedException.class);
   }
 
@@ -270,12 +270,129 @@ class AccessTokenServiceTest {
     when(tokens.save(any(AccessToken.class))).thenAnswer(inv -> saved(inv.getArgument(0)));
 
     // When
-    service.create(1L, "CI", null, null);
+    service.create(1L, "CI", null, null, null);
 
     // Then
     ArgumentCaptor<AccessToken> captor = ArgumentCaptor.forClass(AccessToken.class);
     verify(tokens).save(captor.capture());
     assertThat(captor.getValue().art()).isEqualTo(AccessTokenArt.STANDARD);
+  }
+
+  @Test
+  void create_savesTokenOfKindStandard_whenRequestedExplicitly() {
+    // Given
+    when(crypto.generate()).thenReturn(new GeneratedToken("tk_plain", "hash"));
+    when(tokens.save(any(AccessToken.class))).thenAnswer(inv -> saved(inv.getArgument(0)));
+
+    // When
+    service.create(1L, "CI", null, null, AccessTokenArt.STANDARD);
+
+    // Then
+    ArgumentCaptor<AccessToken> captor = ArgumentCaptor.forClass(AccessToken.class);
+    verify(tokens).save(captor.capture());
+    assertThat(captor.getValue().art()).isEqualTo(AccessTokenArt.STANDARD);
+  }
+
+  /** Issue #2366: Der Zugang der Prüfung entsteht am Board, Inhaber ist der Aufrufer. */
+  @Test
+  void create_savesBoundTokenOfKindPruefung() {
+    // Given
+    when(boardService.findProjectId(20L)).thenReturn(Optional.of(5L));
+    when(permissions.hasPermission(1L, 5L, Permission.TICKET_CREATE)).thenReturn(true);
+    when(crypto.generate()).thenReturn(new GeneratedToken("tk_plain", "hash"));
+    when(tokens.save(any(AccessToken.class))).thenAnswer(inv -> saved(inv.getArgument(0)));
+
+    // When
+    AccessTokenService.CreatedAccessToken created =
+        service.create(1L, "Build-Dienst", 5L, 20L, AccessTokenArt.PRUEFUNG);
+
+    // Then
+    ArgumentCaptor<AccessToken> captor = ArgumentCaptor.forClass(AccessToken.class);
+    verify(tokens).save(captor.capture());
+    assertThat(captor.getValue())
+        .extracting(
+            AccessToken::art, AccessToken::userId, AccessToken::projectId, AccessToken::boardId)
+        .containsExactly(AccessTokenArt.PRUEFUNG, 1L, 5L, 20L);
+    assertThat(created.plaintext()).isEqualTo("tk_plain");
+  }
+
+  @Test
+  void create_rejectsKindPruefung_withoutBinding() {
+    assertThatThrownBy(() -> service.create(1L, "CI", null, null, AccessTokenArt.PRUEFUNG))
+        .isInstanceOf(InvalidTokenBindingException.class)
+        .extracting(e -> ((InvalidTokenBindingException) e).schluessel())
+        .isEqualTo("accesstoken.art.pruefung-ohne-board");
+    verify(tokens, never()).save(any(AccessToken.class));
+  }
+
+  @Test
+  void create_rejectsKindPruefung_withHalfBinding() {
+    assertThatThrownBy(() -> service.create(1L, "CI", 5L, null, AccessTokenArt.PRUEFUNG))
+        .isInstanceOf(InvalidTokenBindingException.class);
+    assertThatThrownBy(() -> service.create(1L, "CI", null, 20L, AccessTokenArt.PRUEFUNG))
+        .isInstanceOf(InvalidTokenBindingException.class);
+    verify(tokens, never()).save(any(AccessToken.class));
+  }
+
+  @Test
+  void create_rejectsKindPruefung_whenUserMayNotWorkOnBoard() {
+    // Given
+    when(boardService.findProjectId(20L)).thenReturn(Optional.of(5L));
+    when(permissions.hasPermission(1L, 5L, Permission.TICKET_CREATE)).thenReturn(false);
+
+    // When / Then
+    assertThatThrownBy(() -> service.create(1L, "CI", 5L, 20L, AccessTokenArt.PRUEFUNG))
+        .isInstanceOf(ProjectAccessDeniedException.class);
+    verify(tokens, never()).save(any(AccessToken.class));
+  }
+
+  /** App und Kit haben eigene Regeln und eigene Wege; hier entsteht keiner von beiden. */
+  @Test
+  void create_rejectsKindsWithTheirOwnEndpoint() {
+    // Given: eine sonst gültige Bindung, damit allein die Art den Ausschlag gibt.
+    when(boardService.findProjectId(20L)).thenReturn(Optional.of(5L));
+    when(permissions.hasPermission(1L, 5L, Permission.TICKET_CREATE)).thenReturn(true);
+
+    // When / Then
+    for (AccessTokenArt art : List.of(AccessTokenArt.APP, AccessTokenArt.KIT)) {
+      assertThatThrownBy(() -> service.create(1L, "CI", 5L, 20L, art))
+          .isInstanceOf(InvalidTokenBindingException.class)
+          .extracting(
+              e -> ((InvalidTokenBindingException) e).schluessel(),
+              e -> List.of(((InvalidTokenBindingException) e).argumente()))
+          .containsExactly("accesstoken.art.eigener-weg", List.of(art.name()));
+    }
+    verify(tokens, never()).save(any(AccessToken.class));
+  }
+
+  /** Issue #2366: Die Liste führt beide Arten dieses Wegs, App und Kit fehlen. */
+  @Test
+  void list_showsStandardAndPruefung_withTheirKind() {
+    // Given
+    AccessToken pruefung =
+        new AccessToken(
+            6L,
+            1L,
+            5L,
+            20L,
+            "Build-Dienst",
+            "hash",
+            "Build-Dienst",
+            FIXED,
+            null,
+            false,
+            AccessTokenArt.PRUEFUNG);
+    when(tokens.findByUserId(1L))
+        .thenReturn(List.of(token(3L, 1L, false), appZugang(4L), kitZugang(5L), pruefung));
+
+    // When
+    List<AccessTokenService.AccessTokenView> views = service.list(1L);
+
+    // Then
+    assertThat(views).extracting(AccessTokenService.AccessTokenView::id).containsExactly(3L, 6L);
+    assertThat(views)
+        .extracting(AccessTokenService.AccessTokenView::art)
+        .containsExactly(AccessTokenArt.STANDARD, AccessTokenArt.PRUEFUNG);
   }
 
   @Test

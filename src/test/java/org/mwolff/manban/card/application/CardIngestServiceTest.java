@@ -300,6 +300,33 @@ class CardIngestServiceTest {
     verify(cards, never()).save(any());
   }
 
+  /** Issue #2366: der Bestand, gegen den die Regel des Zugangs der Prüfung misst. */
+  @Test
+  void itemOnBoard_liefertDenBestandOhneZuSchreiben() {
+    when(cards.findById(5L))
+        .thenReturn(
+            Optional.of(
+                card(5L, 20L, 5, false, null, CardType.EPIC, null, "EPX")
+                    .withContent("Vorhaben", "Text")));
+
+    CardIngestService.BoardItemView view = service.itemOnBoard(1L, 5L, BOARD);
+
+    assertThat(view.id()).isEqualTo(5L);
+    assertThat(view.title()).isEqualTo("Vorhaben");
+    assertThat(view.description()).isEqualTo("Text");
+    assertThat(view.epic()).isTrue();
+    verify(cards, never()).save(any());
+  }
+
+  @Test
+  void itemOnBoard_wirftKarteFehlt_aufEinemAnderenBoard() {
+    when(cards.findById(5L))
+        .thenReturn(Optional.of(card(5L, 20L, 5, false, null, CardType.CARD, null, null)));
+
+    assertThatThrownBy(() -> service.itemOnBoard(1L, 5L, BOARD + 1))
+        .isInstanceOf(CardNotFoundException.class);
+  }
+
   @Test
   void listBoardItems_loestDieHerkunftMitEinemEinzigenSammelzugriffAuf() {
     // Vier Karten mit drei VERSCHIEDENEN Vorfahren. Die Aufloesung darf genau einen

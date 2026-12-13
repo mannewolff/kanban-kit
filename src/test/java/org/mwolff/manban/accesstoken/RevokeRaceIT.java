@@ -72,7 +72,8 @@ class RevokeRaceIT extends AbstractIntegrationTest {
   void concurrentUse_doesNotRevive_tokenRevokedInParallel() throws Exception {
     // Given: ein Nutzer mit einem aktiven Token.
     long userId = user("revoke-race@example.com");
-    AccessTokenService.CreatedAccessToken token = accessTokens.create(userId, "CI", null, null);
+    AccessTokenService.CreatedAccessToken token =
+        accessTokens.create(userId, "CI", null, null, null);
     long tokenId = token.id();
 
     // When: der Widerruf hält seine Zeilensperre, während die Nutzung hineinläuft — genauer:
@@ -99,7 +100,8 @@ class RevokeRaceIT extends AbstractIntegrationTest {
   void revocation_completes_whileTheUseIsStillInFlight() throws Exception {
     // Given: dieselbe Lage, nur andersherum — die Nutzung war zuerst da.
     long userId = user("revoke-race-inflight@example.com");
-    AccessTokenService.CreatedAccessToken token = accessTokens.create(userId, "CI", null, null);
+    AccessTokenService.CreatedAccessToken token =
+        accessTokens.create(userId, "CI", null, null, null);
     long tokenId = token.id();
     AtomicReference<Optional<KanbanPrincipal>> resolved = new AtomicReference<>(Optional.empty());
 

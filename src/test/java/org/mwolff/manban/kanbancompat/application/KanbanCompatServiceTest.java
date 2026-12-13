@@ -1032,6 +1032,60 @@ class KanbanCompatServiceTest {
     verify(ingest, never()).updateContent(anyLong(), anyLong(), any(), any());
   }
 
+  private static KanbanPrincipal pruefung() {
+    return new KanbanPrincipal(1L, 3L, 5L, BOARD, "Build-Dienst", false, false, true);
+  }
+
+  /** Issue #2366: Ergänzen heißt, die Beschreibung zu ersetzen und den Titel zu lassen. */
+  @Test
+  void update_mitPruefZugang_ersetztDieBeschreibungBeiGleichemTitel() {
+    when(boardService.listColumns(BOARD)).thenReturn(standardColumns());
+    when(ingest.itemOnBoard(1L, 7L, BOARD)).thenReturn(item(7L, 100L, 42));
+    when(ingest.updateContent(1L, 7L, "T", "neu")).thenReturn(item(7L, 100L, 42));
+
+    KanbanCompatService.Item updated = service.update(pruefung(), 7L, "T", "neu");
+
+    assertThat(updated.id()).isEqualTo(7L);
+    verify(ingest).updateContent(1L, 7L, "T", "neu");
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      value = {"Anderer Titel,neu", "t,neu", "'T ',neu", "T,NULL", "T,''", "T,'  '"},
+      nullValues = "NULL")
+  void update_mitPruefZugang_weistAbweichungAb(String title, @Nullable String body) {
+    when(ingest.itemOnBoard(1L, 7L, BOARD)).thenReturn(item(7L, 100L, 42));
+    KanbanPrincipal principal = pruefung();
+
+    assertThatThrownBy(() -> service.update(principal, 7L, title, body))
+        .isInstanceOf(PruefZugangRegelException.class)
+        .extracting(e -> ((PruefZugangRegelException) e).schluessel())
+        .isEqualTo("kanbancompat.pruefzugang.ergaenzen");
+    verify(ingest, never()).updateContent(anyLong(), anyLong(), any(), any());
+  }
+
+  @Test
+  void update_mitPruefZugang_weistEinVorhabenAb() {
+    when(ingest.itemOnBoard(1L, 8L, BOARD))
+        .thenReturn(new BoardItemView(8L, 43, "T", "body", 100L, 0, true, null, null, null));
+    KanbanPrincipal principal = pruefung();
+
+    assertThatThrownBy(() -> service.update(principal, 8L, "T", "neu"))
+        .isInstanceOf(PruefZugangRegelException.class);
+    verify(ingest, never()).updateContent(anyLong(), anyLong(), any(), any());
+  }
+
+  /** Eine fremde Karte endet mit 404, bevor die Regel etwas über sie verrät. */
+  @Test
+  void update_mitPruefZugang_meldetFremdeKarteAlsFehlend() {
+    doThrow(new CardNotFoundException()).when(ingest).requireOnBoard(1L, 9L, BOARD);
+    KanbanPrincipal principal = pruefung();
+
+    assertThatThrownBy(() -> service.update(principal, 9L, "Anders", null))
+        .isInstanceOf(CardNotFoundException.class);
+    verify(ingest, never()).itemOnBoard(anyLong(), anyLong(), anyLong());
+  }
+
   @Test
   void move_throwsCardNotFound_whenCardNotOnBoard() {
     // Given: der Board-Guard der card-Fassade schlaegt an (fremdes Board oder Ideen-Speicher).

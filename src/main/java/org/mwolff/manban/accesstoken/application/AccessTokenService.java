@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
@@ -46,6 +47,10 @@ public class AccessTokenService {
 
   /** Fester Name des Zugangs der App in {@code name} und {@code displayName} (Plan #2100, E12). */
   static final String APP_ZUGANG_NAME = "Desktop-App";
+
+  /** Die Arten, die {@link #create} anlegt und {@link #list} zeigt (Issue #2366). */
+  private static final Set<AccessTokenArt> ARTEN_DER_TOKENS =
+      Set.of(AccessTokenArt.STANDARD, AccessTokenArt.PRUEFUNG);
 
   private final AccessTokenRepository tokens;
   private final TokenCryptoPort crypto;
@@ -86,14 +91,28 @@ public class AccessTokenService {
    * boardId} gesetzt, wird das Token an dieses Board gebunden (beide Werte müssen zusammen gesetzt
    * sein und der Nutzer auf dem Board arbeiten dürfen).
    *
+   * <p>Ohne {@code art} entsteht ein gewöhnliches Token. Der Zugang der Prüfung ({@code PRUEFUNG},
+   * Issue #2366, Plan #2363 E8) entsteht nur gebunden; App und Kit haben eigene Wege mit eigenen
+   * Regeln.
+   *
    * @throws InvalidTokenBindingException Bindung unschlüssig: nur eines gesetzt, Board unbekannt
-   *     oder Board gehört nicht zum Projekt (400)
+   *     oder Board gehört nicht zum Projekt; ebenso {@code PRUEFUNG} ohne Bindung und die Arten
+   *     {@code APP} und {@code KIT} (400)
    * @throws ProjectAccessDeniedException Nutzer darf auf dem gebundenen Board nicht arbeiten (403)
    */
   @Transactional
   public CreatedAccessToken create(
-      long userId, String name, @Nullable Long projectId, @Nullable Long boardId) {
+      long userId,
+      String name,
+      @Nullable Long projectId,
+      @Nullable Long boardId,
+      @Nullable AccessTokenArt art) {
+    AccessTokenArt gewaehlt = art == null ? AccessTokenArt.STANDARD : art;
+    requireArtDiesesWegs(gewaehlt);
     validateBinding(userId, projectId, boardId);
+    if (gewaehlt == AccessTokenArt.PRUEFUNG && boardId == null) {
+      throw InvalidTokenBindingException.pruefungOhneBoard();
+    }
     GeneratedToken generated = crypto.generate();
     AccessToken saved =
         tokens.save(
@@ -107,8 +126,16 @@ public class AccessTokenService {
                 name,
                 clock.instant(),
                 null,
-                false));
+                false,
+                gewaehlt));
     return new CreatedAccessToken(saved.requireId(), saved.name(), generated.plaintext());
+  }
+
+  /** Lehnt Arten ab, die {@link #create} nicht anlegt. */
+  private static void requireArtDiesesWegs(AccessTokenArt art) {
+    if (!ARTEN_DER_TOKENS.contains(art)) {
+      throw InvalidTokenBindingException.artMitEigenemWeg(art.name());
+    }
   }
 
   /** Prüft die optionale Projekt-/Board-Bindung eines neu anzulegenden Tokens. */
@@ -138,13 +165,13 @@ public class AccessTokenService {
   }
 
   /**
-   * Die gewöhnlichen Tokens des Aufrufers. Zugänge der App und des Kits haben eigene Listen (Plan
-   * #2100, E8; Issue #2313).
+   * Die gewöhnlichen Tokens des Aufrufers und seine Zugänge der Prüfung (Issue #2366). Zugänge der
+   * App und des Kits haben eigene Listen (Plan #2100, E8; Issue #2313).
    */
   @Transactional(readOnly = true)
   public List<AccessTokenView> list(long userId) {
     return tokens.findByUserId(userId).stream()
-        .filter(t -> t.art() == AccessTokenArt.STANDARD)
+        .filter(t -> ARTEN_DER_TOKENS.contains(t.art()))
         .map(
             t ->
                 new AccessTokenView(
@@ -620,7 +647,10 @@ public class AccessTokenService {
           @Nullable Instant lastUsedAt,
       @Schema(description = "Ob das Token widerrufen ist.", example = "false") boolean revoked,
       @Schema(
-              description = "Art des Zugangs; in dieser Liste immer STANDARD.",
+              description =
+                  "Art des Zugangs: STANDARD für ein gewöhnliches Token, PRUEFUNG für den Zugang"
+                      + " der Prüfung im Build-Dienst. Andere Arten stehen nicht in dieser"
+                      + " Liste.",
               example = "STANDARD")
           AccessTokenArt art) {}
 

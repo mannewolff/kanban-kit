@@ -11,11 +11,13 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.mwolff.manban.accesstoken.application.AccessTokenService;
 import org.mwolff.manban.accesstoken.application.AccessTokenService.AccessTokenView;
 import org.mwolff.manban.accesstoken.application.AccessTokenService.AppZugangZeile;
 import org.mwolff.manban.accesstoken.application.AccessTokenService.CreatedAccessToken;
 import org.mwolff.manban.accesstoken.application.AccessTokenService.KitZugangView;
+import org.mwolff.manban.accesstoken.domain.AccessTokenArt;
 import org.mwolff.manban.common.web.api.ApiSchemas;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -37,16 +39,21 @@ import org.springframework.web.bind.annotation.RestController;
     name = "API-Tokens",
     description =
         "Persönliche Zugriffs-Tokens anlegen, auflisten und widerrufen. Ein Token steht im Header"
-            + " X-Kanban-Token und handelt im Namen seines Besitzers. Es gibt drei Arten: Ein"
+            + " X-Kanban-Token und handelt im Namen seines Besitzers. Es gibt fünf Arten: Ein"
             + " ungebundenes Token gilt für die übrige API unter /api/** wie eine Anmeldung. Ein"
             + " an ein Board gebundenes Token (Projekt-Token) gilt nur für das Kanban-kompatible"
             + " Einliefern unter /api/kanban/** und adressiert dort genau sein Board. Der Zugang"
             + " der App ist ein an ein Board gebundenes Token der Desktop-App: Je Board gibt es"
             + " höchstens einen wirksamen, verwaltet wird er unter /api/access-tokens/app. Ein"
             + " Zugang des Kits ist an ein Board gebunden und gehört keinem Menschen; Owner und"
-            + " Admin des Projekts verwalten ihn unter /api/access-tokens/kit. Jede Liste nennt"
-            + " die Art des Zugangs. Verwaltet werden Tokens nur mit einer Anmeldung, nicht mit"
-            + " einem Token.")
+            + " Admin des Projekts verwalten ihn unter /api/access-tokens/kit. Der Zugang der"
+            + " Prüfung im Build-Dienst ist ein an ein Board gebundenes Token mit art=PRUEFUNG."
+            + " Er darf nur vier Aufrufe: GET /api/kanban/items, GET"
+            + " /api/kanban/items/{id}/activity, POST /api/kanban/items und PUT"
+            + " /api/kanban/items/{id}. Damit liest er die Karten seines Boards, legt Karten im"
+            + " Backlog an und ersetzt die Beschreibung jeder Karte des Boards; alles andere wird"
+            + " mit 403 abgewiesen. Jede Liste nennt die Art des Zugangs. Verwaltet werden Tokens"
+            + " nur mit einer Anmeldung, nicht mit einem Token.")
 @RestController
 @RequestMapping("/api/access-tokens")
 class AccessTokenController {
@@ -72,7 +79,10 @@ class AccessTokenController {
               + " speichert ihn nicht und kann ihn später nicht mehr zeigen. Ohne projectId und"
               + " boardId entsteht ein ungebundenes Token. Mit beiden entsteht ein an dieses"
               + " Board gebundenes Projekt-Token; dafür muss das Board zum Projekt gehören und"
-              + " die Projekt-Rolle des Aufrufers TICKET_CREATE umfassen.")
+              + " die Projekt-Rolle des Aufrufers TICKET_CREATE umfassen. Mit art=PRUEFUNG entsteht"
+              + " der Zugang der Prüfung im Build-Dienst; er verlangt projectId und boardId. Ohne"
+              + " art gilt STANDARD. Zugänge der App und des Kits entstehen nur über ihre eigenen"
+              + " Aufrufe.")
   @ApiResponse(
       responseCode = "201",
       description = "Das angelegte Token mit seinem Klartext (nur dieses eine Mal).")
@@ -81,7 +91,8 @@ class AccessTokenController {
       description =
           "Ungültige Eingabe: name leer oder länger als 120 Zeichen (Details in fieldErrors),"
               + " oder die Bindung ist unschlüssig: nur eines von projectId und boardId gesetzt,"
-              + " das Board ist unbekannt, oder es gehört nicht zum Projekt.",
+              + " das Board ist unbekannt, oder es gehört nicht zum Projekt. Ebenso: art=PRUEFUNG"
+              + " ohne projectId und boardId, art=APP, art=KIT oder eine unbekannte Art.",
       content =
           @Content(
               mediaType = ApiSchemas.PROBLEM_JSON,
@@ -99,15 +110,16 @@ class AccessTokenController {
   @ResponseStatus(HttpStatus.CREATED)
   CreatedAccessToken create(
       @AuthenticationPrincipal Long userId, @Valid @RequestBody CreateAccessTokenRequest request) {
-    return accessTokens.create(userId, request.name(), request.projectId(), request.boardId());
+    return accessTokens.create(
+        userId, request.name(), request.projectId(), request.boardId(), request.art());
   }
 
   @Operation(
       summary = "Eigene Tokens auflisten",
       description =
-          "Liefert die gewöhnlichen Tokens des Aufrufers samt Bindung, Nutzung und Art, ohne"
-              + " Klartext. Auch widerrufene Tokens stehen in der Liste. Zugänge der App und des"
-              + " Kits stehen in ihren eigenen Listen.")
+          "Liefert die gewöhnlichen Tokens des Aufrufers und seine Zugänge der Prüfung samt"
+              + " Bindung, Nutzung und Art, ohne Klartext. Auch widerrufene Tokens stehen in der"
+              + " Liste. Zugänge der App und des Kits stehen in ihren eigenen Listen.")
   @ApiResponse(responseCode = "200", description = "Die Tokens des Aufrufers.")
   @GetMapping
   List<AccessTokenView> list(@AuthenticationPrincipal Long userId) {
@@ -359,9 +371,10 @@ class AccessTokenController {
 
   /**
    * {@code projectId}/{@code boardId} sind optional: sind beide gesetzt, wird das Token an dieses
-   * Board gebunden (Kanban-Compat-API). Beide leer = ungebundenes Token.
+   * Board gebunden (Kanban-Compat-API). Beide leer = ungebundenes Token. {@code art} ist ebenfalls
+   * optional; ohne Angabe entsteht ein gewöhnliches Token (Issue #2366).
    */
-  @Schema(description = "Name und optionale Board-Bindung eines neuen Tokens.")
+  @Schema(description = "Name, optionale Board-Bindung und optionale Art eines neuen Tokens.")
   record CreateAccessTokenRequest(
       @Schema(description = "Name zur Wiedererkennung, höchstens 120 Zeichen.", example = "Laptop")
           @NotBlank
@@ -374,7 +387,13 @@ class AccessTokenController {
       @Schema(
               description = "Board, an das das Token gebunden wird; nur zusammen mit projectId.",
               example = "3")
-          Long boardId) {}
+          Long boardId,
+      @Schema(
+              description =
+                  "Art des Zugangs: STANDARD oder PRUEFUNG; ohne Angabe STANDARD. APP und KIT"
+                      + " werden abgelehnt.",
+              example = "STANDARD")
+          @Nullable AccessTokenArt art) {}
 
   /** Projekt und Board eines neuen Zugangs der App; der Name ist fest. */
   @Schema(description = "Projekt und Board eines neuen Zugangs der App.")

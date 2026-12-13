@@ -32,8 +32,25 @@ class AccessTokenControllerTest {
   void create_delegatesToServiceAndReturnsResult() {
     // Given
     CreatedAccessToken created = new CreatedAccessToken(1L, "CI", "tk_plain");
-    var request = new AccessTokenController.CreateAccessTokenRequest("CI", 7L, 9L);
-    when(service.create(3L, "CI", 7L, 9L)).thenReturn(created);
+    var request = new AccessTokenController.CreateAccessTokenRequest("CI", 7L, 9L, null);
+    when(service.create(3L, "CI", 7L, 9L, null)).thenReturn(created);
+
+    // When
+    CreatedAccessToken result = controller.create(3L, request);
+
+    // Then
+    assertThat(result).isSameAs(created);
+  }
+
+  /** Issue #2366: Die Art geht unverändert an den Dienst; er entscheidet, was entstehen darf. */
+  @Test
+  void create_passesTheKind() {
+    // Given
+    CreatedAccessToken created = new CreatedAccessToken(1L, "Build-Dienst", "tk_plain");
+    var request =
+        new AccessTokenController.CreateAccessTokenRequest(
+            "Build-Dienst", 7L, 9L, AccessTokenArt.PRUEFUNG);
+    when(service.create(3L, "Build-Dienst", 7L, 9L, AccessTokenArt.PRUEFUNG)).thenReturn(created);
 
     // When
     CreatedAccessToken result = controller.create(3L, request);

@@ -45,7 +45,7 @@ class AppZugangPersistenzIT extends AbstractIntegrationTest {
 
   @Test
   void einGewoehnlichesTokenBleibtStandard() {
-    long token = accessTokens.create(konto("standard@example.com"), "CI", null, null).id();
+    long token = accessTokens.create(konto("standard@example.com"), "CI", null, null, null).id();
 
     assertThat(tokens.findById(token)).map(AccessToken::art).contains(AccessTokenArt.STANDARD);
   }

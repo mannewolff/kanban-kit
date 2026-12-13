@@ -58,7 +58,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class KanbanCompatService {
 
   /** Kanban-Key der Backlog-Spalte. */
-  private static final String BACKLOG = "BACKLOG";
+  public static final String BACKLOG = "BACKLOG";
 
   /** Kanban-Key der Done-Spalte; beim Ingest ausgeschlossen (#569, E8b). */
   private static final String DONE = "DONE";
@@ -373,13 +373,34 @@ public class KanbanCompatService {
    * <p>Reichweite wie bei {@link #move} und {@link #comment}: nur Karten und Vorhaben des
    * gebundenen Boards. Karten anderer Boards sind über {@code requireOnBoard} ausgeschlossen und
    * antworten mit 404.
+   *
+   * <p>Der Zugang der Prüfung darf nur ergänzen (Issue #2366, Plan #2363 E8) — siehe {@link
+   * #pruefeNurErgaenzt}.
+   *
+   * @throws PruefZugangRegelException der Zugang der Prüfung schreibt mehr als die Beschreibung
+   *     einer Karte (403)
    */
   @Transactional
   public Item update(KanbanPrincipal principal, long cardId, String title, @Nullable String body) {
     long boardId = requireBound(principal);
     ingest.requireOnBoard(principal.userId(), cardId, boardId);
     pruefeSchreibbar(boardId);
+    if (principal.pruefZugang()) {
+      pruefeNurErgaenzt(ingest.itemOnBoard(principal.userId(), cardId, boardId), title, body);
+    }
     return item(boardId, ingest.updateContent(principal.userId(), cardId, title, body));
+  }
+
+  /**
+   * Die Grenze des Zugangs der Prüfung beim Schreiben: Titel wie im Bestand, Text in {@code body},
+   * kein Vorhaben. Sie steht hier und nicht im Controller, weil sie den Bestand braucht und in der
+   * Transaktion des Schreibens laufen muss.
+   */
+  private static void pruefeNurErgaenzt(
+      BoardItemView bestand, String title, @Nullable String body) {
+    if (bestand.epic() || !bestand.title().equals(title) || body == null || body.isBlank()) {
+      throw PruefZugangRegelException.ergaenzen();
+    }
   }
 
   /**
