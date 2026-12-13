@@ -1496,20 +1496,30 @@ function durchlassPfad(wurzel) {
   return join(wurzel, '.claude', 'mutationsdurchlass.json');
 }
 
+export const DURCHLASS_KOPF = 'Für den Abschlussbericht von push main:';
+
+/** Der Name einer Pruefung im Bericht. */
+export function pruefungsName(kommando, seite) {
+  return `${kommando === 'aenderung' ? 'Änderungsprüfung' : 'Vollauf'} ${seite}`;
+}
+
+/** Die Zeilen eines Durchlasses fuer den Abschlussbericht; auch `scripts/ci-ergebnisse.mjs` nutzt sie. */
+export function durchlassZeilen({ kommando, seite, quote, sperrschwelle, stellen, karten }) {
+  return [
+    `- ${pruefungsName(kommando, seite)}: Quote ${prozentText(quote.toFixed(2))} % (Ziel ${ZIEL} %, Sperrschwelle `
+      + `${prozentText(sperrschwelle)} %), ${anzahlText(stellen.length, 'überlebende Stelle', 'überlebende Stellen')} durchgelassen`,
+    ...stellen.map((s) => `- durchgelassen: ${stellenText(s)}`),
+    ...karten.map((k) => `- ${kartenText(k)}`),
+  ];
+}
+
 /**
  * Der Block fuer den Abschlussbericht von `push main` und derselbe Inhalt in der Durchlassdatei.
  * Ein gescheitertes Schreiben der Datei aendert das Urteil nicht — die Karten tragen die Maengel,
  * der Block steht in der Ausgabe —, wird aber im Block genannt.
  */
 function durchlassMelden({ wurzel, git, jetzt, kommando, seite, quote, sperrschwelle, stellen, karten }) {
-  const titel = kommando === 'aenderung' ? 'Änderungsprüfung' : 'Vollauf';
-  const block = [
-    'Für den Abschlussbericht von push main:',
-    `- ${titel} ${seite}: Quote ${prozentText(quote.toFixed(2))} % (Ziel ${ZIEL} %, Sperrschwelle `
-      + `${prozentText(sperrschwelle)} %), ${anzahlText(stellen.length, 'überlebende Stelle', 'überlebende Stellen')} durchgelassen`,
-    ...stellen.map((s) => `- durchgelassen: ${stellenText(s)}`),
-    ...karten.map((k) => `- ${kartenText(k)}`),
-  ];
+  const block = [DURCHLASS_KOPF, ...durchlassZeilen({ kommando, seite, quote, sperrschwelle, stellen, karten })];
   const bisher = jsonLesen(durchlassPfad(wurzel));
   const inhalt = {
     ...(bisher && typeof bisher === 'object' && !Array.isArray(bisher) ? bisher : {}),

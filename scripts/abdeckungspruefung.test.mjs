@@ -290,6 +290,13 @@ test('Durchlass: Block in der Ausgabe und dieselben Angaben in der Datei', () =>
     datum: new Date(JETZT).toISOString(),
     gesamt: { zeilen: 99.5, zweige: 99.5 },
     geaendert: 100,
+    // Aus Zählung und Stellenzahl baut scripts/ci-ergebnisse.mjs denselben Block (Issue #2371).
+    zaehlung: {
+      zeilen: { gedeckt: 199, gesamt: 200 },
+      zweige: { gedeckt: 199, gesamt: 200 },
+      geaendert: { gedeckt: 1, gesamt: 1 },
+    },
+    stellen: 3,
     karten: [{ pfad: KARTE, art: 'neu', nummer: 100, neueStellen: 3 }],
   });
 });

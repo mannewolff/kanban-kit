@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 
 import { kartenTitel } from './mutationskarten.mjs';
 import {
+  DURCHLASS_KOPF,
   ankerBestimmen,
   boardBetrieb,
   geaenderteDateien,
@@ -211,23 +212,35 @@ function kartenSchreiben(karten, stellen) {
   return { karten: ergebnis, fehler, zeilen };
 }
 
+/**
+ * Die Zeilen eines Durchlasses fuer den Abschlussbericht; auch `scripts/ci-ergebnisse.mjs` nutzt sie.
+ * `zaehlung` traegt `zeilen`, `zweige` und `geaendert`, `stellen` ist die Anzahl.
+ */
+export function durchlassZeilen({ zaehlung: { zeilen, zweige, geaendert }, stellen, karten }) {
+  return [
+    `- Gesamtstand: Zeilen ${quoteText(zeilen)}, Zweige ${zweige.gesamt === 0 ? 'keine' : quoteText(zweige)} `
+      + `(Ziel ${ZIEL} %, Sperrschwelle ${SPERRSCHWELLE_GESAMT} %)`,
+    `- Geänderte Zeilen: ${geaendert.gesamt === 0 ? 'keine' : quoteText(geaendert)} (Sperrschwelle ${SPERRSCHWELLE_GEAENDERT} %)`,
+    `- Durchgelassene Stellen: ${stellen}`,
+    ...karten.map((k) => `- ${kartenText(k)}`),
+  ];
+}
+
 /** Wie in der Mutationspruefung aendert eine nicht schreibbare Datei das Urteil nicht. */
 function durchlassMelden({ wurzel, git, jetzt, bericht, geaendert, stellen, karten }) {
   const pfad = join(wurzel, '.claude', 'abdeckungsdurchlass.json');
-  const block = [
-    'Für den Abschlussbericht von push main:',
-    `- Gesamtstand: Zeilen ${quoteText(bericht.zeilen)}, Zweige ${bericht.zweige.gesamt === 0 ? 'keine' : quoteText(bericht.zweige)} `
-      + `(Ziel ${ZIEL} %, Sperrschwelle ${SPERRSCHWELLE_GESAMT} %)`,
-    `- Geänderte Zeilen: ${geaendert.gesamt === 0 ? 'keine' : quoteText(geaendert)} (Sperrschwelle ${SPERRSCHWELLE_GEAENDERT} %)`,
-    `- Durchgelassene Stellen: ${stellen.length}`,
-    ...karten.map((k) => `- ${kartenText(k)}`),
-  ];
+  const durchlass = {
+    zaehlung: { zeilen: bericht.zeilen, zweige: bericht.zweige, geaendert },
+    stellen: stellen.length,
+    karten,
+  };
+  const block = [DURCHLASS_KOPF, ...durchlassZeilen(durchlass)];
   const inhalt = {
     stand: standLesen(git),
     datum: new Date(jetzt()).toISOString(),
     gesamt: { zeilen: quote(bericht.zeilen), zweige: quote(bericht.zweige) },
     geaendert: quote(geaendert),
-    karten,
+    ...durchlass,
   };
   try {
     writeFileSync(pfad, `${JSON.stringify(inhalt, null, 2)}\n`);
