@@ -2198,12 +2198,24 @@ export const en: Woerterbuch = {
   STANDARD_LABELS: {
     TITEL: 'Standard labels',
     HINWEIS:
-      'Creates the labels that the kit, run control and stage bar expect on all boards of all projects. Missing ones are added, existing ones stay as they are — the button can be pressed any number of times.',
+      'Creates the labels that the kit, run control and stage bar expect on all boards of all projects. Missing ones are added, existing ones stay as they are unless you set the default colours in the dialog — the button can be pressed any number of times.',
     KNOPF: 'Standard labels for all boards',
-    ERGEBNIS: (boards, angelegt, uebersprungen) =>
-      `On ${boards} boards: ${angelegt} labels created, ${uebersprungen} already present.`,
+    ERGEBNIS: (boards, angelegt, umgefaerbt, uebersprungen) =>
+      `On ${boards} boards: ${angelegt} labels created, ${umgefaerbt} recoloured, ${uebersprungen} unchanged.`,
     DIALOG_HINWEIS:
-      'These labels are created on all non-archived boards of all projects. Existing labels stay unchanged and are skipped.',
+      'These labels are created on all non-archived boards of all projects. Existing labels stay unchanged as long as “Set default colours” is not ticked.',
+    DEFAULTFARBEN: 'Set default colours',
+    DEFAULTFARBEN_HINWEIS:
+      'Every label in this list gets its default colour on all boards. Colours of these labels that were changed by hand are lost; other labels stay as they are.',
+    GRUPPEN: {
+      HINWEIS: 'Note: how the card came about or what is happening right now',
+      FEHLER: 'Error or disruption',
+      ERLEDIGT: 'Completed step',
+      WARTET: 'Waiting for a human',
+      FREIGABE: 'Approval for the unattended run',
+      EINSTELLUNG: 'Run setting',
+      SPERRE: 'Lock: the automation does not touch the card',
+    },
     LADEN_FEHLGESCHLAGEN: 'The standard labels could not be loaded.',
     ANLEGEN_FEHLGESCHLAGEN: 'The standard labels could not be created.',
   },

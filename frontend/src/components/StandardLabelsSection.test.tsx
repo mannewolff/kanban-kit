@@ -8,7 +8,8 @@ import { labelErklaerung } from '../lib/labelErklaerung'
 import { TabletQuerProvider } from '../lib/tabletQuer'
 import { KIT_NAMEN } from '../test/kitNamen'
 import { setzeMedien } from '../test/setup'
-import { standardLabelsApi } from '../api/standardLabels'
+import { STANDARD_FARBEN } from '../test/standardFarben'
+import { standardLabelsApi, type StandardLabel } from '../api/standardLabels'
 import { StandardLabelsSection } from './StandardLabelsSection'
 import { renderMitSprache } from '../i18n/renderMitSprache'
 
@@ -31,12 +32,19 @@ const mApi = standardLabelsApi as unknown as {
   anlegen: ReturnType<typeof vi.fn>
 }
 
-const SATZ = [
-  { name: 'kit:night', gruppe: 'Kit', farbe: '#6a1b9a' },
-  { name: 'kit:clarify', gruppe: 'Kit', farbe: '#6a1b9a' },
-  { name: 'run:waiting', gruppe: 'Lauf', farbe: '#1565c0' },
-  { name: 'goal:implementation', gruppe: 'Stufenleiste', farbe: '#ef6c00' },
+/** Je Bedeutung mindestens ein Label, in der Reihenfolge des Servers. */
+const SATZ: StandardLabel[] = [
+  { name: 'run:running', gruppe: 'HINWEIS', farbe: STANDARD_FARBEN.HINWEIS },
+  { name: 'kit:hotfix', gruppe: 'FEHLER', farbe: STANDARD_FARBEN.FEHLER },
+  { name: 'review:done', gruppe: 'ERLEDIGT', farbe: STANDARD_FARBEN.ERLEDIGT },
+  { name: 'kit:clarify', gruppe: 'WARTET', farbe: STANDARD_FARBEN.WARTET },
+  { name: 'run:waiting', gruppe: 'WARTET', farbe: STANDARD_FARBEN.WARTET },
+  { name: 'kit:night', gruppe: 'FREIGABE', farbe: STANDARD_FARBEN.FREIGABE },
+  { name: 'goal:implementation', gruppe: 'EINSTELLUNG', farbe: STANDARD_FARBEN.EINSTELLUNG },
+  { name: 'kit:manual', gruppe: 'SPERRE', farbe: STANDARD_FARBEN.SPERRE },
 ]
+
+const ERGEBNIS = { boards: 3, angelegt: 10, umgefaerbt: 4, uebersprungen: 2 }
 
 const KNOPF = { name: 'Standard-Labels für alle Boards' }
 
@@ -52,7 +60,7 @@ describe('StandardLabelsSection', () => {
     authState.user = { platformRole: 'ADMIN', memberships: [] }
     authState.vorschau = null
     mApi.satz.mockResolvedValue(SATZ)
-    mApi.anlegen.mockResolvedValue({ boards: 3, angelegt: 10, uebersprungen: 2 })
+    mApi.anlegen.mockResolvedValue(ERGEBNIS)
   })
 
   it('zeigt einem Nicht-Admin keinen Abschnitt', () => {
@@ -153,7 +161,7 @@ describe('StandardLabelsSection', () => {
     expect(within(dialog).queryByText(de.LABEL_ERKLAERUNG.SACHEN.KLAEREN.bedeutung)).not.toBeInTheDocument()
   })
 
-  it('der Dialog zeigt jedes Label des Satzes nach Gruppen und erklärt die Wirkung', async () => {
+  it('der Dialog zeigt jedes Label des Satzes nach Bedeutung und erklärt die Wirkung', async () => {
     render(<StandardLabelsSection />)
 
     const dialog = await dialogOeffnen()
@@ -161,9 +169,15 @@ describe('StandardLabelsSection', () => {
     for (const label of SATZ) {
       expect(await within(dialog).findByText(label.name)).toBeInTheDocument()
     }
-    for (const gruppe of ['Kit', 'Lauf', 'Stufenleiste']) {
-      expect(within(dialog).getByRole('heading', { name: gruppe })).toBeInTheDocument()
-    }
+    expect(within(dialog).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+      'Hinweis: so ist die Karte entstanden oder das passiert gerade',
+      'Fehler oder Störung',
+      'Erledigter Schritt',
+      'Wartet auf einen Menschen',
+      'Freigabe für den unbeaufsichtigten Lauf',
+      'Einstellung des Laufs',
+      'Sperre: der Automat fasst die Karte nicht an',
+    ])
     expect(within(dialog).getByText(/allen nicht archivierten Boards aller Projekte/))
       .toBeInTheDocument()
     expect(within(dialog).getByText(/Vorhandene Labels bleiben unverändert/)).toBeInTheDocument()
@@ -177,11 +191,44 @@ describe('StandardLabelsSection', () => {
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Anlegen' }))
 
-    expect(mApi.anlegen).toHaveBeenCalledTimes(1)
+    expect(mApi.anlegen.mock.calls).toEqual([[false]])
     expect(
-      await screen.findByText('Auf 3 Boards: 10 Labels neu angelegt, 2 schon vorhanden.'),
+      await screen.findByText('Auf 3 Boards: 10 Labels neu angelegt, 4 umgefärbt, 2 unverändert.'),
     ).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('der Haken „Defaultfarben setzen“ ist anfangs aus und warnt vor dem Verlust eigener Farben (#2381)', async () => {
+    render(<StandardLabelsSection />)
+    const dialog = await dialogOeffnen()
+
+    const haken = within(dialog).getByRole('checkbox', { name: 'Defaultfarben setzen' })
+    expect(haken).not.toBeChecked()
+    expect(haken).toHaveAccessibleDescription(/Von Hand geänderte Farben dieser Labels gehen dabei verloren/)
+    expect(within(dialog).getByText(de.STANDARD_LABELS.DEFAULTFARBEN_HINWEIS)).toBeVisible()
+  })
+
+  it('mit gesetztem Haken legt das Bestätigen mit Defaultfarben an (#2381)', async () => {
+    render(<StandardLabelsSection />)
+    const dialog = await dialogOeffnen()
+    await within(dialog).findByText('kit:night')
+
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Defaultfarben setzen' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Anlegen' }))
+
+    expect(mApi.anlegen.mock.calls).toEqual([[true]])
+  })
+
+  it('beim nächsten Öffnen ist der Haken wieder aus (#2381)', async () => {
+    render(<StandardLabelsSection />)
+    const dialog = await dialogOeffnen()
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Defaultfarben setzen' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Abbrechen' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    const erneut = await dialogOeffnen()
+
+    expect(within(erneut).getByRole('checkbox', { name: 'Defaultfarben setzen' })).not.toBeChecked()
   })
 
   it('Abbrechen schließt den Dialog, ohne anzulegen', async () => {
@@ -252,23 +299,34 @@ describe('StandardLabelsSection auf Englisch', () => {
     vi.clearAllMocks()
     authState.user = { platformRole: 'ADMIN', memberships: [] }
     mApi.satz.mockResolvedValue(SATZ)
-    mApi.anlegen.mockResolvedValue({ boards: 3, angelegt: 10, uebersprungen: 2 })
+    mApi.anlegen.mockResolvedValue(ERGEBNIS)
   })
 
-  it('zeigt Abschnitt, Dialog und Ergebnis auf Englisch, Label- und Gruppennamen unverändert', async () => {
+  it('zeigt Abschnitt, Dialog und Ergebnis auf Englisch, Labelnamen unverändert', async () => {
     renderMitSprache(<StandardLabelsSection />, 'en')
 
     expect(screen.getByRole('heading', { name: 'Standard labels' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Standard labels for all boards' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText(/non-archived boards of all projects/)).toBeInTheDocument()
-    expect(await within(dialog).findByRole('heading', { name: 'Stufenleiste' })).toBeInTheDocument()
-    expect(within(dialog).getByText('kit:night')).toBeInTheDocument()
+    expect(await within(dialog).findByText('kit:night')).toBeInTheDocument()
+    expect(within(dialog).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+      'Note: how the card came about or what is happening right now',
+      'Error or disruption',
+      'Completed step',
+      'Waiting for a human',
+      'Approval for the unattended run',
+      'Run setting',
+      'Lock: the automation does not touch the card',
+    ])
+    expect(within(dialog).getByRole('checkbox', { name: 'Set default colours' })).toHaveAccessibleDescription(
+      /changed by hand are lost/,
+    )
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
 
-    expect(await screen.findByText('On 3 boards: 10 labels created, 2 already present.')).toBeInTheDocument()
+    expect(await screen.findByText('On 3 boards: 10 labels created, 4 recoloured, 2 unchanged.')).toBeInTheDocument()
   })
 
   it('meldet Ladefehler und Anlegefehler auf Englisch', async () => {

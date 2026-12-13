@@ -2339,12 +2339,25 @@ export const de = {
   STANDARD_LABELS: {
     TITEL: 'Standard-Labels',
     HINWEIS:
-      'Legt die Labels, die Kit, Laufsteuerung und Stufenleiste erwarten, auf allen Boards aller Projekte an. Fehlende kommen dazu, vorhandene bleiben, wie sie sind — der Knopf lässt sich beliebig oft drücken.',
+      'Legt die Labels, die Kit, Laufsteuerung und Stufenleiste erwarten, auf allen Boards aller Projekte an. Fehlende kommen dazu, vorhandene bleiben, wie sie sind, außer du lässt im Dialog die Defaultfarben setzen — der Knopf lässt sich beliebig oft drücken.',
     KNOPF: 'Standard-Labels für alle Boards',
-    ERGEBNIS: (boards: number, angelegt: number, uebersprungen: number) =>
-      `Auf ${boards} Boards: ${angelegt} Labels neu angelegt, ${uebersprungen} schon vorhanden.`,
+    ERGEBNIS: (boards: number, angelegt: number, umgefaerbt: number, uebersprungen: number) =>
+      `Auf ${boards} Boards: ${angelegt} Labels neu angelegt, ${umgefaerbt} umgefärbt, ${uebersprungen} unverändert.`,
     DIALOG_HINWEIS:
-      'Diese Labels werden auf allen nicht archivierten Boards aller Projekte angelegt. Vorhandene Labels bleiben unverändert und werden übersprungen.',
+      'Diese Labels werden auf allen nicht archivierten Boards aller Projekte angelegt. Vorhandene Labels bleiben unverändert, solange „Defaultfarben setzen“ nicht angehakt ist.',
+    DEFAULTFARBEN: 'Defaultfarben setzen',
+    DEFAULTFARBEN_HINWEIS:
+      'Jedes Label dieser Liste bekommt auf allen Boards seine Standardfarbe. Von Hand geänderte Farben dieser Labels gehen dabei verloren; andere Labels bleiben, wie sie sind.',
+    /** Überschriften der Liste: was die Farbe eines Labels für die Karte bedeutet (Issue #2381). */
+    GRUPPEN: {
+      HINWEIS: 'Hinweis: so ist die Karte entstanden oder das passiert gerade',
+      FEHLER: 'Fehler oder Störung',
+      ERLEDIGT: 'Erledigter Schritt',
+      WARTET: 'Wartet auf einen Menschen',
+      FREIGABE: 'Freigabe für den unbeaufsichtigten Lauf',
+      EINSTELLUNG: 'Einstellung des Laufs',
+      SPERRE: 'Sperre: der Automat fasst die Karte nicht an',
+    },
     LADEN_FEHLGESCHLAGEN: 'Die Standard-Labels konnten nicht geladen werden.',
     ANLEGEN_FEHLGESCHLAGEN: 'Die Standard-Labels konnten nicht angelegt werden.',
   },

@@ -1393,22 +1393,26 @@ Deutsch.
 Einem **Plattform-Admin** zeigt die Seite **Administration** zusätzlich den Abschnitt
 **„Standard-Labels"** mit dem Knopf **„Standard-Labels für alle Boards"**. Er öffnet einen Dialog
 mit dem festen Satz der Labels, die das claude-workflow-kit, die Laufsteuerung und die
-[Stufenleiste](#karten-detail) erwarten, nach Gruppen und in ihrer Farbe:
+[Stufenleiste](#karten-detail) erwarten. Die Farbe sagt, was ein Label für die Karte bedeutet; danach
+ist die Liste geordnet:
 
-- **Kit:** `kit:carry-through`, `kit:protected`, `kit:clarify`, `kit:clarified`, `kit:night`,
-  `kit:nightrun`, `kit:check`, `kit:nightplan`, `kit:nightreview`, `kit:nightissues`,
-  `kit:on-hold` (ein Fachplan wartet auf ein äußeres Ereignis; nur ein Mensch hebt das Warten auf),
+- **Hinweis: so ist die Karte entstanden oder das passiert gerade** (Blau, `#1f75cb`): `run:running`,
   `kit:repair` (Reparaturkarte der Kartenprüfung, gesetzt vom Runner), `kit:review-finding` (Karte aus
   einem wichtigen Fund des Code-Reviews je Karte, gesetzt vom Kit; der Runner setzt sie am Ende eines vom
-  Menschen gestarteten Laufs ohne eigenes GO um), `kit:hotfix` (Karte eines
-  Hotfix, der noch nicht nachgeholt ist), `kit:manual` (Karte vom Taktgeber des Kits ausgenommen;
-  setzt und nimmt nur ein Mensch ab), `kit:provider` (Karte steht beim Anbieter in Arbeit; setzt und
-  nimmt das Rechenzentrum ab), `kit:approval` (eine Freigabe des Kunden steht aus; setzt und nimmt das
-  Rechenzentrum ab)
-- **Lauf:** `run:aborted`, `run:running`, `run:waiting`
-- **Review:** `review:offen`, `review:done`
-- **Stufenleiste:** `goal:plan`, `goal:packages`, `goal:implementation`, `goal:push-prepared`,
-  `planreview:1`, `planreview:2`
+  Menschen gestarteten Laufs ohne eigenes GO um), `kit:provider` (Karte steht beim Anbieter in Arbeit;
+  setzt und nimmt das Rechenzentrum ab), `review:offen`
+- **Fehler oder Störung** (Rot, `#dd2b0e`): `run:aborted`, `kit:hotfix` (Karte eines Hotfix, der noch
+  nicht nachgeholt ist)
+- **Erledigter Schritt** (Grün, `#108548`): `review:done`, `kit:clarified`
+- **Wartet auf einen Menschen** (Bernstein, `#ab6100`): `kit:clarify`, `kit:approval` (eine Freigabe des
+  Kunden steht aus; setzt und nimmt das Rechenzentrum ab), `kit:on-hold` (ein Fachplan wartet auf ein
+  äußeres Ereignis; nur ein Mensch hebt das Warten auf), `run:waiting`
+- **Freigabe für den unbeaufsichtigten Lauf** (Violett, `#6e49cb`): `kit:night`, `kit:nightrun`,
+  `kit:carry-through`, `kit:check`, `kit:nightplan`, `kit:nightreview`, `kit:nightissues`
+- **Einstellung des Laufs** (Petrol, `#0b7285`): `goal:plan`, `goal:packages`, `goal:implementation`,
+  `goal:push-prepared`, `planreview:1`, `planreview:2`
+- **Sperre: der Automat fasst die Karte nicht an** (Grau, `#737278`): `kit:protected`, `kit:manual`
+  (Karte vom Taktgeber des Kits ausgenommen; setzt und nimmt nur ein Mensch ab)
 
 Seit Version 5.0 kennt das claude-workflow-kit nur noch englische Labels; der Satz legt darum je Sache
 nur ihren englischen Namen an. Deutsche Labels auf alten Karten (etwa `kit:klaeren` oder
@@ -1431,9 +1435,17 @@ steht in der Sprache, die unter [Sprache / Language](#sprache-language) eingeste
 
 Erst **„Anlegen"** legt jedes fehlende Label des Satzes auf **allen nicht archivierten Boards aller
 Projekte** an; „Abbrechen" ändert nichts. Ein Label, das ein Board schon trägt, bleibt mit Farbe und
-Zuordnungen unverändert und wird übersprungen. Danach meldet der Abschnitt, auf wie vielen Boards wie
-viele Labels neu angelegt wurden und wie viele schon vorhanden waren. Der Knopf lässt sich beliebig
-oft drücken: Ab dem zweiten Mal legt er nichts mehr an — auf einem neuen Board aber die fehlenden.
+Zuordnungen unverändert. Boards, die aus einem fremden System gespiegelt werden, lässt der Knopf aus.
+
+Der Haken **„Defaultfarben setzen"** im Dialog bringt auch vorhandene Labels auf den Stand der Liste. Er
+ist bei jedem Öffnen aus. Ist er gesetzt, bekommt jedes Label des Satzes auf allen diesen Boards seine
+Standardfarbe — **auch eines, dessen Farbe du von Hand geändert hast**; die eigene Farbe ist danach weg.
+Auf welchen Karten ein Label liegt und ob es auf der Kachel eines Vorhabens zählt, bleibt gleich, ebenso
+jedes Label, das nicht zum Satz gehört.
+
+Danach meldet der Abschnitt, auf wie vielen Boards wie viele Labels neu angelegt und wie viele umgefärbt
+wurden und wie viele unverändert blieben. Der Knopf lässt sich beliebig oft drücken: Ab dem zweiten Mal
+ändert er nichts mehr — auf einem neuen Board legt er aber die fehlenden an.
 
 ## Ansicht als … {#ansicht-als}
 

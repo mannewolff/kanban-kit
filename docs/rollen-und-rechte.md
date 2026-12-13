@@ -153,7 +153,8 @@ leer bliebe, sähe aus wie ein vergessenes Häkchen und lüde dazu ein, es einer
   `X-Api-Ausprobieren`. Siehe [API-Übersicht](nutzung.md#api-ubersicht).
 - **Standard-Labels für alle Boards anlegen** — nur der Plattform-Admin, über die Seite
   Administration; legt den festen Label-Satz auf allen nicht archivierten Boards aller Projekte an und
-  überspringt vorhandene. Siehe [Standard-Labels](nutzung.md#standard-labels).
+  überspringt vorhandene oder gibt ihnen auf Wunsch ihre Standardfarbe. Siehe
+  [Standard-Labels](nutzung.md#standard-labels).
 - **Sprache der Installation ändern** — nur der Plattform-Admin; die Einstellung gilt für alle
   Nutzer und auch für die Seiten vor der Anmeldung. Lesen darf sie jeder, auch ohne Anmeldung.
 - **Ansicht als …** — nur der Plattform-Admin sieht die App nur lesend so, wie ein anderes Konto sie

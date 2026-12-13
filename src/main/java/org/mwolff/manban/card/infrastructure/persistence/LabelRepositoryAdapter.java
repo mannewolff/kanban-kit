@@ -44,6 +44,11 @@ class LabelRepositoryAdapter implements LabelRepository {
   }
 
   @Override
+  public boolean setzeFarbe(long boardId, String name, String color) {
+    return jpa.setzeFarbe(boardId, name, color) == 1;
+  }
+
+  @Override
   public void deleteById(long id) {
     jpa.deleteById(id);
   }
