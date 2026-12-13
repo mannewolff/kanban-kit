@@ -374,3 +374,48 @@ test('die sieben Job-Namen, die das Ruleset von production verlangt, stehen in c
     'Sicherheit',
   ]);
 });
+
+// --- Doku zur vollen Prüfung im Build-Dienst (Issue #2372) --------------------------------------
+
+const ausWurzel = (pfad) => readFileSync(new URL(`../${pfad}`, import.meta.url), 'utf8');
+
+test('die Tabellenzeile zum Board-Secret nennt beide Workflows und die Art des Zugangs', () => {
+  const zeilen = ausWurzel('docs/deployment-hostinger.md').split('\n').filter((z) => z.startsWith('| `KANBAN_KIT_TOKEN` |'));
+  assert.equal(zeilen.length, 1);
+  for (const teil of ['`ci.yml`', '`pruefung.yml`', '„Nur für die Prüfung im Build-Dienst“']) {
+    assert.ok(zeilen[0].includes(teil), `${teil} fehlt: ${zeilen[0]}`);
+  }
+});
+
+/** Die Befehle aus den Codeblöcken des Abschnitts `## push main`. */
+function pushMainBefehle(releasing) {
+  const abschnitt = releasing.split(/^(?=## )/m).find((a) => /^## push main\s*$/m.test(a));
+  if (!abschnitt) throw new Error('RELEASING.md: Abschnitt „push main“ fehlt');
+  return [...abschnitt.matchAll(/^```\w*\n([\s\S]*?)^```/gm)]
+    .flatMap(([, block]) => block.split('\n').map((z) => z.trim()).filter(Boolean));
+}
+
+/**
+ * Das Kit erhöht die Version auf dem Regelweg mit `release.commands`, lokal und bei `/push-main full`
+ * mit dem Abschnitt aus RELEASING.md (Plan #2363, E13). Ohne Eintrag gibt es nichts zu vergleichen.
+ */
+function releaseBefunde(einstellung, releasing) {
+  const verlangt = einstellung.release?.commands;
+  if (verlangt === undefined) return [];
+  const beschrieben = pushMainBefehle(releasing);
+  return JSON.stringify(verlangt) === JSON.stringify(beschrieben)
+    ? []
+    : [`release.commands ${JSON.stringify(verlangt)}, RELEASING.md ${JSON.stringify(beschrieben)}`];
+}
+
+test('release.commands und der Abschnitt „push main“ nennen denselben Befehl', () => {
+  const releasing = ausWurzel('RELEASING.md');
+  assert.deepEqual(releaseBefunde(JSON.parse(ausWurzel('.claude/workflow.config.json')), releasing), []);
+
+  // Die Einstellung trägt den Eintrag erst nach der Umstellung von Hand; die Fälle gelten vorher schon.
+  const mit = (...commands) => releaseBefunde({ release: { commands } }, releasing);
+  assert.deepEqual(releaseBefunde({}, releasing), []);
+  assert.deepEqual(mit('node scripts/bump-version.mjs patch'), []);
+  assert.equal(mit('node scripts/bump-version.mjs minor').length, 1);
+  assert.equal(mit().length, 1);
+});

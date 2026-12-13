@@ -260,6 +260,32 @@ Antworten **403**, **404** und **409**. Wie die Auslieferungen bleibt der Meldew
 [Board in einem fremden System](fremdes-board.md) erlaubt: Die Meldung ändert keine Karte, sie speist
 nur den Leitstand.
 
+### Zugang der Prüfung im Build-Dienst
+
+Für die volle Prüfung bei GitHub gibt es eine eigene Art von API-Token. Sie entsteht unter
+**Administration → API-Tokens** mit dem Häkchen „Nur für die Prüfung im Build-Dienst (Karten lesen,
+anlegen, ergänzen)“ und ist immer an ein Board gebunden. Anlegen darf sie, wer dort Karten anlegen darf;
+die Liste nennt die Art, widerrufen wird sie wie jedes Token.
+
+Sie kennt genau vier Aufrufe, alles andere antwortet mit **403**, auch jeder Endpunkt, der später
+dazukommt:
+
+| Aufruf | Wofür | Grenze |
+|---|---|---|
+| `GET /api/kanban/items` | Karten des Boards lesen | – |
+| `GET /api/kanban/items/{id}/activity` | Verlauf einer Karte lesen | – |
+| `POST /api/kanban/items` | Karte anlegen | nur mit `column: BACKLOG`, ohne `direct`, `number`, `externalKey` und `derivedFrom` |
+| `PUT /api/kanban/items/{id}` | Karte ergänzen | Titel unverändert, `body` mit Text, keine Vorhaben |
+
+Verschieben, kommentieren, Labels setzen und Läufe melden kann dieser Zugang also nicht. Die Kopfzeilen,
+mit denen das Kit Einstellungen des Projekts meldet (`X-Kit-Strictness`, `X-Kit-Review-Before-Ready`),
+bleiben bei ihm ohne Wirkung.
+
+**Was die Grenze nicht leistet:** Ergänzen heißt, die Beschreibung einer Karte zu **ersetzen**. Das gilt
+für jede Karte dieses Boards, nicht nur für die, die die Prüfung selbst angelegt hat. Wer den Klartext
+hat, kann also Beschreibungen überschreiben. Er gehört nur in das Secret `KANBAN_KIT_TOKEN`, siehe
+[GitHub-Actions-Secrets](deployment-hostinger.md#github-actions-secrets).
+
 ### Zugang der Desktop-App
 
 Der Zugang der Desktop-App ist ein board-gebundenes Token. Hält ihn ein Admin oder Owner, trägt er

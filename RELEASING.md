@@ -15,6 +15,11 @@ gleichnamigen Abschnitt aus.
 
 Bei jedem `push main`: Patch-Teil erhöhen (Z+1).
 
+Läuft die volle Prüfung im Build-Dienst, nimmt der Regelweg die Erhöhung aus `release.commands` in
+`.claude/workflow.config.json`: Veröffentlicht wird genau der geprüfte Commit, die neue Version muss also
+schon vor der Prüfung darin stehen. Der Befehl hier gilt für den lokalen Weg und für `/push-main full`.
+Beide Stellen nennen denselben Befehl, das prüft `scripts/ci-ausloeser.test.mjs`.
+
 ```
 node scripts/bump-version.mjs patch
 ```
@@ -79,12 +84,52 @@ lightweight, damit `git push --follow-tags` ihn mitnimmt — kein separater Tag-
 nächsten Release wiederum die Range-Untergrenze bildet. Ein `push main` (Patch-Bump) erzeugt
 bewusst weder Changelog-Block noch Tag.
 
+## Volle Prüfung im Build-Dienst einrichten
+
+Danach läuft die volle Prüfung vor dem Veröffentlichen bei GitHub statt auf dem Arbeitsrechner. Bis zur
+Einstellung in Schritt 5 bleibt alles beim Alten. Einmal von Hand, in dieser Reihenfolge:
+
+1. **Ausliefern:** Den Stand mit `pruefung.yml` und dem neuen Zugang noch auf dem lokalen Weg
+   veröffentlichen (`push main`) und ausliefern (`merge production`). Erst die ausgelieferte Anwendung
+   kennt den Zugang, den Schritt 3 anlegt.
+2. **Probe-PR:** Bei GitHub einen Zweig `transfer/probe` mit einer kleinen Änderung anlegen und einen Pull
+   Request nach `production` stellen. Er muss gesperrt bleiben. Danach ungemergt schließen und den Zweig
+   löschen. Lässt er sich zusammenführen, kommt zuerst eine Sperre dagegen ins Ruleset von `production`,
+   belegt mit einem zweiten Probe-PR; vorher geht es nicht weiter. Den Grund nennt
+   [docs/betrieb.md](docs/betrieb.md#volle-prüfung-im-build-dienst).
+3. **Zugang und Secret:** Am Board unter **Administration → API-Tokens** ein Token erzeugen, gebunden an
+   Projekt und Board von kanban-kit, mit dem Häkchen „Nur für die Prüfung im Build-Dienst“. Der Klartext
+   erscheint genau einmal. Bei GitHub unter *Settings → Secrets and variables → Actions* das Secret
+   `KANBAN_KIT_TOKEN` damit überschreiben und den jüngsten Lauf von „CI“ auf `main` neu starten. Sind
+   „Backend (mvn verify)“ und „Backend (PIT Mutation, Sperrschwelle 80 %)“ grün, das alte Token am Board
+   widerrufen.
+4. **Kit:** Auf dem Rechner, der veröffentlicht, das claude-workflow-kit in Version 6.4.11 oder neuer
+   installieren.
+5. **Einstellung:** In `.claude/workflow.config.json` diese zwei Einträge ergänzen und committen. Ohne
+   `release.commands` bliebe die Version bei jedem `push main` stehen.
+
+   ```json
+   "pushCheck": { "location": "buildService", "branch": "kit-pruefung" },
+   "release": { "commands": ["node scripts/bump-version.mjs patch"] }
+   ```
+
+   Den Zweig `kit-pruefung` nicht anlegen, das macht das Kit je Lauf selbst.
+6. **`doctor`:** `node .claude/kit/board.mjs doctor` nennt zu Prüfzweig und Auslösern keinen Mangel.
+7. **Abnahme:** Mit mindestens einer fertigen Karte `push main` tippen. Der Lauf „Volle Prüfung“ erscheint
+   bei GitHub auf dem Prüfzweig, `main` trägt danach genau den geprüften Commit mit erhöhter
+   Patch-Version, und der Abschlussbericht nennt Quoten und Karten. Dauert ein Job über 90 Minuten,
+   entsteht eine Karte zum Aufteilen: Nach 110 Minuten bricht er ab.
+
+Ist der Build-Dienst später gestört, gilt der Ersatzweg aus
+[docs/betrieb.md](docs/betrieb.md#volle-prüfung-im-build-dienst).
+
 ## Veröffentlichen ohne Aufsicht einrichten
 
 Mit der Phrase `push main unattended` prüft und veröffentlicht das Kit ohne Aufsicht. Vor dem ersten
 Auftrag ist einmal von Hand einzurichten, in dieser Reihenfolge:
 
-1. **Build-Dienst und Prüfzweig:** Beide stehen in `.claude/workflow.config.json` (Anforderung #2344).
+1. **Build-Dienst und Prüfzweig:** Beide sind eingerichtet, siehe
+   [Volle Prüfung im Build-Dienst einrichten](#volle-prüfung-im-build-dienst-einrichten).
 2. **Kit auf dem ausführenden Rechner:** Auf dem Rechner, den `pacer.machine` in derselben Datei nennt,
    ist die neueste Version des Kits installiert, mindestens die, die das Tippen als Bestätigung kennt.
    Danach läuft dort einmal `node .claude/kit/board.mjs pacer install`.
