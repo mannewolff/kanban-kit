@@ -3,84 +3,16 @@
 // Bedingungen für die Läufe nach, die GitHub startet: Wer springt an, und wer sieht das Board-Secret?
 //
 // Der Test läuft auch im CI-Job `bezug`, also ohne `npm ci`, ohne vollen Verlauf und ohne die
-// installierte Kopie des Kits. Darum liest er das YAML der Workflows selbst. Was er nicht lesen oder
-// auswerten kann, ist ein Befund und kein Freibrief.
+// installierte Kopie des Kits. Was er nicht lesen oder auswerten kann, ist ein Befund und kein
+// Freibrief.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 
+import { yamlLesen } from './workflow-yaml.mjs';
+
 const ORDNER = new URL('../.github/workflows/', import.meta.url);
 const REPO = 'mannewolff/kanban-kit';
-
-// --- YAML, soweit Workflows es brauchen ---------------------------------------------------------
-
-/** Ein Skalar ohne Anführungszeichen und Kommentar; Formen, die YAML anders liest, werfen. */
-function skalar(roh) {
-  const zitat = /^(?:'((?:[^']|'')*)'|"([^"\\]*)")\s*(?:#.*)?$/.exec(roh);
-  if (zitat) return zitat[1]?.replaceAll("''", "'") ?? zitat[2];
-  const wert = roh.replace(/(^|\s)#.*$/, '').trim();
-  if (/^[&*{[|>!%@`"']/.test(wert)) throw new Error(`nicht lesbar: ${roh}`);
-  return wert;
-}
-
-function yamlLesen(text) {
-  const zeilen = text.split(/\r?\n/);
-  let i = 0;
-  const einzug = (z) => z.length - z.trimStart().length;
-  /** Überspringt Leerzeilen und Kommentare, liefert den Einzug der nächsten Zeile. */
-  const weiter = () => {
-    while (i < zeilen.length && /^\s*(#.*)?$/.test(zeilen[i])) i += 1;
-    return i < zeilen.length ? einzug(zeilen[i]) : -1;
-  };
-  const istPunkt = () => zeilen[i].trimStart().startsWith('- ');
-
-  function wert(roh, tiefe) {
-    if (/^(#.*)?$/.test(roh)) {
-      const naechste = weiter();
-      if (naechste > tiefe || (naechste === tiefe && istPunkt())) return istPunkt() ? liste(naechste) : abbildung(naechste);
-      return null;
-    }
-    if (/^[|>][+-]?$/.test(roh)) {
-      const block = [];
-      for (; i < zeilen.length && (!zeilen[i].trim() || einzug(zeilen[i]) > tiefe); i += 1) block.push(zeilen[i].trim());
-      return block.join(roh.startsWith('>') ? ' ' : '\n').trim();
-    }
-    const klammer = /^\[(.*)\]\s*(?:#.*)?$/.exec(roh);
-    if (klammer) return klammer[1].split(',').map((e) => skalar(e.trim())).filter(Boolean);
-    return skalar(roh);
-  }
-
-  function abbildung(tiefe) {
-    const obj = {};
-    while (weiter() === tiefe && !istPunkt()) {
-      const treffer = /^(["']?)([\w.-]+)\1\s*:(?:\s+(.*))?$/.exec(zeilen[i].trim());
-      if (!treffer) throw new Error(`nicht lesbar: ${zeilen[i]}`);
-      i += 1;
-      obj[treffer[2]] = wert(treffer[3] ?? '', tiefe);
-    }
-    if (weiter() > tiefe) throw new Error(`nicht lesbar: ${zeilen[i]}`);
-    return obj;
-  }
-
-  function liste(tiefe) {
-    const eintraege = [];
-    while (weiter() === tiefe && istPunkt()) {
-      const rest = zeilen[i].slice(tiefe + 2);
-      if (/^(["']?)[\w.-]+\1\s*:(\s|$)/.test(rest)) {
-        zeilen[i] = ' '.repeat(tiefe + 2) + rest;
-        eintraege.push(abbildung(tiefe + 2));
-      } else {
-        i += 1;
-        eintraege.push(wert(rest.trim(), tiefe));
-      }
-    }
-    return eintraege;
-  }
-
-  const baum = weiter() < 0 ? {} : abbildung(0);
-  if (weiter() >= 0) throw new Error(`nicht lesbar: ${zeilen[i]}`);
-  return baum;
-}
 
 // --- Ausdrücke von GitHub Actions ---------------------------------------------------------------
 
@@ -200,6 +132,7 @@ const OHNE_TOKEN = {
   ...FREMDE_PRS,
   'Push auf einen beliebigen Zweig': push('irgendwas'),
   'Push auf den Übertragungszweig': push(UEBERTRAGUNG[1]),
+  'Push auf einen Zweig, der nur ähnlich heißt': push('kit-pruefungen'),
   'Start von Hand auf einem beliebigen Zweig': vonHand('irgendwas'),
 };
 
@@ -272,16 +205,32 @@ const boardStellen = (baum) => texte(baum).filter(({ pfad, text }) =>
 const bekommtToken = (text, lauf) =>
   einsetzen(text, { ...lauf, secrets: { KANBAN_KIT_TOKEN: 'board-zugang' } }).includes('board-zugang');
 
-/** Stellen, an denen ein Lauf das Board-Secret sieht, der es nach E5 nicht sehen darf. */
+/** Ereignisse, deren Läufe oben modelliert sind oder nur auf dem Hauptzweig entstehen. */
+const TOKEN_EREIGNISSE = new Set(['push', 'pull_request', 'workflow_dispatch', 'schedule']);
+
+/** Startet GitHub den Workflow für `lauf`? Filter eines Pull Requests zählen nicht, das ist die strengere Lesart. */
+const entsteht = (baum, lauf) =>
+  (lauf.ereignis === 'push' ? pushTrifft(baum, lauf.zweig) : Object.hasOwn(ereignisse(baum), lauf.ereignis));
+
+/**
+ * Stellen, an denen ein Lauf das Board-Secret sieht, der es nach E5 nicht sehen darf. Erlaubt sind
+ * Haupt- und Prüfzweig. Begrenzen kann eine Bedingung an der Stelle oder der Auslöser selbst, wie in
+ * pruefung.yml; ein Ereignis, das hier niemand nachrechnet, begrenzt nichts.
+ */
 function tokenBefunde(baum) {
-  return boardStellen(baum).flatMap(({ pfad, text }) => {
+  const stellen = boardStellen(baum);
+  const on = ereignisse(baum);
+  const fremd = stellen.length ? Object.keys(on).filter((e) => !TOKEN_EREIGNISSE.has(e)) : [];
+  if (stellen.length && (on.push?.tags || on.push?.['tags-ignore'])) fremd.push('push eines Tags');
+  const laeufe = Object.entries(OHNE_TOKEN).filter(([, lauf]) => entsteht(baum, lauf));
+  return [...fremd.map((e) => `Ereignis ${e} ungeprüft`), ...stellen.flatMap(({ pfad, text }) => {
     if (text === 'inherit') return [`${pfad}: reicht jedes Secret weiter`];
     try {
-      return Object.entries(OHNE_TOKEN).filter(([, lauf]) => bekommtToken(text, lauf)).map(([fall]) => `${pfad}: ${fall}`);
+      return laeufe.filter(([, lauf]) => bekommtToken(text, lauf)).map(([fall]) => `${pfad}: ${fall}`);
     } catch (err) {
       return [`${pfad}: ${err.message}`];
     }
-  });
+  })];
 }
 
 // --- Bestand ------------------------------------------------------------------------------------
@@ -343,8 +292,7 @@ test('die gewollten Läufe springen weiter an', () => {
 test('auf main und den Prüfzweig springen nur die vorgesehenen Workflows an', () => {
   const auf = (zweig) => WORKFLOWS.filter((w) => pushTrifft(w.baum, zweig)).map((w) => w.datei);
   assert.deepEqual(auf('main'), ['ci.yml', 'sonarqube.yml']);
-  // pruefung.yml kommt mit Issue #2370 dazu (E1).
-  for (const zweig of PRUEFZWEIGE) assert.deepEqual(auf(zweig).filter((d) => d !== 'pruefung.yml'), [], zweig);
+  for (const zweig of PRUEFZWEIGE) assert.deepEqual(auf(zweig), ['pruefung.yml'], zweig);
 });
 
 test('kein Lauf außerhalb von Haupt- und Prüfzweig sieht das Board-Secret', () => {
@@ -364,8 +312,31 @@ test('in ci.yml steht das Board-Secret an genau zwei Schritten, für Push auf ma
   }
 });
 
+test('in pruefung.yml begrenzt der Auslöser das Board-Secret: jeder Lauf auf dem Prüfzweig bekommt es', () => {
+  const stellen = boardStellen(baumVon('pruefung.yml'));
+  assert.equal(stellen.length, 3);
+  for (const { pfad, text } of stellen) {
+    for (const zweig of PRUEFZWEIGE) assert.equal(bekommtToken(text, push(zweig)), true, `${pfad} auf ${zweig}`);
+  }
+});
+
+test('Gegenprobe: ein weiterer Auslöser neben dem Prüfzweig macht den Test rot', () => {
+  const mit = (on) => tokenBefunde(yamlLesen(
+    `on:\n${on}\njobs:\n  a:\n    steps:\n      - run: x\n        env:\n          T: \${{ secrets.KANBAN_KIT_TOKEN }}`,
+  ));
+  const stelle = 'jobs.a.steps.0.env.T';
+  const nurPruefzweig = "  push:\n    branches: [kit-pruefung, 'kit-pruefung-*']";
+  assert.deepEqual(mit(nurPruefzweig), []);
+  assert.deepEqual(mit("  push:\n    branches: ['kit-pruefung*']"), [`${stelle}: Push auf einen Zweig, der nur ähnlich heißt`]);
+  assert.deepEqual(mit("  push:\n    branches: [kit-pruefung, 'transfer/**']"), [`${stelle}: Push auf den Übertragungszweig`]);
+  assert.deepEqual(mit(`${nurPruefzweig}\n  workflow_dispatch:`), [`${stelle}: Start von Hand auf einem beliebigen Zweig`]);
+  assert.deepEqual(mit(`${nurPruefzweig}\n  pull_request:`), Object.keys(FREMDE_PRS).map((fall) => `${stelle}: ${fall}`));
+  assert.deepEqual(mit(`${nurPruefzweig}\n  pull_request_target:`), ['Ereignis pull_request_target ungeprüft']);
+  assert.deepEqual(mit("  push:\n    tags: ['v*']"), ['Ereignis push eines Tags ungeprüft']);
+});
+
 test('Gegenprobe: eine Stelle ohne tragende Bedingung macht den Test rot', () => {
-  const mit = (wert) => yamlLesen(`on: push\njobs:\n  a:\n    steps:\n      - run: x\n        env:\n          T: ${wert}`);
+  const mit = (wert) => yamlLesen(`on: [push, pull_request, workflow_dispatch]\njobs:\n  a:\n    steps:\n      - run: x\n        env:\n          T: ${wert}`);
   const alle = Object.keys(OHNE_TOKEN).map((fall) => `jobs.a.steps.0.env.T: ${fall}`);
   assert.deepEqual(tokenBefunde(mit('${{ secrets.KANBAN_KIT_TOKEN }}')), alle);
   assert.deepEqual(tokenBefunde(mit('${{ secrets.kanban_kit_token }}')), alle);

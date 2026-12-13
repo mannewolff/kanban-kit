@@ -1,8 +1,9 @@
-// Tests des Treibers der vollen Prüfung im Build-Dienst (Issue #2368, Plan #2363, E2, E3, E4, E12).
+// Tests des Treibers der vollen Prüfung im Build-Dienst (Issue #2368, Plan #2363, E2, E3, E4, E12) und
+// des Workflows pruefung.yml, der ihn startet (Issue #2370, E1, E11, E15).
 //
 // Sie laufen auch im CI-Job `bezug`, also ohne vollen Verlauf und ohne die installierte Kopie des
 // Kits. Prüfungen starten sie nie: Der Prozessstart ist eingespeist, nur `starten` selbst läuft
-// gegen winzige Node-Einzeiler.
+// gegen winzige Node-Einzeiler. GitHub fragen sie nie: `gh` ist eingespeist.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -12,8 +13,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  BERICHT_KOPF, ERGEBNIS_PFAD, JOBS, jobPruefungen, laufen, starten, ursacheAus, zuordnungPruefen,
+  BERICHT_KOPF, ERGEBNIS_PFAD, GEDAECHTNIS_PFAD, JOBS, jobPruefungen, laufen, starten, ursacheAus, zuordnungPruefen,
 } from './ci-pruefung.mjs';
+import { yamlLesen } from './workflow-yaml.mjs';
 
 const WURZEL = fileURLToPath(new URL('..', import.meta.url));
 const SKRIPT = fileURLToPath(new URL('./ci-pruefung.mjs', import.meta.url));
@@ -397,4 +399,239 @@ test('starten meldet einen Startfehler, statt zu werfen', async () => {
   const ende = await starten('true', { cwd: join(tmpdir(), 'gibt-es-nicht-2368'), empfange: () => {} });
   assert.equal(ende.code, null);
   assert.match(ende.fehler.message, /ENOENT/);
+});
+
+// --- Workflow pruefung.yml (Issue #2370) --------------------------------------------------------
+
+const WORKFLOW = yamlLesen(readFileSync(join(WURZEL, '.github/workflows/pruefung.yml'), 'utf-8'));
+const MIT_BOARD = Object.keys(JOBS).filter((job) => JOBS[job].board);
+const treiberSchritte = (job, argument) =>
+  WORKFLOW.jobs[job].steps.filter((s) => s.run === `node scripts/ci-pruefung.mjs ${argument}`);
+const nutzt = (job, action) => WORKFLOW.jobs[job].steps.filter((s) => s.uses?.startsWith(`${action}@`));
+
+test('Szenario: Veröffentlichen startet die Prüfung im Build-Dienst', () => {
+  // Nur der Prüfzweig, mit und ohne Rechnernamen; ci-ausloeser.test.mjs rechnet die Muster nach.
+  assert.deepEqual(WORKFLOW.on, { push: { branches: ['kit-pruefung', 'kit-pruefung-*'] } });
+
+  // Ohne `name`: Das Kit kennt die Jobs unter ihrem Schlüssel, `entscheidung` sucht es wörtlich.
+  assert.deepEqual(Object.keys(WORKFLOW.jobs).sort(), [...Object.keys(JOBS), 'entscheidung'].sort());
+  for (const [job, inhalt] of Object.entries(WORKFLOW.jobs)) {
+    assert.equal(inhalt.name, undefined, job);
+    assert.equal(inhalt.needs, undefined, `${job} wartet auf keinen anderen Job`);
+    assert.equal(inhalt.if, undefined, `${job} läuft immer`);
+    assert.equal(inhalt['continue-on-error'], undefined, `${job} darf rot werden`);
+  }
+
+  const gelaufen = Object.keys(JOBS).flatMap((job) => {
+    const [schritt, ...weitere] = treiberSchritte(job, job);
+    assert.ok(schritt, `${job} startet den Treiber`);
+    assert.deepEqual(weitere, [], job);
+    assert.equal(schritt.if, undefined, job);
+    assert.equal(schritt['continue-on-error'], undefined, job);
+    return jobPruefungen(job, KOMMANDOS);
+  });
+  assert.deepEqual(gelaufen.sort(), [...KOMMANDOS].sort(), 'jeder Eintrag aus buildChecks läuft genau einmal');
+
+  // Voller Verlauf: sonst ist `git merge-base HEAD origin/main` nicht auflösbar.
+  for (const job of Object.keys(WORKFLOW.jobs)) {
+    const checkouts = nutzt(job, 'actions/checkout');
+    assert.equal(checkouts.length, 1, job);
+    assert.deepEqual(checkouts[0].with, { 'fetch-depth': '0' }, job);
+  }
+});
+
+test('Szenario: Die Durchsicht des Codes findet nach langer Prüfung statt', () => {
+  // Nach 120 Minuten erwartet das Kit ein Ergebnis; vorher muss jeder Job beendet sein.
+  for (const [job, inhalt] of Object.entries(WORKFLOW.jobs)) {
+    const grenze = Number(inhalt['timeout-minutes']);
+    assert.ok(grenze > 0 && grenze < 120, `${job}: ${inhalt['timeout-minutes']}`);
+  }
+  for (const job of Object.keys(JOBS)) assert.equal(WORKFLOW.jobs[job]['timeout-minutes'], '110', job);
+});
+
+test('das Board-Token steht an genau drei Schritten, das Token des Laufs nur an den zwei lesenden', () => {
+  const mitEnv = Object.entries(WORKFLOW.jobs).flatMap(([job, { steps, env }]) => {
+    assert.equal(env, undefined, job);
+    return steps.filter((s) => s.env).map((s) => [job, s.run, s.env]);
+  });
+  const lesend = { GITHUB_TOKEN: '${{ github.token }}' };
+  assert.equal(WORKFLOW.env, undefined);
+  assert.deepEqual(mitEnv.sort(), [
+    ...MIT_BOARD.map((job) => [job, `node scripts/ci-pruefung.mjs ${job}`, { TBX_TOKEN: '${{ secrets.KANBAN_KIT_TOKEN }}' }]),
+    ['mutation-backend', 'node scripts/ci-pruefung.mjs gedaechtnis', lesend],
+    ['entscheidung', 'node scripts/ci-pruefung.mjs entscheidung', lesend],
+  ].sort());
+  assert.deepEqual(WORKFLOW.permissions, { contents: 'read', actions: 'read' });
+  for (const [job, inhalt] of Object.entries(WORKFLOW.jobs)) assert.equal(inhalt.permissions, undefined, job);
+});
+
+test('das Gedächtnis wird vor der Mutationsprüfung geladen', () => {
+  const { steps } = WORKFLOW.jobs['mutation-backend'];
+  const [laden] = treiberSchritte('mutation-backend', 'gedaechtnis');
+  const [pruefen] = treiberSchritte('mutation-backend', 'mutation-backend');
+  assert.ok(laden && steps.indexOf(laden) < steps.indexOf(pruefen));
+});
+
+test('die drei Jobs mit Board legen ihr Ergebnis auch bei Rot als Artefakt ab, die übrigen nichts', () => {
+  for (const job of Object.keys(WORKFLOW.jobs)) {
+    const ablagen = nutzt(job, 'actions/upload-artifact');
+    if (!MIT_BOARD.includes(job)) {
+      assert.deepEqual(ablagen, [], job);
+      continue;
+    }
+    assert.equal(ablagen.length, 1, job);
+    const [ablage] = ablagen;
+    assert.equal(ablage, WORKFLOW.jobs[job].steps.at(-1), job);
+    assert.equal(ablage.if, 'always()', job);
+    assert.equal(ablage.with.name, `pruefergebnis-${job}`);
+    assert.equal(ablage.with['include-hidden-files'], 'true', job);
+    // Ein Neustart der roten Jobs schreibt dasselbe Artefakt im selben Lauf noch einmal.
+    assert.equal(ablage.with.overwrite, 'true', job);
+    assert.deepEqual(ablage.with.path.split('\n'), [
+      ERGEBNIS_PFAD, '.claude/mutationsdurchlass.json', '.claude/abdeckungsdurchlass.json', GEDAECHTNIS_PFAD,
+    ], job);
+  }
+});
+
+test('Java, Node und die Pakete des Frontends richtet nur ein, wer sie braucht', () => {
+  const mit = (trifft) => Object.keys(WORKFLOW.jobs).filter(trifft).sort();
+  const pakete = (job) => WORKFLOW.jobs[job].steps.some((s) => /^npm --prefix frontend ci\b/.test(s.run ?? ''));
+  assert.deepEqual(mit((job) => nutzt(job, 'actions/setup-java').length === 1), ['backend', 'mutation-backend', 'paket']);
+  assert.deepEqual(mit((job) => nutzt(job, 'actions/setup-node').length === 1), Object.keys(WORKFLOW.jobs).sort());
+  assert.deepEqual(mit(pakete), ['frontend', 'mutation-frontend']);
+});
+
+// --- Unterkommandos entscheidung und gedaechtnis (Issue #2370) ----------------------------------
+
+const ENV = { GITHUB_REPOSITORY: 'wem/auch-immer' };
+const KEINE_ANTWORT = { status: 1, stdout: '', stderr: 'HTTP 503: Service Unavailable\nBehalten: x' };
+const json = (wert) => ({ status: 0, stdout: JSON.stringify(wert), stderr: '' });
+
+/** Fährt ein Unterkommando; `gh` und `git` beantworten die Aufrufe. Gestartet werden darf nichts. */
+async function unterkommando(t, name, { gh, git = () => ({ status: 0 }), env = ENV }) {
+  const wurzel = mkdtempSync(join(tmpdir(), 'ci-pruefung-'));
+  t.after(() => rmSync(wurzel, { recursive: true, force: true }));
+  const aufrufe = [];
+  let text = '';
+  const exit = await laufen([name], {
+    wurzel,
+    env,
+    ausgabe: (stueck) => { text += stueck; },
+    starte: () => assert.fail('Ein Unterkommando startet keine Prüfung.'),
+    git,
+    gh: (...args) => {
+      aufrufe.push(args);
+      return gh(args);
+    },
+  });
+  const pfad = join(wurzel, GEDAECHTNIS_PFAD);
+  assert.doesNotMatch(text, /^Behalten:/m);
+  assert.ok(!text.includes(BERICHT_KOPF), 'ohne Prüfung kein Berichtsblock');
+  return { exit, text, aufrufe, datei: existsSync(pfad) ? readFileSync(pfad, 'utf-8') : null };
+}
+
+const lauf = (startedAt, updatedAt, attempt = 1) => ({ startedAt, updatedAt, attempt });
+const VORLAUF = lauf('2026-12-13T10:00:00Z', '2026-12-13T11:11:20Z');
+
+test('entscheidung: die Laufzeit des jüngsten grünen Laufs steht als erwartete Dauer am Zeilenanfang', async (t) => {
+  const aelter = lauf('2026-12-12T10:00:00Z', '2026-12-12T10:30:00Z');
+  const { exit, text, aufrufe } = await unterkommando(t, 'entscheidung', { gh: () => json([aelter, VORLAUF]) });
+  assert.equal(exit, 0);
+  assert.equal(text, 'Erwartete Dauer: 71 min\n');
+  assert.equal(aufrufe.length, 1);
+  const befehl = aufrufe[0].join(' ');
+  for (const teil of ['run list', '--repo wem/auch-immer', '--workflow pruefung.yml', '--status success', '--event push']) {
+    assert.ok(befehl.includes(teil), `${teil} fehlt in: ${befehl}`);
+  }
+});
+
+test('entscheidung: ein Neustart der roten Jobs misst nur diese und zählt nicht als Vorlauf', async (t) => {
+  const neustart = lauf('2026-12-13T12:00:00Z', '2026-12-13T12:05:00Z', 2);
+  assert.equal((await unterkommando(t, 'entscheidung', { gh: () => json([neustart, VORLAUF]) })).text, 'Erwartete Dauer: 71 min\n');
+});
+
+test('entscheidung: ohne Vorlauf und ohne Antwort von GitHub fehlt die Zeile, und der Exit-Code bleibt 0', async (t) => {
+  const faelle = {
+    'kein Vorlauf': { gh: () => json([]) },
+    'nur ein Neustart': { gh: () => json([{ ...VORLAUF, attempt: 2 }]) },
+    'unlesbare Zeiten': { gh: () => json([lauf('x', null)]) },
+    'GitHub antwortet nicht': { gh: () => KEINE_ANTWORT },
+    'gh fehlt': { gh: () => ({ status: null, stdout: null, stderr: null, error: new Error('spawnSync gh ENOENT') }) },
+    'keine JSON-Antwort': { gh: () => ({ status: 0, stdout: '<html>', stderr: '' }) },
+    'unerwartete Antwort': { gh: () => json({ message: 'x' }) },
+    'kein Repository': { gh: () => json([VORLAUF]), env: {} },
+  };
+  for (const [fall, umgebung] of Object.entries(faelle)) {
+    const { exit, text } = await unterkommando(t, 'entscheidung', umgebung);
+    assert.equal(exit, 0, fall);
+    assert.doesNotMatch(text, /^Erwartete Dauer:/m, fall);
+    assert.match(text, /^Dauer noch unbekannt — \S/, fall);
+  }
+});
+
+const VOLLAUF = '{"stand":"abc","ueberlebende":[]}';
+const artefakt = (id, felder = {}) => ({
+  id,
+  name: 'mutationsvollauf-backend',
+  expired: false,
+  created_at: `2026-12-${String(id).padStart(2, '0')}T10:00:00Z`,
+  ...felder,
+  workflow_run: { id: 100 + id, repository_id: 7, head_repository_id: 7, head_sha: `c${id}`, ...felder.workflow_run },
+});
+
+/** GitHub mit diesen Artefakten; der Download legt `inhalt` in den verlangten Ordner. */
+const github = (artefakte, { inhalt = VOLLAUF, download = { status: 0, stdout: '', stderr: '' } } = {}) => (args) => {
+  if (args[0] === 'api') return json({ artifacts: artefakte });
+  assert.deepEqual(args.slice(0, 2), ['run', 'download']);
+  if (download.status === 0 && inhalt !== null) {
+    writeFileSync(join(args[args.indexOf('--dir') + 1], 'mutationsvollauf-backend.json'), inhalt);
+  }
+  return download;
+};
+
+/** Git, in dem nur `commits` in origin/main enthalten sind. */
+const gitMit = (...commits) => (...args) => {
+  assert.deepEqual([args[0], args[1], args[3]], ['merge-base', '--is-ancestor', 'origin/main']);
+  return { status: commits.includes(args[2]) ? 0 : 1 };
+};
+
+test('gedaechtnis: das jüngste passende Artefakt landet am Ort des Gedächtnisses', async (t) => {
+  // 5 stammt aus einem Fork, dessen Zweig main heißt, 4 ist nicht veröffentlicht, 3 ist abgelaufen.
+  const artefakte = [
+    artefakt(1), artefakt(2), artefakt(3, { expired: true }), artefakt(4),
+    artefakt(5, { workflow_run: { head_repository_id: 8, head_branch: 'main' } }),
+  ];
+  const { exit, text, datei, aufrufe } = await unterkommando(t, 'gedaechtnis', {
+    gh: github(artefakte), git: gitMit('c1', 'c2', 'c3', 'c5'),
+  });
+  assert.equal(exit, 0);
+  assert.equal(datei, VOLLAUF);
+  assert.match(text, /c2/);
+  assert.ok(aufrufe[0].join(' ').includes('repos/wem/auch-immer/actions/artifacts?name=mutationsvollauf-backend'));
+  assert.ok(aufrufe[1].join(' ').startsWith('run download 102 --repo wem/auch-immer --name mutationsvollauf-backend --dir '));
+  assert.equal(existsSync(aufrufe[1].at(-1)), false, 'der Ordner des Downloads ist wieder weg');
+});
+
+test('gedaechtnis: ohne passendes Artefakt sagt der Schritt das, endet mit 0 und legt nichts ab', async (t) => {
+  const einArtefakt = [artefakt(2)];
+  const faelle = {
+    'fremdes Repository': { gh: github([artefakt(2, { workflow_run: { head_repository_id: 8 } })]) },
+    'gelöschtes Repository': { gh: github([artefakt(2, { workflow_run: { head_repository_id: null } })]) },
+    'Lauf unbekannt': { gh: github([{ ...artefakt(2), workflow_run: null }]) },
+    'Commit nicht in origin/main': { gh: github(einArtefakt), git: gitMit('c1') },
+    'Commit unbekannt': { gh: github(einArtefakt), git: () => ({ status: 128 }) },
+    'anderer Name': { gh: github([artefakt(2, { name: 'pruefergebnis-backend' })]) },
+    'keines vorhanden': { gh: github([]) },
+    'GitHub antwortet nicht': { gh: () => KEINE_ANTWORT },
+    'Download scheitert': { gh: github(einArtefakt, { download: KEINE_ANTWORT }) },
+    'Artefakt ohne die Datei': { gh: github(einArtefakt, { inhalt: null }) },
+    'Datei nicht lesbar': { gh: github(einArtefakt, { inhalt: '{ halb' }) },
+    'kein Repository': { gh: github(einArtefakt), env: {} },
+  };
+  for (const [fall, umgebung] of Object.entries(faelle)) {
+    const { exit, text, datei } = await unterkommando(t, 'gedaechtnis', umgebung);
+    assert.equal(exit, 0, fall);
+    assert.equal(datei, null, fall);
+    assert.match(text, /^Kein Gedächtnis des Vollaufs geladen — \S/, fall);
+  }
 });

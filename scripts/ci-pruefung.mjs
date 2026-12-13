@@ -3,6 +3,9 @@
  * ci-pruefung.mjs — Treiber der vollen Pruefung im Build-Dienst (Issue #2368, Plan #2363).
  *
  * Nutzung: node scripts/ci-pruefung.mjs <paket|frontend|backend|mutation-backend|mutation-frontend>
+ *          node scripts/ci-pruefung.mjs <entscheidung|gedaechtnis>
+ *
+ * Gestartet wird er von .github/workflows/pruefung.yml (Issue #2370).
  *
  * Im Build-Dienst laufen dieselben Pruefungen wie lokal bei `push main`, aber ohne das Kit: Es ist
  * nicht versioniert. Der Treiber liest die Kommandos aus `buildChecks` der versionierten Einstellung
@@ -18,14 +21,21 @@
  *
  * Passen Einstellung und Jobs nicht zusammen, laeuft nichts und der Exit-Code ist 1: Eine Pruefung,
  * die niemand faehrt, darf nicht wie eine gruene aussehen.
+ *
+ * Die beiden Unterkommandos pruefen nichts, sie lesen nur bei GitHub und enden immer mit 0:
+ * `entscheidung` nennt die erwartete Dauer (E15), `gedaechtnis` holt das Gedaechtnis des letzten
+ * Vollaufs auf `main` (E11). Was fehlt, sagen sie; es sperrt das Veroeffentlichen nicht.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const BERICHT_KOPF = 'Fuer den Abschlussbericht:';
 export const ERGEBNIS_PFAD = 'pruefergebnis/pruefergebnis.json';
+/** Wo `mutationspruefung.mjs` das Gedaechtnis des Backend-Vollaufs liest und schreibt. */
+export const GEDAECHTNIS_PFAD = '.claude/mutationsvollauf-backend.json';
 
 const CONFIG_PFAD = '.claude/workflow.config.json';
 const URSACHE_LAENGE = 500;
@@ -241,11 +251,105 @@ function berichtsblock(pruefungen) {
   ].join('\n');
 }
 
+// --- Unterkommandos ohne Pruefung ----------------------------------------------
+
+const WORKFLOW = 'pruefung.yml';
+const GEDAECHTNIS_ARTEFAKT = 'mutationsvollauf-backend';
+const GH_FRIST_MS = 120_000;
+
+/** Ein Aufruf von `gh`; wirft mit der ersten Zeile der Meldung, wenn er scheitert. */
+function ghLesen(gh, ...args) {
+  const { status, stdout, stderr, error } = gh(...args);
+  if (error || status !== 0) {
+    const grund = error?.message ?? (String(stderr ?? '').trim().split('\n')[0] || `Exit-Code ${status}`);
+    throw new Error(`GitHub antwortet nicht: ${grund}`);
+  }
+  return stdout;
+}
+
+/** Das Repository des Laufs; ohne Angabe riete `gh` es aus den Remotes. */
+function repository(env) {
+  if (!env.GITHUB_REPOSITORY) throw new Error('GITHUB_REPOSITORY ist nicht gesetzt');
+  return env.GITHUB_REPOSITORY;
+}
+
+/** Laufzeit in ms oder `NaN`. */
+const laufzeit = (lauf) => Date.parse(lauf.updatedAt) - Date.parse(lauf.startedAt);
+
+/**
+ * Die Laufzeit des juengsten gruenen Laufs als Zeile, die das Kit im Job `entscheidung` liest (E15).
+ * Ein Neustart der roten Jobs zaehlt nicht: Seine Startzeit ist die des Neustarts, gemessen waere
+ * nur der Rest.
+ */
+function dauerNennen({ gh, env }) {
+  const laeufe = JSON.parse(ghLesen(
+    gh, 'run', 'list', '--repo', repository(env), '--workflow', WORKFLOW,
+    '--status', 'success', '--event', 'push', '--limit', '20', '--json', 'attempt,startedAt,updatedAt',
+  ));
+  const [juengster] = laeufe
+    .filter((l) => l.attempt === 1 && laufzeit(l) > 0)
+    .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+  if (!juengster) throw new Error(`noch kein grüner Lauf von ${WORKFLOW}`);
+  return `Erwartete Dauer: ${Math.max(1, Math.round(laufzeit(juengster) / 60_000))} min`;
+}
+
+/**
+ * Ob das Artefakt aus einem Lauf dieses Repositorys ueber einen veroeffentlichten Stand stammt (E11).
+ * Der Zweigname genuegt nicht: Auch der Zweig eines Forks kann `main` heissen.
+ */
+function vertrauenswuerdig(artefakt, git) {
+  const lauf = artefakt.workflow_run;
+  return artefakt.name === GEDAECHTNIS_ARTEFAKT && !artefakt.expired
+    && Boolean(lauf?.head_sha) && Boolean(lauf.repository_id) && lauf.head_repository_id === lauf.repository_id
+    && git('merge-base', '--is-ancestor', lauf.head_sha, 'origin/main').status === 0;
+}
+
+/** Laedt das juengste passende Gedaechtnis des Vollaufs an seinen Ort. */
+function gedaechtnisHolen({ wurzel, gh, git, env }) {
+  const repo = repository(env);
+  const { artifacts } = JSON.parse(
+    ghLesen(gh, 'api', `repos/${repo}/actions/artifacts?name=${GEDAECHTNIS_ARTEFAKT}&per_page=100`),
+  );
+  const artefakt = artifacts
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    .find((a) => vertrauenswuerdig(a, git));
+  if (!artefakt) throw new Error(`kein Artefakt ${GEDAECHTNIS_ARTEFAKT} aus einem Lauf dieses Repositorys über origin/main`);
+
+  const { id, head_sha: commit } = artefakt.workflow_run;
+  const ordner = mkdtempSync(join(tmpdir(), 'gedaechtnis-'));
+  try {
+    ghLesen(gh, 'run', 'download', String(id), '--repo', repo, '--name', GEDAECHTNIS_ARTEFAKT, '--dir', ordner);
+    const inhalt = readFileSync(join(ordner, basename(GEDAECHTNIS_PFAD)), 'utf-8');
+    JSON.parse(inhalt);
+    mkdirSync(join(wurzel, dirname(GEDAECHTNIS_PFAD)), { recursive: true });
+    writeFileSync(join(wurzel, GEDAECHTNIS_PFAD), inhalt);
+  } finally {
+    rmSync(ordner, { recursive: true, force: true });
+  }
+  return `Gedächtnis des Vollaufs geladen: Commit ${commit}, Lauf ${id}.`;
+}
+
+/** Je Unterkommando, was es tut und womit es beginnt, wenn daraus nichts wird. */
+const UNTERKOMMANDOS = {
+  entscheidung: { fahre: dauerNennen, sonst: 'Dauer noch unbekannt' },
+  gedaechtnis: { fahre: gedaechtnisHolen, sonst: 'Kein Gedächtnis des Vollaufs geladen' },
+};
+
+function unterkommandoFahren({ fahre, sonst }, umgebung) {
+  try {
+    return fahre(umgebung);
+  } catch (err) {
+    return `${sonst} — ${err.message}`;
+  }
+}
+
+// --- Ablauf ---------------------------------------------------------------------
+
 /** Was vor der ersten Pruefung feststehen muss; wirft mit Grund. */
 function vorbereiten(argv, { wurzel, git }) {
   const [job] = argv;
   if (!Object.hasOwn(JOBS, job ?? '')) {
-    throw new Error(`Unbekannter Job '${job ?? ''}'. Erlaubt: ${Object.keys(JOBS).join(', ')}.`);
+    throw new Error(`Unbekannter Job '${job ?? ''}'. Erlaubt: ${[...Object.keys(JOBS), ...Object.keys(UNTERKOMMANDOS)].join(', ')}.`);
   }
   // Ein liegengebliebenes Ergebnis saehe nach einem Abbruch aus wie das dieses Laufs.
   if (JOBS[job].board) rmSync(join(wurzel, ERGEBNIS_PFAD), { force: true });
@@ -262,13 +366,20 @@ function vorbereiten(argv, { wurzel, git }) {
 
 /**
  * Faehrt einen Job und liefert den Exit-Code. `umgebung` speist in Tests `wurzel`, `ausgabe`
- * (Schreiben), `git` (wie `spawnSync`) und `starte` (Prozessstart, Form wie `starten`) ein.
+ * (Schreiben), `git` und `gh` (wie `spawnSync`), `env` und `starte` (Prozessstart, Form wie
+ * `starten`) ein.
  */
 export async function laufen(argv, umgebung = {}) {
   const wurzel = umgebung.wurzel ?? process.cwd();
   const log = protokoll(umgebung.ausgabe ?? ((text) => process.stdout.write(text)));
   const git = umgebung.git ?? ((...args) => spawnSync('git', args, { cwd: wurzel, encoding: 'utf-8' }));
   const starte = umgebung.starte ?? starten;
+
+  if (Object.hasOwn(UNTERKOMMANDOS, argv[0] ?? '')) {
+    const gh = umgebung.gh ?? ((...args) => spawnSync('gh', args, { cwd: wurzel, encoding: 'utf-8', timeout: GH_FRIST_MS }));
+    log.zeile(unterkommandoFahren(UNTERKOMMANDOS[argv[0]], { wurzel, gh, git, env: umgebung.env ?? process.env }));
+    return 0;
+  }
 
   let auftrag;
   try {
