@@ -67,9 +67,12 @@ public class PatAuthenticationFilter extends OncePerRequestFilter {
     filterChain.doFilter(request, response);
   }
 
-  /** {@code AUTH_PAT} für jedes Token, {@code AUTH_PAT_UNBOUND} nur ohne Board-Bindung (#836). */
+  /**
+   * {@code AUTH_PAT} für jedes Token, {@code AUTH_PAT_UNBOUND} nur ohne Board-Bindung (#836) — und
+   * nie für den Zugang der Prüfung, auch nicht bei unvollständiger Bindung (Issue #2364).
+   */
   private static List<SimpleGrantedAuthority> authorities(KanbanPrincipal principal) {
-    if (principal.isBound()) {
+    if (principal.isBound() || principal.pruefZugang()) {
       return List.of(new SimpleGrantedAuthority(AUTHORITY));
     }
     return List.of(

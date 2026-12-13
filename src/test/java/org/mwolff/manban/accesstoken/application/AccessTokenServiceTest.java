@@ -1436,6 +1436,47 @@ class AccessTokenServiceTest {
   }
 
   @Test
+  void resolveBinding_setztPruefZugang_fuerTokenDerArtPruefung() {
+    // Given
+    when(crypto.hash("tk_pruef")).thenReturn("hash");
+    when(tokens.findByTokenHash("hash"))
+        .thenReturn(
+            Optional.of(
+                new AccessToken(
+                    4L,
+                    1L,
+                    5L,
+                    20L,
+                    "Build",
+                    "hash",
+                    "Build",
+                    FIXED,
+                    null,
+                    false,
+                    AccessTokenArt.PRUEFUNG)));
+
+    // When
+    Optional<KanbanPrincipal> principal = service.resolveBinding("tk_pruef");
+
+    // Then
+    assertThat(principal)
+        .contains(new KanbanPrincipal(1L, 4L, 5L, 20L, "Build", false, false, true));
+  }
+
+  @Test
+  void resolveBinding_laesstPruefZugangUnset_fuerAndereArten() {
+    // Given
+    when(crypto.hash("tk_kit")).thenReturn("hash-kit");
+    when(crypto.hash("tk")).thenReturn("hash");
+    when(tokens.findByTokenHash("hash-kit")).thenReturn(Optional.of(kitZugang(4L)));
+    when(tokens.findByTokenHash("hash")).thenReturn(Optional.of(token(3L, 1L, false)));
+
+    // When / Then
+    assertThat(service.resolveBinding("tk_kit").orElseThrow().pruefZugang()).isFalse();
+    assertThat(service.resolveBinding("tk").orElseThrow().pruefZugang()).isFalse();
+  }
+
+  @Test
   void resolveBinding_laesstKitZugangUnset_fuerTokenDerArtStandard() {
     // Given
     when(crypto.hash("tk")).thenReturn("hash");

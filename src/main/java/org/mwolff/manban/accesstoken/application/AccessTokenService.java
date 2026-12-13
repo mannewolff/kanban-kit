@@ -539,7 +539,8 @@ public class AccessTokenService {
                   t.boardId(),
                   t.displayName(),
                   t.art() == AccessTokenArt.APP,
-                  t.art() == AccessTokenArt.KIT);
+                  t.art() == AccessTokenArt.KIT,
+                  t.art() == AccessTokenArt.PRUEFUNG);
             });
   }
 

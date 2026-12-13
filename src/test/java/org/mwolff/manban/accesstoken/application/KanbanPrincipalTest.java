@@ -36,4 +36,26 @@ class KanbanPrincipalTest {
     // Given / When / Then
     assertThat(new KanbanPrincipal(1L, 2L, 5L, 10L, "App", true).appZugang()).isTrue();
   }
+
+  @Test
+  void pruefZugang_isFalse_whenConstructedWithThePreviousParameters() {
+    // Given / When / Then: bestehende Aufrufer bleiben unverändert (Issue #2364).
+    assertThat(new KanbanPrincipal(1L, 2L, 5L, 10L, "Token").pruefZugang()).isFalse();
+    assertThat(new KanbanPrincipal(1L, 2L, 5L, 10L, "App", true).pruefZugang()).isFalse();
+    assertThat(new KanbanPrincipal(1L, 2L, 5L, 10L, "Kit", false, true).pruefZugang()).isFalse();
+  }
+
+  @Test
+  void kitZugang_isKept_whenConstructedWithThePreviousParameters() {
+    // Given / When / Then
+    assertThat(new KanbanPrincipal(1L, 2L, 5L, 10L, "Kit", false, true).kitZugang()).isTrue();
+  }
+
+  @Test
+  void pruefZugang_isKept_whenGivenExplicitly() {
+    // Given / When / Then
+    assertThat(
+            new KanbanPrincipal(1L, 2L, 5L, 10L, "Build-Dienst", false, false, true).pruefZugang())
+        .isTrue();
+  }
 }

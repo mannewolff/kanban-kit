@@ -239,6 +239,21 @@ class KitStrictnessFilterTest {
     verify(chain).doFilter(request, response);
   }
 
+  /** Der Zugang der Prüfung darf keine Einstellung des Projekts ändern (Issue #2364). */
+  @Test
+  void pruefZugang_beideKopfzeilenBleibenOhneWirkung() throws Exception {
+    authentifiziere(
+        new KanbanPrincipal(1L, 2L, PROJECT_ID, 3L, "Build-Dienst", false, false, true));
+    header("strict");
+    reviewHeader("true");
+
+    filter.doFilter(request, response, chain);
+
+    verify(writer, never()).reportStrictness(anyLong(), anyString());
+    verify(reviewWriter, never()).reportReviewBeforeReady(anyLong(), anyBoolean());
+    verify(chain).doFilter(request, response);
+  }
+
   private void reviewHeader(@Nullable String wert) {
     when(request.getHeader(KitStrictnessFilter.REVIEW_HEADER)).thenReturn(wert);
   }
@@ -248,9 +263,12 @@ class KitStrictnessFilterTest {
   }
 
   private static void authentifiziereMitToken(@Nullable Long projectId) {
+    authentifiziere(new KanbanPrincipal(1L, 2L, projectId, projectId == null ? null : 3L, "kit"));
+  }
+
+  private static void authentifiziere(KanbanPrincipal principal) {
     var authentication = new UsernamePasswordAuthenticationToken(1L, null, List.of());
-    authentication.setDetails(
-        new KanbanPrincipal(1L, 2L, projectId, projectId == null ? null : 3L, "kit"));
+    authentication.setDetails(principal);
     SecurityContextHolder.getContext().setAuthentication(authentication);
   }
 }

@@ -24,7 +24,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *
  * <p>Eine Meldung gehört zu dem Projekt, an das das Zugriffs-Token gebunden ist ({@link
  * KanbanPrincipal#projectId()}). Anfragen per Session-Cookie und mit ungebundenem Token zählen
- * nicht. Der Wert wird getrimmt und kleingeschrieben; nur {@code light}, {@code normal} und {@code
+ * nicht, ebenso wenig der Zugang der Prüfung: Er darf keine Einstellung des Projekts ändern (Issue
+ * #2364). Der Wert wird getrimmt und kleingeschrieben; nur {@code light}, {@code normal} und {@code
  * strict} gelten, alles andere wird übergangen und der bisherige Wert bleibt. Ein fehlender Header
  * ändert ebenfalls nichts.
  *
@@ -108,10 +109,15 @@ public class KitStrictnessFilter extends OncePerRequestFilter {
     return erlaubt.contains(wert) ? wert : null;
   }
 
-  /** Das Projekt eines gebundenen Zugriffs-Tokens der laufenden Anfrage, sonst {@code null}. */
+  /**
+   * Das Projekt eines gebundenen Zugriffs-Tokens der laufenden Anfrage, sonst {@code null}; auch
+   * beim Zugang der Prüfung {@code null}.
+   */
   private static @Nullable Long gebundenesProjekt() {
     Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-    if (authentication != null && authentication.getDetails() instanceof KanbanPrincipal p) {
+    if (authentication != null
+        && authentication.getDetails() instanceof KanbanPrincipal p
+        && !p.pruefZugang()) {
       return p.projectId();
     }
     return null;
