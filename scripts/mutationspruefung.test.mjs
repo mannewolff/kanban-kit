@@ -58,6 +58,8 @@ import {
   zeileGeaendertLeser,
   sperrZeile,
   kartenAntwort,
+  boardBetrieb,
+  vermerkeGelten,
 } from './mutationspruefung.mjs';
 
 const HIER = dirname(fileURLToPath(import.meta.url));
@@ -677,6 +679,7 @@ function kartenDoppel({ ueberfaellig = [], fehler = null, liegezeitFehler = null
   return { karten, auftraege };
 }
 
+/** `env` ist leer, damit das Urteil der Tests nicht davon abhaengt, ob sie lokal oder im Build-Dienst laufen. */
 function sammelLauf(argv, wurzel, gitAntworten = {}, starte = undefined, extra = {}) {
   const zeilen = [];
   const aufrufe = [];
@@ -684,6 +687,7 @@ function sammelLauf(argv, wurzel, gitAntworten = {}, starte = undefined, extra =
   const code = laufen(argv, {
     karten: doppel.karten,
     cwd: wurzel,
+    env: {},
     git: gitDoppel({
       'merge-base HEAD origin/main': OK('1a2b3c4\n'),
       'diff --name-status -z 1a2b3c4': OK(''),
@@ -1228,7 +1232,7 @@ test('laufen: ein Ueberlebender in einer nicht beruehrten Datei endet gruen und 
  * deckende Tests unveraendert sind: hier ueber einen Sammeltest, der seine Quelle per fester
  * Zuordnung hereinzieht, ohne Gedaechtnisdatei (dann entfaellt die vierte Bedingung).
  */
-function vermerkUeberSammeltest(seite, quellPfad, testPfad, gitExtra, starteFn, vorbereiten = () => {}) {
+function vermerkUeberSammeltest(seite, quellPfad, testPfad, gitExtra, starteFn, vorbereiten = () => {}, extra = {}, optionen = {}) {
   return mitProjekt((wurzel) => {
     mkdirSync(join(wurzel, 'scripts'), { recursive: true });
     writeFileSync(join(wurzel, 'scripts', 'mutationszuordnung.json'), JSON.stringify({ [testPfad]: [quellPfad] }));
@@ -1237,8 +1241,8 @@ function vermerkUeberSammeltest(seite, quellPfad, testPfad, gitExtra, starteFn, 
       'diff --name-status -z 1a2b3c4': OK(`M\0${testPfad}\0`),
       [`diff -U0 1a2b3c4 -- ${quellPfad}`]: OK(''),
       ...gitExtra,
-    }, starteFn(wurzel));
-  });
+    }, starteFn(wurzel), extra);
+  }, optionen);
 }
 
 test('laufen: ein greifender Altlast-Vermerk laesst gruen enden und zaehlt als getoetet (E4)', () => {
@@ -3116,4 +3120,227 @@ test('Ausgabe-Limit: ohne ENOBUFS bleibt die Meldung ueber den fehlenden Bericht
   assert.equal(code, 1);
   assert.match(text, /keinen Bericht unter target\/pit-reports-vollauf\/mutations\.xml hinterlassen \(Rückgabewert 143\)/);
   assert.doesNotMatch(text, /zu großer Ausgabe/);
+});
+
+// --- Betrieb ohne Board (Issue #2365) ---------------------------------------------------
+
+const PULL_REQUEST = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request' };
+const OHNE_BOARD = { ...PULL_REQUEST, PRUEFUNG_OHNE_BOARD: '1' };
+const AUSSERHALB_PULL_REQUEST = {
+  lokal: {},
+  'lokal mit vorgetäuschtem Ereignis': { GITHUB_EVENT_NAME: 'pull_request' },
+  Push: { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push' },
+  'Start von Hand': { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch' },
+  'pull_request_target': { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request_target' },
+};
+const SERVICE_GANZ_GEAENDERT = {
+  ...GEAENDERT_SERVICE,
+  [`diff -U0 1a2b3c4 -- ${CARD_SERVICE}`]: OK('@@ -1,3000 +1,3000 @@\n'),
+};
+
+test('boardBetrieb: nicht gesetzt oder leer heisst Betrieb mit Board, auch im Pull Request', () => {
+  for (const env of [{}, { PRUEFUNG_OHNE_BOARD: '' }, PULL_REQUEST, { ...PULL_REQUEST, PRUEFUNG_OHNE_BOARD: '' }]) {
+    assert.deepEqual(boardBetrieb(env), { ohneBoard: false, fehler: null });
+  }
+});
+
+test('boardBetrieb: 1 gilt nur im Pull Request bei GitHub', () => {
+  assert.deepEqual(boardBetrieb(OHNE_BOARD), { ohneBoard: true, fehler: null });
+  for (const [name, env] of Object.entries(AUSSERHALB_PULL_REQUEST)) {
+    const { ohneBoard, fehler } = boardBetrieb({ ...env, PRUEFUNG_OHNE_BOARD: '1' });
+    assert.equal(ohneBoard, false, name);
+    assert.match(fehler, /PRUEFUNG_OHNE_BOARD=1 gilt nur in Pull Requests/, name);
+  }
+});
+
+test('boardBetrieb: jeder andere Wert ist auch im Pull Request ein Fehler', () => {
+  for (const wert of ['0', 'true', 'ja', ' 1', ' ']) {
+    const { ohneBoard, fehler } = boardBetrieb({ ...PULL_REQUEST, PRUEFUNG_OHNE_BOARD: wert });
+    assert.equal(ohneBoard, false, wert);
+    assert.ok(fehler.includes(`PRUEFUNG_OHNE_BOARD='${wert}'`), wert);
+  }
+});
+
+test('Ohne Board: lokal, beim Push und beim Start von Hand endet jedes Unterkommando mit 1, bevor es misst', () => {
+  const aufrufe = [
+    ['aenderung', 'backend'], ['aenderung', 'backend', '--stufe', 'push'], ['aenderung', 'frontend'],
+    ['vollauf', 'backend'], ['vollauf', 'frontend'], ['zuordnung', 'backend'],
+  ];
+  for (const [name, env] of Object.entries(AUSSERHALB_PULL_REQUEST)) {
+    for (const argv of aufrufe) {
+      const lauf = mitProjekt((wurzel) =>
+        sammelLauf(argv, wurzel, {}, undefined, { env: { ...env, PRUEFUNG_OHNE_BOARD: '1' } }));
+      assert.equal(lauf.code, 1, `${name}: ${argv.join(' ')}`);
+      assert.match(lauf.text, /PRUEFUNG_OHNE_BOARD=1 gilt nur in Pull Requests/);
+      assert.deepEqual(lauf.aufrufe, []);
+      assert.deepEqual(lauf.kartenAuftraege, []);
+    }
+  }
+});
+
+test('Ohne Board: ein anderer Wert als 1 endet mit 1, bevor gemessen wird', () => {
+  const { code, text, aufrufe } = mitProjekt((wurzel) =>
+    sammelLauf(['vollauf', 'backend'], wurzel, {}, undefined, { env: { ...PULL_REQUEST, PRUEFUNG_OHNE_BOARD: 'true' } }));
+  assert.equal(code, 1);
+  assert.match(text, /PRUEFUNG_OHNE_BOARD='true'/);
+  assert.deepEqual(aufrufe, []);
+});
+
+test('Ohne Board: vollauf backend ueber der Sperrschwelle ist gruen, ohne Kartenmodul, und nennt die Stellen', () => {
+  const { code, text, kartenAuftraege, datei } = mitProjekt((wurzel) => ({
+    ...sammelLauf(['vollauf', 'backend'], wurzel, {}, pitDoppel(wurzel, pitBericht(17, 3)), { env: OHNE_BOARD }),
+    datei: durchlassDatei(wurzel),
+  }));
+  assert.equal(code, 0);
+  assert.deepEqual(kartenAuftraege, []);
+  assert.match(text, /Liegezeit: nicht geprüft, Lauf ohne Board-Zugang/);
+  assert.match(text, /Karten: nicht geprüft, Lauf ohne Board-Zugang/);
+  assert.match(text, /Durchgelassene Stellen ohne Karte \(3\):\n {2}src\/main\/java\/.*CardService\.java:2000 — MathMutator: Replaced addition/);
+  assert.ok(!text.includes('Für den Abschlussbericht'));
+  assert.equal(datei, null);
+});
+
+test('Ohne Board: vollauf backend unter der Sperrschwelle bleibt rot', () => {
+  const { code, text, kartenAuftraege } = mitProjekt((wurzel) =>
+    sammelLauf(['vollauf', 'backend'], wurzel, {}, pitDoppel(wurzel, pitBericht(79, 21)), { env: OHNE_BOARD }));
+  assert.equal(code, 1);
+  assert.deepEqual(kartenAuftraege, []);
+  assert.match(text, /Sperrschwelle 80 % unterschritten: hält an/);
+  assert.match(text, /Liegezeit: nicht geprüft, Lauf ohne Board-Zugang/);
+  assert.ok(!text.includes('Durchgelassene Stellen ohne Karte'));
+});
+
+test('Ohne Board: vollauf backend ohne Bericht bleibt rot', () => {
+  const { code, text, kartenAuftraege } = mitProjekt((wurzel) =>
+    sammelLauf(['vollauf', 'backend'], wurzel, {}, pitDoppel(wurzel, null, 1), { env: OHNE_BOARD }));
+  assert.equal(code, 1);
+  assert.deepEqual(kartenAuftraege, []);
+  assert.match(text, /keinen Bericht/);
+  assert.match(text, /Liegezeit: nicht geprüft, Lauf ohne Board-Zugang/);
+});
+
+test('Ohne Board: aenderung backend urteilt an der Sperrschwelle wie sonst', () => {
+  const laufMit = (getoetet, ueberlebt) => mitProjekt((wurzel) =>
+    sammelLauf(['aenderung', 'backend'], wurzel, SERVICE_GANZ_GEAENDERT,
+      pitDoppel(wurzel, pitBericht(getoetet, ueberlebt)), { env: OHNE_BOARD }));
+  const gruen = laufMit(17, 3);
+  assert.equal(gruen.code, 0);
+  assert.deepEqual(gruen.kartenAuftraege, []);
+  assert.match(gruen.text, /Karten: nicht geprüft, Lauf ohne Board-Zugang/);
+  assert.match(gruen.text, /Durchgelassene Stellen ohne Karte \(3\)/);
+  const rot = laufMit(79, 21);
+  assert.equal(rot.code, 1);
+  assert.deepEqual(rot.kartenAuftraege, []);
+});
+
+test('Ohne Board: auch ohne beruehrte Datei sagt die Aenderungspruefung, was sie nicht prueft', () => {
+  const { code, text } = mitProjekt((wurzel) =>
+    sammelLauf(['aenderung', 'frontend'], wurzel, {}, undefined, { env: OHNE_BOARD }));
+  assert.equal(code, 0);
+  assert.match(text, /Karten: nicht geprüft, Lauf ohne Board-Zugang/);
+});
+
+test('Mit Board im Pull Request: ohne die Variable bleibt ein fehlendes Token rot', () => {
+  const fehler = 'Kein Board-Token: TBX_TOKEN setzen oder per `tbx auth login` anmelden.';
+  const liegezeit = kartenDoppel({ liegezeitFehler: fehler });
+  const schreiben = kartenDoppel({ fehler });
+  for (const doppel of [liegezeit, schreiben]) {
+    const { code, text } = mitProjekt((wurzel) =>
+      sammelLauf(['vollauf', 'backend'], wurzel, {}, pitDoppel(wurzel, pitBericht(17, 3)), {
+        env: PULL_REQUEST, karten: doppel.karten,
+      }));
+    assert.equal(code, 1);
+    assert.match(text, /Board-Fehler: Kein Board-Token/);
+  }
+});
+
+// --- Gedaechtnis fehlt im Build-Dienst (Issue #2365) --------------------------------------
+
+const BUILD_DIENST = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push' };
+const OHNE_GEDAECHTNIS = /Ohne Gedächtnis des letzten Vollaufs geprüft/;
+
+const VERMERKTE_JAVA_QUELLE = [
+  'package org.mwolff.manban.card.application;', //                              1
+  'class CardService {', //                                                      2
+  '  int zaehle(int n) {', //                                                    3
+  '    // Mutations-Altlast: äquivalenter Grenzfall (#1213, 2026-09-25)', //     4
+  '    return n + 1;', //                                                        5
+].join('\n');
+/** Vier getoetete Mutanten und ein Ueberlebender an der vermerkten Zeile 5. */
+const VERMERKTER_PIT_BERICHT = pitBericht(4, 1).replace('<lineNumber>2000</lineNumber>', '<lineNumber>5</lineNumber>');
+
+/** Die Quote (80 % bzw. 100 %) laesst beide Faelle durch, die Zaehlung zeigt, ob der Vermerk trug. */
+function vermerkterLauf(env, optionen = {}) {
+  return vermerkUeberSammeltest(
+    'backend', CARD_SERVICE, 'src/test/java/org/mwolff/manban/card/application/SammelTest.java', {},
+    (wurzel) => pitDoppel(wurzel, VERMERKTER_PIT_BERICHT),
+    (wurzel) => javaAblegen(wurzel, CARD_SERVICE, VERMERKTE_JAVA_QUELLE),
+    { env }, optionen,
+  );
+}
+
+test('Gedaechtnis fehlt: im Build-Dienst traegt kein Altlast-Vermerk, die Ausgabe sagt warum', () => {
+  for (const env of [BUILD_DIENST, PULL_REQUEST]) {
+    const { code, text, kartenAuftraege } = vermerkterLauf(env);
+    assert.equal(code, 0);
+    assert.match(text, OHNE_GEDAECHTNIS);
+    assert.match(text, /Altlast-Vermerke gelten/);
+    assert.match(text, /4 getötet, 1 überlebt/);
+    assert.match(text, /Quote 80,00 %/);
+    assert.deepEqual(kartenAuftraege.map((a) => a.stellen.map((s) => s.zeile)), [[5]]);
+  }
+});
+
+test('Gedaechtnis nicht lesbar: im Build-Dienst gilt es wie ein fehlendes', () => {
+  const { text } = vermerkterLauf(BUILD_DIENST, { vollaufRoh: { backend: '{ kaputt' } });
+  assert.match(text, OHNE_GEDAECHTNIS);
+  assert.match(text, /4 getötet, 1 überlebt/);
+});
+
+test('Gedaechtnis fehlt: lokal traegt der Vermerk wie bisher', () => {
+  const { code, text } = vermerkterLauf({});
+  assert.equal(code, 0);
+  assert.ok(!OHNE_GEDAECHTNIS.test(text));
+  assert.match(text, /5 getötet \(davon 1 mit Altlast-Vermerk\), 0 überlebt/);
+});
+
+test('Gedaechtnis vorhanden: der Vermerk traegt lokal und im Build-Dienst', () => {
+  const vollauf = { mutanten: [{ datei: F, zeile: 3, mutator: 'ConditionalExpression' }] };
+  for (const env of [{}, BUILD_DIENST]) {
+    const gelten = vermerkeGelten({ env, seite: 'backend', vollauf });
+    assert.equal(gelten, true);
+    assert.equal(auswertenMit({ vollauf, vermerkeGelten: gelten }).zaehlung.vermerkt, 1);
+
+    const { code, text } = vermerkterLauf(env, {
+      vollauf: { backend: { mutanten: [{ datei: CARD_SERVICE, zeile: 5, mutator: 'MathMutator' }] } },
+    });
+    assert.equal(code, 0);
+    assert.ok(!OHNE_GEDAECHTNIS.test(text));
+  }
+});
+
+test('vermerkeGelten: nur Backend im Build-Dienst ohne Gedaechtnis nimmt dem Vermerk die Wirkung', () => {
+  assert.equal(vermerkeGelten({ env: BUILD_DIENST, seite: 'backend', vollauf: null }), false);
+  assert.equal(vermerkeGelten({ env: BUILD_DIENST, seite: 'frontend', vollauf: null }), true);
+  assert.equal(vermerkeGelten({ env: {}, seite: 'backend', vollauf: null }), true);
+  const ergebnis = auswertenMit({ vollauf: null, vermerkeGelten: false });
+  assert.equal(ergebnis.zaehlung.vermerkt, 0);
+  assert.equal(ergebnis.haltende.length, 1);
+  assert.match(ergebnis.haltende[0].vermerkGrund, /ohne Gedächtnis/);
+});
+
+test('Gedaechtnis fehlt: Frontend und Vollauf bleiben im Build-Dienst wie bisher', () => {
+  const frontend = vermerkUeberSammeltest('frontend', F, 'frontend/src/lib/sammel.test.ts', {},
+    (wurzel) => strykerDoppel(wurzel, VERMERKTER_BERICHT), () => {}, { env: BUILD_DIENST });
+  assert.equal(frontend.code, 0);
+  assert.ok(!OHNE_GEDAECHTNIS.test(frontend.text));
+  assert.match(frontend.text, /mit Altlast-Vermerk/);
+
+  const vollauf = mitProjekt((wurzel) => {
+    javaAblegen(wurzel, CARD_SERVICE, VERMERKTE_JAVA_QUELLE);
+    return sammelLauf(['vollauf', 'backend'], wurzel, {}, pitDoppel(wurzel, VERMERKTER_PIT_BERICHT), { env: BUILD_DIENST });
+  });
+  assert.equal(vollauf.code, 0);
+  assert.ok(!OHNE_GEDAECHTNIS.test(vollauf.text));
+  assert.match(vollauf.text, /5 getötet \(davon 1 mit Altlast-Vermerk\)/);
 });

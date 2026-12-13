@@ -15,6 +15,9 @@
  *    die Ausgabe endet mit dem Block fuer den Abschlussbericht von `push main`; derselbe Inhalt
  *    steht in `.claude/abdeckungsdurchlass.json` (E10).
  *
+ * In Pull Requests ohne Board-Zugang entfallen Liegezeit und Karten, die Schwellen urteilen
+ * unveraendert (`boardBetrieb` in der Mutationspruefung, Issue #2365).
+ *
  * Geaendert heisst wie in der Mutationspruefung: seit `git merge-base HEAD origin/<main>`. Laesst
  * sich der Anker nicht aufloesen, gilt jede Zeile als geaendert — "mehr pruefen, nie weniger".
  */
@@ -26,9 +29,11 @@ import { fileURLToPath } from 'node:url';
 import { kartenTitel } from './mutationskarten.mjs';
 import {
   ankerBestimmen,
+  boardBetrieb,
   geaenderteDateien,
   kartenAuftrag,
   kartenProzess,
+  ohneBoardZeilen,
   prozentText,
   standLesen,
   zeileGeaendertLeser,
@@ -253,7 +258,7 @@ function berichtVeraltet(git, sitzungStart) {
 
 /**
  * Das Urteil; Rueckgabe ist der Exitcode. `umgebung` speist wie in der Mutationspruefung Git, das
- * Lesen von Dateien, das Kartenmodul, die Uhr und die Ausgabe ein.
+ * Lesen von Dateien, das Kartenmodul, die Uhr, die Umgebungsvariablen (`env`) und die Ausgabe ein.
  */
 export function laufen(umgebung = {}) {
   const wurzel = umgebung.cwd ?? process.cwd();
@@ -267,12 +272,14 @@ export function laufen(umgebung = {}) {
     }
   });
   const git = umgebung.git ?? ((...args) => spawnSync('git', args, { cwd: wurzel, encoding: 'utf-8' }));
-  const karten = umgebung.karten ?? kartenProzess(wurzel);
   const zeilen = ['Abdeckungsprüfung Backend'];
   const ende = (code, ...schluss) => {
     ausgabe(`${[...zeilen, ...schluss, `Ergebnis: ${code === 0 ? 'grün' : 'rot'}`].join('\n')}\n`);
     return code;
   };
+
+  const betrieb = boardBetrieb(umgebung.env ?? process.env);
+  if (betrieb.fehler) return ende(1, betrieb.fehler);
 
   const roh = liesDatei(BERICHT_PFAD);
   const bericht = roh === null ? null : berichtLesen(roh);
@@ -297,6 +304,9 @@ export function laufen(umgebung = {}) {
   const schwellenRot = !erreicht(bericht.zeilen, SPERRSCHWELLE_GESAMT)
     || !erreicht(bericht.zweige, SPERRSCHWELLE_GESAMT)
     || !erreicht(geaendert, SPERRSCHWELLE_GEAENDERT);
+  if (betrieb.ohneBoard) return ende(schwellenRot ? 1 : 0, ...ohneBoardZeilen(schwellenRot ? [] : stellen));
+
+  const karten = umgebung.karten ?? kartenProzess(wurzel);
   const liegezeit = liegezeitPruefen(karten);
   zeilen.push(...liegezeit.zeilen);
   if (schwellenRot || liegezeit.rot) return ende(1);
