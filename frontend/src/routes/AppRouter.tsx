@@ -8,7 +8,11 @@ import { BrowserRouter } from 'react-router-dom'
  * ausgenommen („React-Bootstrap ohne Logik") und wird von keinem Test geladen — eine Einstellung des
  * Routers könnte dort unbemerkt wegfallen. Die Tests der Adressen und Wege laufen in diesem Baustein
  * und prüfen damit, was ausgeliefert wird.
+ *
+ * <p>`useTransitions={false}` (E3): Linie 7 hielte sonst beim Seitenwechsel die alte Seite sichtbar,
+ * bis die neue geladen ist, obwohl die Adresse schon gewechselt hat. So erscheint sofort die
+ * Ladeanzeige.
  */
 export function AppRouter({ children }: Readonly<{ children: ReactNode }>) {
-  return <BrowserRouter>{children}</BrowserRouter>
+  return <BrowserRouter useTransitions={false}>{children}</BrowserRouter>
 }

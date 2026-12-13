@@ -1277,3 +1277,43 @@ test('die echte Ausnahmeliste ist gueltiges JSON und formgueltig', () => {
   assert.ok(roh._hinweis);
   assert.deepEqual(ausnahmenLesen(text).formfehler, []);
 });
+
+// --- React Router ohne Ausnahme (Issue #2359, Plan #2357 E6) ----------------
+
+// Linie 6 traegt CVE-2026-139998 ohne Korrektur, Linie 7 ist erst ab 7.18.5 frei von allen vier Luecken.
+const ROUTER_MINDESTFASSUNG = [7, 18, 5];
+const ROUTER_KENNUNGEN = ['CVE-2026-139994', 'CVE-2026-139995', 'CVE-2026-139996', 'CVE-2026-139998'];
+
+function fassungMindestens(fassung, mindestens) {
+  // Eine Vorabfassung wie 7.18.5-pre.0 liegt vor der Korrektur und zaehlt deshalb nicht.
+  const treffer = /^(\d+)\.(\d+)\.(\d+)$/.exec(fassung);
+  if (!treffer) return false;
+  const teile = treffer.slice(1).map(Number);
+  const stelle = teile.findIndex((teil, i) => teil !== mindestens[i]);
+  return stelle === -1 || teile[stelle] > mindestens[stelle];
+}
+
+test('Szenario: Die Sicherheitsprüfung gibt die Auslieferung frei', () => {
+  const sperrdatei = JSON.parse(readFileSync(join(HIER, '..', 'frontend', 'package-lock.json'), 'utf-8'));
+  for (const name of ['react-router', 'react-router-dom']) {
+    // Auch verschachtelte Vorkommen (node_modules/x/node_modules/react-router) zaehlen.
+    const vorkommen = Object.entries(sperrdatei.packages).filter(
+      ([pfad]) => pfad === `node_modules/${name}` || pfad.endsWith(`/node_modules/${name}`),
+    );
+    assert.ok(vorkommen.length > 0, `${name} fehlt in frontend/package-lock.json`);
+    for (const [pfad, { version }] of vorkommen) {
+      assert.ok(
+        fassungMindestens(version, ROUTER_MINDESTFASSUNG),
+        `${pfad} steht auf ${version}, noetig ist mindestens ${ROUTER_MINDESTFASSUNG.join('.')}`,
+      );
+    }
+  }
+
+  const { ausnahmen: eintraege } = JSON.parse(readFileSync(join(HIER, 'sicherheitsausnahmen.json'), 'utf-8'));
+  const zumRouter = eintraege.filter(
+    ({ kennung, ziel, begruendung }) =>
+      ROUTER_KENNUNGEN.includes(kennung) ||
+      (ziel === 'frontend/package-lock.json' && /react[- ]router/i.test(begruendung)),
+  );
+  assert.deepEqual(zumRouter, []);
+});
