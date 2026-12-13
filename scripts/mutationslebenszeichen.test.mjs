@@ -48,12 +48,18 @@ test('Lebenszeichen: wirft das Werkzeug, endet der Begleiter trotzdem', () => {
 });
 
 /*
+ * Obergrenze fuer jeden echten Node-Prozess in dieser Datei. Sie faengt nur ein Skript ab, das
+ * haengt, und misst keine Laufzeit: Im vollen Prueflauf brauchte allein der Start von Node rund
+ * 5 s, und eine Frist in dieser Groesse machte den Test rot, obwohl das Skript stimmte (Issue #2362).
+ */
+const OBERGRENZE_MS = 60_000;
+
+/*
  * Liest die Ausgabe, bis `anzahl` Zeilen da sind, und beendet den Prozess dann selbst. Eine feste
  * Laufzeit wie frueher (400 ms) reichte im vollen Prueflauf nicht: Unter Last brauchte schon der
- * Start von Node laenger, und die Ausgabe blieb leer (Issue #2269). Die Obergrenze faengt nur ein
- * Skript ab, das gar nicht schreibt.
+ * Start von Node laenger, und die Ausgabe blieb leer (Issue #2269).
  */
-function zeilenAbwarten(args, anzahl, obergrenzeMs) {
+function zeilenAbwarten(args, anzahl) {
   return new Promise((resolve) => {
     const kind = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'ignore'] });
     let ausgabe = '';
@@ -62,7 +68,7 @@ function zeilenAbwarten(args, anzahl, obergrenzeMs) {
       kind.kill();
       resolve(ausgabe);
     };
-    const frist = setTimeout(ende, obergrenzeMs);
+    const frist = setTimeout(ende, OBERGRENZE_MS);
     kind.stdout.setEncoding('utf-8');
     kind.stdout.on('data', (stueck) => {
       ausgabe += stueck;
@@ -73,7 +79,7 @@ function zeilenAbwarten(args, anzahl, obergrenzeMs) {
 }
 
 test('Lebenszeichen: das Skript schreibt im Takt eine Zeile mit dem Werkzeug, ohne Fehlermerkmal', async () => {
-  const ausgabe = await zeilenAbwarten(['-e', LEBENSZEICHEN_SKRIPT, '40', String(process.pid), 'mvn'], 2, 10_000);
+  const ausgabe = await zeilenAbwarten(['-e', LEBENSZEICHEN_SKRIPT, '40', String(process.pid), 'mvn'], 2);
   const zeilen = ausgabe.trim().split('\n').filter(Boolean);
   assert.ok(zeilen.length >= 2, `zu wenige Zeilen: ${JSON.stringify(ausgabe)}`);
   for (const zeile of zeilen) {
@@ -86,7 +92,7 @@ test('Lebenszeichen: lebt der Treiber nicht mehr, endet das Skript von selbst un
   const tot = spawnSync(process.execPath, ['-e', '']).pid;
   const res = spawnSync(process.execPath, ['-e', LEBENSZEICHEN_SKRIPT, '20', String(tot), 'mvn'], {
     encoding: 'utf-8',
-    timeout: 5_000,
+    timeout: OBERGRENZE_MS,
   });
   assert.equal(res.status, 0);
   assert.equal(res.signal, null);
