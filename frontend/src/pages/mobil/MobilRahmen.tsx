@@ -69,7 +69,7 @@ export function MobilRahmen() {
     setAbmeldenFehler(false)
     try {
       await logout()
-      navigate('/login')
+      void navigate('/login')
     } catch {
       setAbmeldenFehler(true)
     }

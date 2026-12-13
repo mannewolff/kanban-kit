@@ -103,7 +103,7 @@ export function BoardPage() {
     goneRef.current = true
     notify(t.BOARD.ENTFERNT, 'warning')
     const projectId = projectIdRef.current
-    navigate(projectId ? `/projects/${projectId}` : '/', { replace: true })
+    void navigate(projectId ? `/projects/${projectId}` : '/', { replace: true })
   }, [navigate, notify, t])
 
   const load = useCallback(() => {

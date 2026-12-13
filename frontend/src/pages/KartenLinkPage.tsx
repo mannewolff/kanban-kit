@@ -40,13 +40,13 @@ export function KartenLinkRedirect() {
       .byNumber(projectId, nummer)
       .then((karte) => {
         if (aktiv) {
-          navigate(`/boards/${karte.boardId}?karte=${nummer}`, { replace: true })
+          void navigate(`/boards/${karte.boardId}?karte=${nummer}`, { replace: true })
         }
       })
       .catch(() => {
         if (aktiv) {
           notify(t.KARTE.NICHT_ERREICHBAR(nummer), 'warning')
-          navigate(`/projects/${projectId}`, { replace: true })
+          void navigate(`/projects/${projectId}`, { replace: true })
         }
       })
     return () => {

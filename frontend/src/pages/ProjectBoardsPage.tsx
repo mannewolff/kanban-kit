@@ -77,7 +77,7 @@ export function ProjectBoardsPage() {
         ausAnmeldung === undefined ? projekte.then((ps) => ps.find((p) => p.id === id)?.role) : Promise.resolve(ausAnmeldung)
       void Promise.all([boardListe, rolle]).then(([bs, r]) => {
         if (active && bs.length === 1 && r !== undefined && r !== 'CUSTOMER') {
-          navigate(`/boards/${bs[0].id}/leitstand`, { replace: true })
+          void navigate(`/boards/${bs[0].id}/leitstand`, { replace: true })
         }
       })
     }
