@@ -12,12 +12,12 @@ import CssBaseline from '@mui/material/CssBaseline'
 import { ThemeProvider } from '@mui/material/styles'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
 import { App } from './App'
 import { AuthProvider } from './auth/AuthContext'
 import { SnackbarProvider } from './components/SnackbarProvider'
 import { SpracheProvider } from './i18n/SpracheContext'
 import { EditModeProvider } from './lib/EditModeContext'
+import { AppRouter } from './routes/AppRouter'
 import { theme } from './theme'
 
 const container = document.getElementById('root')
@@ -32,7 +32,7 @@ createRoot(container).render(
   <StrictMode>
     <ThemeProvider theme={theme} defaultMode="system" storageManager={null} noSsr>
       <CssBaseline />
-      <BrowserRouter>
+      <AppRouter>
         <SpracheProvider>
           <AuthProvider>
             <EditModeProvider>
@@ -42,7 +42,7 @@ createRoot(container).render(
             </EditModeProvider>
           </AuthProvider>
         </SpracheProvider>
-      </BrowserRouter>
+      </AppRouter>
     </ThemeProvider>
   </StrictMode>,
 )

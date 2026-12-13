@@ -1,4 +1,5 @@
 {
+  "frontend/src/App.adressen.test.tsx": ["frontend/src/App.tsx"],
   "frontend/src/components/leitstand/Led.test.tsx": ["frontend/src/components/leitstand/LeitstandBausteine.tsx"],
   "frontend/src/designQuelle.test.ts": ["CLAUDE-design.md"],
   "frontend/src/lib/mutationsstufen.test.ts": ["frontend/mutationTestUmfang.ts", "frontend/mutationsstufen.json"],

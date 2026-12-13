@@ -77,12 +77,12 @@ Aktuelle Struktur unter `frontend/src/`:
 - `components/` — geteilte UI-Bausteine inkl. `AppShell` (AppBar oben, permanenter Drawer links, Main-Bereich mit `<Outlet />`), `BoardView`, `CardDetailModal`, `NewCardModal`, `EpicBadge`, `AuthCard`, `AttachmentPreview`.
 - `layout/` — `navItems` (Navigationsstruktur der Sidebar).
 - `pages/` — Routen-Komponenten (`ProjectsPage`, `ProjectBoardsPage`, `BoardPage`, `BoardListPage`, `EpicsPage`, `ProjectMembersPage`, `AdminPage`, `RolesPage` + Auth-Seiten Login/Signup/Verify/Forgot/Reset/Bootstrap/AcceptInvitation).
-- `routes/` — `ProtectedRoute` (Session-Guard).
+- `routes/` — `AppRouter` (Router der ausgelieferten Anwendung), `ProtectedRoute` (Session-Guard).
 - `auth/` — `AuthContext` (Session-basierter Auth-State).
 - `api/` — Typisierte API-Aufrufe (`client.ts` als fetch-Wrapper, je Domäne eine eigene Datei: `auth`, `projects`, `boards`, `cards`, `epics`, `comments`, `attachments`, `members`, `roles`, `admin`, `config`).
 - `lib/` — Frontend-Hilfslogik (`statusColors`, `boardOps`, `roles`, `epicMeta`, …) — reine, gut testbare Module.
 - `theme.ts` — MUI-Theme zentral (Tokens laut CLAUDE-design.md).
-- `main.tsx` — React-Root, `BrowserRouter`, `ThemeProvider`, `CssBaseline`.
+- `main.tsx` — React-Root, `AppRouter`, `ThemeProvider`, `CssBaseline`.
 - `App.tsx` — `<Routes>` mit `React.lazy`-Pages in `<Suspense>`.
 - `test/` — Vitest-Setup.
 
