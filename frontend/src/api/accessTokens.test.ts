@@ -48,6 +48,20 @@ describe('accessTokensApi', () => {
     expect(JSON.parse(String(lastCall(f).body))).toEqual({ name: 'ungebunden' })
   })
 
+  it('create schickt die Art mit, wenn sie gesetzt ist', async () => {
+    const f = spyFetch()
+    await accessTokensApi.create('build-dienst', 3, 7, 'PRUEFUNG')
+    expect(JSON.parse(String(lastCall(f).body))).toEqual({
+      name: 'build-dienst', projectId: 3, boardId: 7, art: 'PRUEFUNG',
+    })
+  })
+
+  it('create ohne Art schickt kein Feld art', async () => {
+    const f = spyFetch()
+    await accessTokensApi.create('board-cli', 3, 7)
+    expect(JSON.parse(String(lastCall(f).body))).not.toHaveProperty('art')
+  })
+
   it('revoke ruft DELETE /api/access-tokens/{id}', async () => {
     const f = spyFetch()
     await accessTokensApi.revoke(5)

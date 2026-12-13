@@ -2078,11 +2078,17 @@ export const de = {
     BOARD: 'Board',
     PROJEKT_WAEHLEN: '(Projekt wählen)',
     BOARD_WAEHLEN: '(Board wählen)',
+    NUR_PRUEFUNG: 'Nur für die Prüfung im Build-Dienst (Karten lesen, anlegen, ergänzen)',
     ERZEUGEN: 'Erzeugen',
     ERZEUGEN_FEHLGESCHLAGEN:
       'Token konnte nicht erzeugt werden. Für ein board-gebundenes Token brauchst du das Recht, auf diesem Board Karten anzulegen.',
     /** Art eines Zugangs, an jeder Zeile der drei Listen (Issue #2323). */
-    ZUGANGSART: { STANDARD: 'gewöhnlich', APP: 'Desktop-App', KIT: 'Kit' },
+    ZUGANGSART: {
+      STANDARD: 'gewöhnlich',
+      APP: 'Desktop-App',
+      KIT: 'Kit',
+      PRUEFUNG: 'Prüfung im Build-Dienst',
+    },
     ZUGANGSART_ZEILE: (art: string) => `Art: ${art}`,
     /** Der Zugang der Desktop-App je Board (Plan #2100). */
     APP_ZUGANG: {

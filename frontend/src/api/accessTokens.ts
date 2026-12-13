@@ -1,7 +1,7 @@
 import { apiFetch } from './client'
 
 /** Art eines Zugangs. Spiegelt AccessTokenArt im Backend. */
-export type ZugangsArt = 'STANDARD' | 'APP' | 'KIT'
+export type ZugangsArt = 'STANDARD' | 'APP' | 'KIT' | 'PRUEFUNG'
 
 /** Persönliches API-Token (ohne Hash/Klartext). Spiegelt AccessTokenView im Backend. */
 export interface AccessToken {
@@ -69,10 +69,11 @@ export interface KitZugang {
 
 export const accessTokensApi = {
   list: () => apiFetch<AccessToken[]>('/api/access-tokens'),
-  create: (name: string, projectId?: number | null, boardId?: number | null) =>
+  /** Ohne `art` entsteht ein gewöhnliches Token; das Feld fehlt dann im Aufruf. */
+  create: (name: string, projectId?: number | null, boardId?: number | null, art?: ZugangsArt) =>
     apiFetch<CreatedAccessToken>('/api/access-tokens', {
       method: 'POST',
-      body: JSON.stringify({ name, projectId, boardId }),
+      body: JSON.stringify({ name, projectId, boardId, art }),
     }),
   revoke: (id: number) => apiFetch<void>(`/api/access-tokens/${id}`, { method: 'DELETE' }),
   listApp: () => apiFetch<AppZugangZeile[]>('/api/access-tokens/app'),

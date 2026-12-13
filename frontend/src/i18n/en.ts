@@ -1952,10 +1952,16 @@ export const en: Woerterbuch = {
     BOARD: 'Board',
     PROJEKT_WAEHLEN: '(Choose project)',
     BOARD_WAEHLEN: '(Choose board)',
+    NUR_PRUEFUNG: 'Only for the check in the build service (read, create and extend cards)',
     ERZEUGEN: 'Create',
     ERZEUGEN_FEHLGESCHLAGEN:
       'The token could not be created. For a board-bound token you need the permission to create cards on this board.',
-    ZUGANGSART: { STANDARD: 'standard', APP: 'Desktop app', KIT: 'Kit' },
+    ZUGANGSART: {
+      STANDARD: 'standard',
+      APP: 'Desktop app',
+      KIT: 'Kit',
+      PRUEFUNG: 'Build service check',
+    },
     ZUGANGSART_ZEILE: (art) => `Type: ${art}`,
     APP_ZUGANG: {
       TITEL: 'App access',

@@ -1,6 +1,7 @@
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import Checkbox from '@mui/material/Checkbox'
 import Chip from '@mui/material/Chip'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
@@ -604,6 +605,7 @@ function CreateTokenDialog({
   const [projectId, setProjectId] = useState<number | ''>('')
   const [boards, setBoards] = useState<Board[]>([])
   const [boardId, setBoardId] = useState<number | ''>('')
+  const [nurPruefung, setNurPruefung] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const tg = useT()
@@ -615,6 +617,7 @@ function CreateTokenDialog({
     setProjectId('')
     setBoards([])
     setBoardId('')
+    setNurPruefung(false)
     setError(null)
     setSaving(false)
   }, [open])
@@ -635,7 +638,12 @@ function CreateTokenDialog({
     try {
       // projectId/boardId sind hier Zahlen (der Erzeugen-Button ist bei !canSubmit disabled);
       // Number(...) verengt number|'' ohne toten Guard-Zweig.
-      const res = await accessTokensApi.create(name.trim(), Number(projectId), Number(boardId))
+      const res = await accessTokensApi.create(
+        name.trim(),
+        Number(projectId),
+        Number(boardId),
+        nurPruefung ? 'PRUEFUNG' : undefined,
+      )
       onCreated(res)
     } catch (e) {
       setError(apiErrorMessage(e, t.ERZEUGEN_FEHLGESCHLAGEN))
@@ -700,6 +708,10 @@ function CreateTokenDialog({
               </option>
             ))}
           </TextField>
+          <FormControlLabel
+            control={<Checkbox checked={nurPruefung} onChange={(e) => setNurPruefung(e.target.checked)} />}
+            label={t.NUR_PRUEFUNG}
+          />
         </Stack>
       </DialogContent>
       <DialogActions>
