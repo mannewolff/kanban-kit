@@ -147,12 +147,14 @@ auch nachts. `frontend` (`frontend/**`, `CLAUDE-design.md`) → die drei npm-Che
 `node scripts/mutationspruefung.mjs zuordnung frontend`; `cli` (`cli/**`) →
 `node --test cli/tbx.test.mjs`; `scripts` (`scripts/**`) → `node --test scripts/*.test.mjs`; `doku`
 (`docs/**`, `docs-site/**`, `README.md`) → der Bau der Doku-Seite (Issue #1361), damit ein Doku-Fehler schon
-beim Abschluss eines Pakets auffällt und nicht erst beim Push. Das volle `mvn verify` (Bereiche `backend` und `doku`, inklusive
+beim Abschluss eines Pakets auffällt und nicht erst beim Push. Der sechste Bereich `workflow` (`.claude/**`, `CLAUDE*.md`)
+hat keine eigene Prüfung: Eine Änderung nur dort löst beim Abschluss eines Pakets keine Prüfung aus. Das volle `mvn verify` (Bereiche `backend` und `doku`, inklusive
 Integrationstests, Abdeckungsbericht und Doku-Seite) trägt `stufe: "push"` und läuft erst bei `push main`
 und `merge production` — die Abdeckungsgrenze ist ohne Integrationstests nicht zu halten, deshalb
 wandert sie mit. `node scripts/abdeckungspruefung.mjs` läuft `concurrent`, weil `mvn verify` als `upfront`
 vorher fertig ist, und darf nie vor `mvn verify` laufen. Beim Abschluss eines Pakets läuft nur, was die geänderten Dateien berühren; eine Datei
-ohne Bereich (etwa `Dockerfile`, `.github/`) fährt alle der Paketstufe. **Vor `push main` laufen alle
+ohne Bereich (etwa `Dockerfile`, `.github/`) fährt alle der Paketstufe. Ohne Bereich sind auch `RELEASING.md` und
+`AGENTS.md`: Ein Doku-Paket, das eine von beiden ändert, fährt deshalb die ganze Paketstufe (Issue #2352). **Vor `push main` laufen alle
 Prüfungen der Paket- und Push-Stufe (vierzehn); `merge production` wiederholt keine davon auf dem
 Arbeitsrechner.** Jeder Eintrag
 läuft zu Ende, auch nach einem Rot: Alle Einträge tragen `gleichzeitig`, und `KIT_CHECKS_GLEICHZEITIG=1`
