@@ -411,8 +411,10 @@ mit Schreibrechten, und der kann seinen eigenen PR nicht freigeben.
 ```
 
 Die Namen sind die angezeigten Namen der Jobs (`name:` in `ci.yml`); die beiden Abbild-Jobs
-entstehen aus der Matrix von `abbilder`. **Kommt in `ci.yml` ein neuer Job hinzu, gehört sein
-Name in diese Liste** — und das Ruleset wird mit dem Aufruf unten aktualisiert. Ein umbenannter
+entstehen aus der Matrix von `abbilder`. Der Ausdruck vor dem Namen ist bei einem geprüften Pull
+Request leer (siehe [Volle Prüfung im Build-Dienst](#volle-prüfung-im-build-dienst)). **Kommt in
+`ci.yml` ein neuer Job hinzu, gehört sein Name in diese Liste** — und das Ruleset wird mit dem Aufruf
+unten aktualisiert. Ein umbenannter
 Job, der hier noch unter altem Namen steht, meldet sich nie: Der PR wartet dann auf eine
 Prüfung, die es nicht mehr gibt. Ob die Liste bei GitHub dieselben Namen trägt, zeigt der Aufruf
 „Kurz geprüft“ am Ende dieses Abschnitts.
@@ -481,11 +483,16 @@ Vor dem Veröffentlichen läuft die volle Prüfung bei GitHub, sobald `pushCheck
 alle vierzehn Prüfungen samt Karten am Board, und liegt dort ein fremder Stand, weist GitHub den Push
 des Kits ab.
 
-**Keine Pull Requests von `transfer/…` nach `production`.** Auf `transfer/kit-pruefung-<rechner>` legt
-das Kit fertige Karten ab, die noch nicht voll geprüft sind. Damit dort nichts anspringt, überspringen
-alle Jobs in `ci.yml` Pull Requests von solchen Zweigen, und einen übersprungenen Pflicht-Job wertet
-GitHub als bestanden. Ein solcher Pull Request könnte also grün aussehen, ohne dass etwas geprüft
-wurde. Nach `production` führt nur der Release-PR von `main` und im Notfall der Hotfix.
+**Keine Pull Requests von `transfer/…` oder `sicherung/…`.** Auf `transfer/kit-pruefung-<rechner>` legt
+das Kit fertige Karten ab, die noch nicht voll geprüft sind, und auf `sicherung/<rechner>` Sicherungen.
+Damit dort nichts anspringt, überspringen alle Jobs in `ci.yml` Pull Requests von solchen Zweigen. Einen
+übersprungenen Pflicht-Job wertet GitHub als bestanden, und den Zweignamen wählt der Autor des Pull
+Requests, auch in einem Fork. Darum melden sich übersprungene Jobs unter einem anderen Namen
+(`Ungeprüft – …`): Die sieben verlangten Prüfungen bleiben aus, und der Pull Request bleibt gesperrt.
+Nach `production` führt nur der Release-PR von `main` und im Notfall der Hotfix.
+
+Auf `main` liegt kein Ruleset, dort sperrt nichts. Einen Pull Request nach `main`, dessen Prüfungen
+`Ungeprüft – …` heißen, nicht mergen, sondern von einem anders benannten Zweig neu stellen.
 
 **Die Schutz-Probe des Kits läuft hier nicht.** `node .claude/kit/board.mjs code protection setup` und
 `code protection verify` richten den Schutz des Hauptzweigs ein und erproben ihn. In kanban-kit bleibt

@@ -76,7 +76,8 @@ test('Job backend fährt den Treiber nach mvn -B verify, mit Token und außerhal
 });
 
 test('der Job behält den Namen, den das Ruleset von production verlangt', () => {
-  assert.match(jobZeilen(yaml, 'backend').join('\n'), /^ {4}name: Backend \(mvn verify\)$/m);
+  // Den Vorsatz für ausgelassene Zweige (Issue #2383) rechnet ci-ausloeser.test.mjs je Lauf nach.
+  assert.match(jobZeilen(yaml, 'backend').join('\n'), /^ {4}name: (?:\$\{\{ [^}]+ \}\})?Backend \(mvn verify\)$/m);
 });
 
 test('die Vorlage der Gegenproben gilt selbst als regelkonform', () => {

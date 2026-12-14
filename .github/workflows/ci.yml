@@ -15,7 +15,13 @@ on:
 # Uebertragungszweige (E14): Auf `transfer/…` legt das Kit fertige, ungepruefte Karten ab, und es
 # uebertraegt nur, wenn kein Workflow darauf anspringt. Darum schliesst jeder Job sie als Quellzweig
 # aus, als reine Und-Bedingung, denn nur die liest das Kit. scripts/ci-ausloeser.test.mjs haelt
-# beides fest.
+# beides fest. Dasselbe gilt fuer die Sicherungszweige `sicherung/…`.
+#
+# Den Quellzweig benennt der Autor des Pull Requests, auch in einem Fork, und einen uebersprungenen
+# Job wertet GitHub als bestandene Pflichtpruefung. Darum heisst jeder Job auf einem solchen Zweig
+# anders (`Ungeprüft – …`): Die Namen, die das Ruleset von `production` verlangt, bleiben aus, und der
+# Pull Request bleibt gesperrt (Issue #2383). Die Bedingung im Namen und die in `if` gehoeren
+# zusammen; laesst ein Job einen weiteren Zweig aus, muss auch sein Name ihn nennen.
 #
 # Hotfix (Issue #1975): Ein Pull Request aus einem Zweig `hotfix/…` prueft in `backend` und
 # `mutation` verkuerzt mit `node .claude/kit/checks.mjs run --stage push --hotfix` statt voll. Die
@@ -27,7 +33,7 @@ env:
 
 jobs:
   backend:
-    name: Backend (mvn verify)
+    name: ${{ (startsWith(github.head_ref, 'sicherung/') || startsWith(github.head_ref, 'transfer/')) && 'Ungeprüft – ' || '' }}Backend (mvn verify)
     if: ${{ !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     steps:
@@ -66,7 +72,7 @@ jobs:
   # in CLAUDE.md). Die Vorgabe pit.marke=100 aus der pom.xml gilt hier nicht. Eigener Job parallel
   # zum verify-Job; das Board-Token braucht der Treiber für Liegezeit und Überlebenden-Karten.
   mutation:
-    name: Backend (PIT Mutation, Sperrschwelle 80 %)
+    name: ${{ (startsWith(github.head_ref, 'sicherung/') || startsWith(github.head_ref, 'transfer/')) && 'Ungeprüft – ' || '' }}Backend (PIT Mutation, Sperrschwelle 80 %)
     if: ${{ !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     steps:
@@ -106,7 +112,7 @@ jobs:
         run: echo "Hotfix-Zweig — die verkürzte Prüfung läuft im Job 'Backend (mvn verify)'."
 
   frontend:
-    name: Frontend (npm build)
+    name: ${{ (startsWith(github.head_ref, 'sicherung/') || startsWith(github.head_ref, 'transfer/')) && 'Ungeprüft – ' || '' }}Frontend (npm build)
     if: ${{ !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     defaults:
@@ -129,7 +135,7 @@ jobs:
   # .github/workflows/bezug.yml und nicht hier: Ein `schedule` an dieser Datei zoege Backend-,
   # Mutations- und Frontend-Job jede Woche mit, ohne dass sich Code geaendert hat.
   bezug:
-    name: Bezugsquellen (anonym beziehbar)
+    name: ${{ (startsWith(github.head_ref, 'sicherung/') || startsWith(github.head_ref, 'transfer/')) && 'Ungeprüft – ' || '' }}Bezugsquellen (anonym beziehbar)
     if: ${{ !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     steps:
@@ -153,7 +159,7 @@ jobs:
   # Bau-Kontext sind plattformunabhaengig. Matrix und Action-Fassungen folgen release-images.yml,
   # damit derselbe Bauweg geprueft wird (Issue #1321).
   abbilder:
-    name: Abbild bauen (${{ matrix.name }})
+    name: ${{ (startsWith(github.head_ref, 'sicherung/') || startsWith(github.head_ref, 'transfer/')) && 'Ungeprüft – ' || '' }}Abbild bauen (${{ matrix.name }})
     if: ${{ !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     strategy:
@@ -186,7 +192,7 @@ jobs:
   # Die eigenen Abbilder baut der Job selbst aus dem Commit (E13): Eine Uebergabe aus `abbilder`
   # koppelte beide Jobs. Die Backend-Abhaengigkeiten kommen als CycloneDX-Stueckliste (E5, E6).
   sicherheit:
-    name: Sicherheit
+    name: ${{ (startsWith(github.head_ref, 'sicherung/') || startsWith(github.head_ref, 'transfer/')) && 'Ungeprüft – ' || '' }}Sicherheit
     if: ${{ !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     steps:

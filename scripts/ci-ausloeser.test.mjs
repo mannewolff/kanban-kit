@@ -361,23 +361,62 @@ test('ohne Board-Zugang laufen die zwei Treiber benannt, sonst bleibt die Variab
   }
 });
 
-test('die sieben Job-Namen, die das Ruleset von production verlangt, stehen in ci.yml', () => {
-  const namen = Object.values(CI.jobs).flatMap((job) =>
-    (job.strategy?.matrix.include ?? [{}]).map((zeile) => job.name.replace('${{ matrix.name }}', zeile.name)));
-  assert.deepEqual(namen.sort(), [
-    'Abbild bauen (Anwendungs-Abbild)',
-    'Abbild bauen (Sicherungs-Abbild)',
-    'Backend (PIT Mutation, Sperrschwelle 80 %)',
-    'Backend (mvn verify)',
-    'Bezugsquellen (anonym beziehbar)',
-    'Frontend (npm build)',
-    'Sicherheit',
-  ]);
+// --- Pflichtprüfungen von `production` (Issue #2383) ---------------------------------------------
+
+const ausWurzel = (pfad) => readFileSync(new URL(`../${pfad}`, import.meta.url), 'utf8');
+
+/** Die Prüfungen, die das Ruleset von `production` verlangt, aus seiner Definition in der Doku. */
+const PFLICHT = [...ausWurzel('docs/betrieb.md').matchAll(/\{ "context": "([^"]+)" \}/g)].map(([, name]) => name).sort();
+
+/** Die Namen, unter denen ein laufender Job sich meldet, einer je Zeile der Matrix. */
+const namenVon = (job, lauf) => (job.strategy?.matrix?.include ?? [{}]).map((matrix) =>
+  einsetzen(job.name.replaceAll('${{ matrix.name }}', matrix.name), lauf));
+
+/**
+ * Die Pflichtprüfungen, die ein übersprungener Job in `lauf` als bestanden meldet. GitHub wertet
+ * einen übersprungenen Job als Erfolg. Ob es seinen Namen dann noch auswertet, ist nicht zugesagt,
+ * darum zählen beide Lesarten: ausgewertet und wie er in der Datei steht.
+ */
+function ungeprueftBestanden(baum, lauf) {
+  const on = ereignisse(baum);
+  if (![lauf.ereignis, `${lauf.ereignis}_target`].some((e) => Object.hasOwn(on, e))) return [];
+  return Object.entries(baum.jobs)
+    .filter(([, job]) => !laeuft(job, lauf))
+    .flatMap(([schluessel, job]) => (job.name ? [job.name, ...namenVon(job, lauf)] : [schluessel]))
+    .filter((name) => PFLICHT.includes(name));
+}
+
+/** Pull Requests, deren Autor den Quellzweig so nennt, dass die Jobs in ci.yml ihn auslassen. */
+const ANGRIFFE = ['transfer/angriff', 'sicherung/angriff', 'Transfer/Angriff', 'SICHERUNG/x', 'transfer/kit-pruefung-manne']
+  .flatMap((quelle) => ['main', 'production'].flatMap((ziel) => [REPO, 'fremd/kanban-kit', null]
+    .map((kopf) => pullRequest(quelle, ziel, kopf))));
+
+test('Angriff: ein selbst gewählter Zweigname erfüllt keine Pflichtprüfung, ohne dass sie lief', () => {
+  for (const lauf of ANGRIFFE) {
+    const { head_ref: quelle, base_ref: ziel } = lauf.github;
+    for (const { datei, baum } of WORKFLOWS) {
+      assert.deepEqual(ungeprueftBestanden(baum, lauf), [], `${datei}: ${quelle} nach ${ziel}`);
+    }
+  }
+});
+
+test('Gegenprobe: ein übersprungener Job unter dem Namen einer Pflichtprüfung fällt auf', () => {
+  const mit = (name) => yamlLesen(`on: pull_request\njobs:\n  a:\n    name: ${name}\n    if: \${{ !startsWith(github.head_ref, 'transfer/') }}`);
+  const befunde = (name) => ungeprueftBestanden(mit(name), ANGRIFFE[0]);
+  assert.deepEqual(befunde('Sicherheit').slice(0, 1), ['Sicherheit']);
+  // Ein anderes Präfix als in der Bedingung des Jobs schützt nicht.
+  assert.deepEqual(befunde("${{ startsWith(github.head_ref, 'sicherung/') && 'Ungeprüft – ' || '' }}Sicherheit"), ['Sicherheit']);
+  assert.deepEqual(befunde("${{ startsWith(github.head_ref, 'transfer/') && 'Ungeprüft – ' || '' }}Sicherheit"), []);
+});
+
+test('jeder andere Lauf meldet genau die sieben Prüfungen, die das Ruleset von production verlangt', () => {
+  assert.equal(PFLICHT.length, 7);
+  for (const lauf of [PUSH_MAIN, RELEASE_PR, ...Object.values(FREMDE_PRS)]) {
+    assert.deepEqual(Object.values(CI.jobs).flatMap((job) => namenVon(job, lauf)).sort(), PFLICHT);
+  }
 });
 
 // --- Doku zur vollen Prüfung im Build-Dienst (Issue #2372) --------------------------------------
-
-const ausWurzel = (pfad) => readFileSync(new URL(`../${pfad}`, import.meta.url), 'utf8');
 
 test('die Tabellenzeile zum Board-Secret nennt beide Workflows und die Art des Zugangs', () => {
   const zeilen = ausWurzel('docs/deployment-hostinger.md').split('\n').filter((z) => z.startsWith('| `KANBAN_KIT_TOKEN` |'));
