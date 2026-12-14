@@ -15,24 +15,29 @@
  *    Zeilenanfang. Nach einem Rot laeuft die Teilmenge zu Ende, wiederholt wird nichts (E3).
  * 2. Das Letzte im Protokoll ist der Block `Fuer den Abschlussbericht:`. Das Kit liest je Job nur den
  *    letzten Block; eine Pruefung, die selbst einen ausgibt, steht immer davor.
- * 3. Die Jobs mit `ergebnis` legen `pruefergebnis/pruefergebnis.json` ab, auch bei Rot: `job`, `stand`
- *    (voller Commit von HEAD) und `pruefungen` mit `kommando` und `urteil`. Der Workflow laedt den
- *    Ordner hoch (E12).
+ * 3. Jeder Job legt `pruefergebnis/pruefergebnis.json` ab, auch bei Rot: `job`, `stand` (voller Commit von
+ *    HEAD) und je Pruefung `kommando`, `urteil`, `lauf`, `commit`, `commitZeit` und `dauerMs` der Messung,
+ *    `behalten` und `grund`. Daneben liegt `grundlage.json`, aus der der naechste Lauf entscheidet. Der
+ *    Workflow laedt den Ordner hoch (E12).
  * 4. Kein Job bekommt hier das Board-Token (Issue #2384): Jede Pruefung startet Code fremder
  *    Abhaengigkeiten, und der erbt die Umgebung. Liegezeit und Karten uebernimmt danach der Job
- *    `board` mit `scripts/ci-board.mjs` aus den abgelegten Ergebnissen.
+ *    `board` mit `scripts/ci-board.mjs` aus den abgelegten Ergebnissen, auch fuer behaltene Pruefungen.
  * 5. Bei SIGINT und SIGTERM (Abbruch des Laufs bei GitHub, Issue #2416) beendet der Treiber die laufende
  *    Pruefung samt allen Prozessen, die sie gestartet hat, spaetestens nach 3 Sekunden mit SIGKILL, und
  *    startet keine weitere. Ergebnis und Berichtsblock nennen dann nur die zu Ende gelaufenen
- *    Pruefungen; eine Zeile vor dem Block nennt das Signal und die uebrigen. Der Exit-Code ist 1. Das
- *    Signal kommt nur an, wenn der Schritt im Workflow ihn mit `exec node` startet.
+ *    und die behaltenen Pruefungen; eine Zeile vor dem Block nennt das Signal und die uebrigen. Der
+ *    Exit-Code ist 1. Das Signal kommt nur an, wenn der Schritt im Workflow ihn mit `exec node` startet.
+ * 6. Nach einem roten Lauf faehrt ein Job nur, was der Job `entscheidung` neu laufen laesst (Plan #2414).
+ *    Was er behaelt, steht im Block als `behalten: <kommando> → gruen aus Lauf <id>`, und seine Messwerte
+ *    kommen unveraendert aus diesem Lauf. Die Regel steht in `scripts/ci-behalten.mjs`.
  *
  * Passen Einstellung und Jobs nicht zusammen, laeuft nichts und der Exit-Code ist 1: Eine Pruefung,
  * die niemand faehrt, darf nicht wie eine gruene aussehen.
  *
  * Die beiden Unterkommandos pruefen nichts, sie lesen nur bei GitHub und enden immer mit 0:
- * `entscheidung` nennt die erwartete Dauer (E15), `gedaechtnis` holt das Gedaechtnis des letzten
- * Vollaufs auf `main` (E11). Was fehlt, sagen sie; es sperrt das Veroeffentlichen nicht.
+ * `entscheidung` sagt vor den Pruefungen, was behalten wird, was neu laeuft und wie lange das dauert,
+ * `gedaechtnis` holt das Gedaechtnis des letzten Vollaufs auf `main` (E11). Was fehlt, sagen sie; es
+ * sperrt das Veroeffentlichen nicht.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -40,7 +45,9 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { WORKFLOW, ghLesen, repository } from './ci-behalten.mjs';
+import {
+  ABDECKUNG, VERIFY, VOLLAUF, entscheiden, gedaechtnisUebernehmen, ghLesen, grundlageSchreiben, repository, uebernehmen,
+} from './ci-behalten.mjs';
 
 export const BERICHT_KOPF = 'Fuer den Abschlussbericht:';
 export const ERGEBNIS_PFAD = 'pruefergebnis/pruefergebnis.json';
@@ -64,7 +71,6 @@ const ABBRUCH_FRIST_MS = 3000;
  */
 export const JOBS = {
   paket: {
-    ergebnis: false,
     muster: [
       /^mvn .*-Dit\.test=OpenApiIT verify$/,
       /^node --test cli\//,
@@ -74,7 +80,6 @@ export const JOBS = {
     ],
   },
   frontend: {
-    ergebnis: false,
     muster: [
       /^npm --prefix frontend run build$/,
       /^npm --prefix frontend run lint$/,
@@ -83,18 +88,15 @@ export const JOBS = {
     ],
   },
   backend: {
-    ergebnis: true,
     muster: [/^mvn verify$/, /^node scripts\/abdeckungspruefung\.mjs$/],
   },
   'mutation-backend': {
-    ergebnis: true,
     muster: [
       /^node scripts\/mutationspruefung\.mjs aenderung backend$/,
       /^node scripts\/mutationspruefung\.mjs vollauf backend$/,
     ],
   },
   'mutation-frontend': {
-    ergebnis: true,
     muster: [/^node scripts\/mutationspruefung\.mjs aenderung frontend$/],
   },
 };
@@ -212,10 +214,12 @@ function urteilen(kommando, { code, signal, fehler }, ausgabe) {
  * Das Kommando laeuft in einer eigenen Prozessgruppe. Loest der Aufrufer `abbruch` (AbortSignal) aus,
  * endet die ganze Gruppe: erst mit SIGTERM, nach der Frist mit SIGKILL. Auf Ausgabe, die dann noch
  * jemand offen haelt, wartet `starten` nicht.
+ *
+ * Ohne `env` erbt das Kommando die Umgebung des Treibers; eine Variable mit `undefined` bekommt es nicht.
  */
-export function starten(kommando, { cwd, empfange, abbruch }) {
+export function starten(kommando, { cwd, env, empfange, abbruch }) {
   return new Promise((fertig) => {
-    const kind = spawn(kommando, { cwd, shell: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const kind = spawn(kommando, { cwd, env, shell: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let frist;
     const gruppeBeenden = (signal) => {
       try {
@@ -273,12 +277,13 @@ function protokoll(ausgabe) {
   return { schreibe, zeile, schluss };
 }
 
-async function pruefungFahren(kommando, { wurzel, starte, log, abbruch }) {
+async function pruefungFahren(kommando, { wurzel, env, starte, log, abbruch }) {
   // Je Kanal getrennt: Ein Stueck stderr mitten in einer Zeile von stdout verdeckte sonst ein Merkmal.
   const gesammelt = { stdout: [], stderr: [] };
   log.zeile(`$ ${kommando}`);
   const ende = await starte(kommando, {
     cwd: wurzel,
+    env,
     abbruch,
     empfange: (kanal, text) => {
       gesammelt[kanal].push(text);
@@ -289,15 +294,46 @@ async function pruefungFahren(kommando, { wurzel, starte, log, abbruch }) {
 }
 
 /**
- * Faehrt die Kommandos nacheinander und liefert die Pruefungen mit Urteil. Die beim Abbruch laufende
- * hat keines, gleich mit welchem Exit-Code sie endet: Zu Ende geprueft hat sie nicht.
+ * Setzt das Gedaechtnis eines behaltenen Vollaufs ein, sobald er an der Reihe ist: Die Aenderungspruefung
+ * davor liest noch das geladene. Gelingt das nicht, kommt die Pruefung als neu laufende zurueck.
  */
-async function pruefungenFahren(kommandos, umgebung) {
+function gedaechtnisEinsetzen(pruefung, { job }, { wurzel, env }) {
+  if (!pruefung.behalten || !VOLLAUF.test(pruefung.kommando)) return pruefung;
+  const grund = gedaechtnisUebernehmen(pruefung, { job, wurzel, env });
+  return grund === null ? pruefung : { kommando: pruefung.kommando, behalten: false, grund };
+}
+
+/**
+ * Das Alter eines uebernommenen JaCoCo-Berichts misst die Abdeckungspruefung an dem Stand, auf dem er
+ * entstand (Plan #2414, E5). Sonst ist die Variable nicht gesetzt, auch keine geerbte.
+ */
+function umgebungFuer(kommando, { pruefungen }, env) {
+  const verify = pruefungen.find((p) => VERIFY.test(p.kommando));
+  const zeit = ABDECKUNG.test(kommando) && verify?.behalten ? String(verify.commitZeit) : undefined;
+  return { ...env, ABDECKUNG_BERICHT_ZEIT: zeit };
+}
+
+/**
+ * Faehrt nacheinander, was neu laeuft, und liefert die Pruefungen mit Urteil und Messung, behaltene als
+ * gruen mit ihrer frueheren. Die beim Abbruch laufende hat kein Urteil, gleich mit welchem Exit-Code sie
+ * endet: Zu Ende geprueft hat sie nicht.
+ */
+async function pruefungenFahren(auftrag, umgebung) {
+  const { env, abbruch, jetzt, log } = umgebung;
+  const { lauf, stand: commit, commitZeit } = auftrag;
   const pruefungen = [];
-  for (const kommando of kommandos) {
-    const pruefung = await pruefungFahren(kommando, umgebung);
-    if (umgebung.abbruch.aborted) break;
-    pruefungen.push(pruefung);
+  for (const geplant of auftrag.pruefungen) {
+    const pruefung = gedaechtnisEinsetzen(geplant, auftrag, umgebung);
+    const { kommando, grund } = pruefung;
+    if (pruefung.behalten) {
+      pruefungen.push({ ...pruefung, urteil: 'gruen' });
+      continue;
+    }
+    if (abbruch.aborted) continue;
+    log.zeile(`Läuft, weil: ${grund}`);
+    const beginn = jetzt();
+    const urteil = await pruefungFahren(kommando, { ...umgebung, env: umgebungFuer(kommando, auftrag, env) });
+    if (!abbruch.aborted) pruefungen.push({ ...urteil, lauf, commit, commitZeit, dauerMs: jetzt() - beginn, behalten: false, grund });
   }
   return pruefungen;
 }
@@ -316,18 +352,24 @@ async function mitAbbruch(signale, tun) {
 
 // --- Ergebnis -----------------------------------------------------------------
 
-/** Schreibt `pruefergebnis.json` unter `wurzel`; `ci-board.mjs` und `ci-ergebnisse.mjs` lesen diese Form. */
+/**
+ * Schreibt `pruefergebnis.json` unter `wurzel`; `ci-behalten.mjs`, `ci-board.mjs` und `ci-ergebnisse.mjs`
+ * lesen diese Form. Die Ursache eines Rots steht nur im Protokoll.
+ */
 export function ergebnisSchreiben(wurzel, { job, stand, pruefungen }) {
   const pfad = join(wurzel, ERGEBNIS_PFAD);
   mkdirSync(dirname(pfad), { recursive: true });
-  const inhalt = { job, stand, pruefungen: pruefungen.map(({ kommando, urteil }) => ({ kommando, urteil })) };
+  const inhalt = { job, stand, pruefungen: pruefungen.map(({ ursache, ...pruefung }) => pruefung) };
   writeFileSync(pfad, `${JSON.stringify(inhalt, null, 2)}\n`);
 }
 
+/** Der Block fuer das Kit. Eine behaltene Pruefung lief nicht; ist sie rot, ist das ein Urteil dieses Laufs (E6, E12). */
 export function berichtsblock(pruefungen) {
   return [
     BERICHT_KOPF,
-    ...pruefungen.map((p) => `gelaufen: ${p.kommando} → ${p.urteil}`),
+    ...pruefungen.map((p) => (p.behalten && p.urteil === 'gruen'
+      ? `behalten: ${p.kommando} → gruen aus Lauf ${p.lauf}`
+      : `gelaufen: ${p.kommando} → ${p.urteil}`)),
     ...pruefungen.filter((p) => p.urteil === 'rot').map((p) => `Verursacher (${p.kommando}): ${p.ursache}`),
   ].join('\n');
 }
@@ -335,26 +377,17 @@ export function berichtsblock(pruefungen) {
 // --- Unterkommandos ohne Pruefung ----------------------------------------------
 
 const GEDAECHTNIS_ARTEFAKT = 'mutationsvollauf-backend';
-const GH_FRIST_MS = 120_000;
-
-/** Laufzeit in ms oder `NaN`. */
-const laufzeit = (lauf) => Date.parse(lauf.updatedAt) - Date.parse(lauf.startedAt);
+/** Zwei Aufrufe davon und das Kit muessen in die 5 Minuten des Jobs `entscheidung` passen. */
+const GH_FRIST_MS = 60_000;
 
 /**
- * Die Laufzeit des juengsten gruenen Laufs als Zeile, die das Kit im Job `entscheidung` liest (E15).
- * Ein Neustart der roten Jobs zaehlt nicht: Seine Startzeit ist die des Neustarts, gemessen waere
- * nur der Rest.
+ * Entscheidet, was gegenueber dem vorigen Lauf behalten wird, legt das fuer die Pruefjobs ab und liefert
+ * die Zeilen, die das Kit im Job `entscheidung` liest (Plan #2414, E7, E12).
  */
-function dauerNennen({ gh, env }) {
-  const laeufe = JSON.parse(ghLesen(
-    gh, 'run', 'list', '--repo', repository(env), '--workflow', WORKFLOW,
-    '--status', 'success', '--event', 'push', '--limit', '20', '--json', 'attempt,startedAt,updatedAt',
-  ));
-  const [juengster] = laeufe
-    .filter((l) => l.attempt === 1 && laufzeit(l) > 0)
-    .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-  if (!juengster) throw new Error(`noch kein grüner Lauf von ${WORKFLOW}`);
-  return `Erwartete Dauer: ${Math.max(1, Math.round(laufzeit(juengster) / 60_000))} min`;
+function entscheidungNennen({ wurzel, gh, env, eigenesGit, kit }) {
+  const kommandos = kommandosLesen(wurzel);
+  const jobs = Object.fromEntries(Object.keys(JOBS).map((job) => [job, jobPruefungen(job, kommandos)]));
+  return entscheiden({ jobs, wurzel, gh, env, git: eigenesGit, kit }).zeilen.join('\n');
 }
 
 /**
@@ -395,7 +428,7 @@ function gedaechtnisHolen({ wurzel, gh, git, env }) {
 
 /** Je Unterkommando, was es tut und womit es beginnt, wenn daraus nichts wird. */
 const UNTERKOMMANDOS = {
-  entscheidung: { fahre: dauerNennen, sonst: 'Dauer noch unbekannt' },
+  entscheidung: { fahre: entscheidungNennen, sonst: 'Keine Entscheidung, alle Prüfungen laufen' },
   gedaechtnis: { fahre: gedaechtnisHolen, sonst: 'Kein Gedächtnis des Vollaufs geladen' },
 };
 
@@ -410,37 +443,44 @@ function unterkommandoFahren({ fahre, sonst }, umgebung) {
 // --- Ablauf ---------------------------------------------------------------------
 
 /** Was vor der ersten Pruefung feststehen muss; wirft mit Grund. */
-function vorbereiten(argv, { wurzel, git }) {
+function vorbereiten(argv, { wurzel, git, env }) {
   const [job] = argv;
   if (!Object.hasOwn(JOBS, job ?? '')) {
     throw new Error(`Unbekannter Job '${job ?? ''}'. Erlaubt: ${[...Object.keys(JOBS), ...Object.keys(UNTERKOMMANDOS)].join(', ')}.`);
   }
   // Ein liegengebliebenes Ergebnis saehe nach einem Abbruch aus wie das dieses Laufs.
-  if (JOBS[job].ergebnis) rmSync(join(wurzel, ERGEBNIS_PFAD), { force: true });
+  rmSync(join(wurzel, ERGEBNIS_PFAD), { force: true });
   const kommandos = kommandosLesen(wurzel);
   const befunde = musterBefunde(job, kommandos);
   if (befunde.length > 0) throw new Error(`${CONFIG_PFAD} passt nicht zum Job.\n${befunde.join('\n')}`);
-  if (!JOBS[job].ergebnis) return { job, stand: null, kommandos: jobPruefungen(job, kommandos) };
 
   const kopf = git('rev-parse', 'HEAD');
   const stand = kopf.status === 0 ? kopf.stdout.trim() : '';
   if (stand === '') throw new Error('Der Commit von HEAD ist nicht auflösbar — ohne ihn gehört das Ergebnis zu keinem Stand.');
-  return { job, stand, kommandos: jobPruefungen(job, kommandos) };
+  return {
+    ...uebernehmen({ job, kommandos: jobPruefungen(job, kommandos), stand, wurzel, env }),
+    job,
+    stand,
+    // Fehlt Lauf oder Commit-Zeit, gilt das Ergebnis heute, der naechste Lauf behaelt es aber nicht.
+    commitZeit: Number(git('log', '-1', '--format=%ct', 'HEAD').stdout?.trim()) || null,
+    lauf: env.GITHUB_RUN_ID ?? null,
+  };
 }
 
-/** Legt das Ergebnis ab, schreibt den Berichtsblock und liefert den Exit-Code. */
+/** Legt Ergebnis und Grundlage ab, schreibt den Berichtsblock und liefert den Exit-Code. */
 function abschliessen(auftrag, pruefungen, { wurzel, log, abbruch }) {
   let rot = abbruch.aborted || pruefungen.some((p) => p.urteil === 'rot');
-  if (JOBS[auftrag.job].ergebnis) {
-    try {
-      ergebnisSchreiben(wurzel, { ...auftrag, pruefungen });
-    } catch (err) {
-      log.zeile(`${ERGEBNIS_PFAD} ließ sich nicht schreiben: ${err.message} — der Lauf ist rot, sein Ergebnis fehlte sonst im Bericht.`);
-      rot = true;
-    }
+  try {
+    ergebnisSchreiben(wurzel, { job: auftrag.job, stand: auftrag.stand, pruefungen });
+  } catch (err) {
+    log.zeile(`${ERGEBNIS_PFAD} ließ sich nicht schreiben: ${err.message} — der Lauf ist rot, sein Ergebnis fehlte sonst im Bericht.`);
+    rot = true;
   }
+  const ohneGrundlage = grundlageSchreiben(auftrag, pruefungen, { wurzel });
+  if (ohneGrundlage !== null) log.zeile(`Der nächste Lauf kann von diesem Job nichts behalten: ${ohneGrundlage}`);
   if (abbruch.aborted) {
-    log.zeile(`Abgebrochen durch ${abbruch.reason} — ohne Urteil: ${auftrag.kommandos.slice(pruefungen.length).join(' | ')}`);
+    const ohneUrteil = auftrag.pruefungen.map((p) => p.kommando).filter((k) => !pruefungen.some((p) => p.kommando === k));
+    log.zeile(`Abgebrochen durch ${abbruch.reason} — ohne Urteil: ${ohneUrteil.join(' | ')}`);
   }
   // Das Kit wertet den letzten Block: Danach schreibt der Treiber nichts mehr.
   log.schluss(berichtsblock(pruefungen));
@@ -449,31 +489,35 @@ function abschliessen(auftrag, pruefungen, { wurzel, log, abbruch }) {
 
 /**
  * Faehrt einen Job und liefert den Exit-Code. `umgebung` speist in Tests `wurzel`, `ausgabe`
- * (Schreiben), `git` und `gh` (wie `spawnSync`), `env`, `starte` (Prozessstart, Form wie `starten`)
- * und `signale` (Quelle der Abbruchsignale, Form wie `process`) ein.
+ * (Schreiben), `git` und `gh` (wie `spawnSync`), `kit` (wie in `entscheiden`), `env`, `starte`
+ * (Prozessstart, Form wie `starten`), `jetzt` (Uhr) und `signale` (Quelle der Abbruchsignale, Form wie
+ * `process`) ein.
  */
 export async function laufen(argv, umgebung = {}) {
   const wurzel = umgebung.wurzel ?? process.cwd();
   const log = protokoll(umgebung.ausgabe ?? ((text) => process.stdout.write(text)));
   const git = umgebung.git ?? ((...args) => spawnSync('git', args, { cwd: wurzel, encoding: 'utf-8' }));
   const starte = umgebung.starte ?? starten;
+  const env = umgebung.env ?? process.env;
 
   if (Object.hasOwn(UNTERKOMMANDOS, argv[0] ?? '')) {
     const gh = umgebung.gh ?? ((...args) => spawnSync('gh', args, { cwd: wurzel, encoding: 'utf-8', timeout: GH_FRIST_MS }));
-    log.zeile(unterkommandoFahren(UNTERKOMMANDOS[argv[0]], { wurzel, gh, git, env: umgebung.env ?? process.env }));
+    log.zeile(unterkommandoFahren(UNTERKOMMANDOS[argv[0]], {
+      wurzel, gh, git, env, eigenesGit: umgebung.git, kit: umgebung.kit,
+    }));
     return 0;
   }
 
   let auftrag;
   try {
-    auftrag = vorbereiten(argv, { wurzel, git });
+    auftrag = vorbereiten(argv, { wurzel, git, env });
   } catch (err) {
     log.zeile(`${err.message}\nGeprüft wurde deshalb nichts.`);
     return 1;
   }
 
   return mitAbbruch(umgebung.signale ?? process, async (abbruch) => {
-    const pruefungen = await pruefungenFahren(auftrag.kommandos, { wurzel, starte, log, abbruch });
+    const pruefungen = await pruefungenFahren(auftrag, { wurzel, env, starte, log, abbruch, jetzt: umgebung.jetzt ?? Date.now });
     return abschliessen(auftrag, pruefungen, { wurzel, log, abbruch });
   });
 }

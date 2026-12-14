@@ -1,5 +1,6 @@
 // Tests des Moduls, das entscheidet, welche grünen Ergebnisse des vorigen Laufs gelten, und sie in die
-// Prüfjobs übernimmt (Issue #2417, Issue #2418, Plan #2414, E1, E3, E4, E5, E6, E9, E10, E11, E12).
+// Prüfjobs übernimmt (Issue #2417, Issue #2418, Issue #2419, Plan #2414, E1, E3, E4, E5, E6, E9, E10, E11, E12).
+// Die Abläufe über mehrere Läufe fahren den Treiber ci-pruefung.mjs und den Job board selbst.
 //
 // Kein Test braucht das Netz oder das installierte Kit: GitHub, Git und das Kit sind eingespeist. Das
 // Doppel des Kits spricht die Form der Dateien unter testdaten/kit-grundlage/, die das Kit am festen
@@ -11,17 +12,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { BERICHT_PFAD } from './abdeckungspruefung.mjs';
+import { BERICHT_PFAD, laufen as abdeckungLaufen } from './abdeckungspruefung.mjs';
 import {
-  ABLAGE, KIT_QUELLE, WERKZEUGE, dauerZeile, entscheiden, gedaechtnisUebernehmen, grundlageSchreiben, kitUmgebung, laufen, uebernehmen, werkzeugeVon,
+  ABLAGE, GRUNDLAGE_PFAD, KIT_QUELLE, WERKZEUGE, dauerZeile, entscheiden, gedaechtnisUebernehmen, grundlageSchreiben, kitUmgebung, laufen, uebernehmen, werkzeugeVon,
 } from './ci-behalten.mjs';
-import { ABDECKUNG_PFAD, MUTATION_PFAD } from './ci-ergebnisse.mjs';
-import { ERGEBNIS_PFAD, GEDAECHTNIS_PFAD, JOBS as JOB_TABELLE, jobPruefungen } from './ci-pruefung.mjs';
+import { laufen as boardLaufen } from './ci-board.mjs';
+import { ABDECKUNG_PFAD, MUTATION_PFAD, laufen as abholen } from './ci-ergebnisse.mjs';
+import { BERICHT_KOPF, ERGEBNIS_PFAD, GEDAECHTNIS_PFAD, JOBS as JOB_TABELLE, jobPruefungen, laufen as treiber } from './ci-pruefung.mjs';
 
 const WURZEL = fileURLToPath(new URL('..', import.meta.url));
 const lies = (pfad) => readFileSync(join(WURZEL, pfad), 'utf-8');
@@ -41,7 +44,6 @@ const FRONTEND = [
   'node scripts/mutationspruefung.mjs zuordnung frontend', 'node scripts/mutationspruefung.mjs aenderung frontend',
 ];
 
-const GRUNDLAGE_PFAD = 'pruefergebnis/grundlage.json';
 const HEAD = 'b'.repeat(40);
 const GEMESSEN = 'a'.repeat(40);
 const ZEIT = 1_765_700_000;
@@ -255,9 +257,9 @@ function wieDasKit(zeilen) {
   return gelesen;
 }
 
-// --- Szenarien ------------------------------------------------------------------------------------
+// --- Entscheidung ------------------------------------------------------------------------------------
 
-test('Szenario: Korrektur nach einem roten Lauf', (t) => {
+test('nach einem roten Lauf läuft neu, was rot war oder berührt ist', (t) => {
   const { entscheidung, zeilen, neu, abgelegt, aufrufe, reste } = fahren(t, { geaendert: ['frontend/src/App.tsx'] });
   assert.deepEqual(neu, [...FRONTEND, VOLLAUF].sort());
 
@@ -284,7 +286,7 @@ test('Szenario: Korrektur nach einem roten Lauf', (t) => {
   assert.ok(download.startsWith(`run download ${LAUF} --repo wem/auch-immer --pattern pruefergebnis-* --dir `), download);
 });
 
-test('Szenario: Korrektur berührt etwas ohne Bereich', (t) => {
+test('eine Datei ohne Bereich führt zum vollen Lauf mit ihrem Namen im Grund', (t) => {
   const ergebnis = fahren(t, { geaendert: ['.github/workflows/ci.yml', 'frontend/src/App.tsx'] });
   assert.equal(ergebnis.neu.length, 14);
   assert.match(ergebnis.grund(VERIFY), /'\.github\/workflows\/ci\.yml' trifft kein Muster/);
@@ -292,7 +294,7 @@ test('Szenario: Korrektur berührt etwas ohne Bereich', (t) => {
   assert.ok(ergebnis.entscheidung.pruefungen.every((p) => p.grund !== ''));
 });
 
-test('Szenario: Kein voriger Lauf, auf den sich der neue stützen kann', (t) => {
+test('ohne brauchbaren vorigen Lauf läuft alles, mit Grund', (t) => {
   vollerLauf(fahren(t, { laeufe: [] }), /kein voriger Lauf/);
 
   const gruen = fahren(t, { laeufe: [laufVon({ conclusion: 'success' })], artefakte: artefakteVon({ rot: [] }) });
@@ -302,7 +304,7 @@ test('Szenario: Kein voriger Lauf, auf den sich der neue stützen kann', (t) => 
   vollerLauf(fahren(t, { laeufe: [laufVon({ status: 'in_progress', conclusion: null })] }), /läuft noch/);
 });
 
-test('Szenario: Ergebnisse des vorigen Laufs fehlen', (t) => {
+test('fehlende oder unlesbare Ergebnisse des vorigen Laufs kosten nur das Behalten', (t) => {
   const ohne = fahren(t, { artefakte: null });
   vollerLauf(ohne, /nicht abrufbar.*no valid artifacts found to download$/);
   assert.equal(ohne.zeilen.at(-1), 'Dauer noch unbekannt');
@@ -316,6 +318,14 @@ test('Szenario: Ergebnisse des vorigen Laufs fehlen', (t) => {
   const einer = fahren(t, { artefakte: uebrige });
   assert.deepEqual(einer.neu, [LINT, VERIFY, ABDECKUNG].sort());
   assert.match(einer.grund(VERIFY), /kein Ergebnis/);
+});
+
+test('was der Job board im vorigen Lauf rot urteilte, läuft neu, obwohl der Prüfjob es grün nannte', (t) => {
+  const artefakte = artefakteVon({ rot: [] });
+  artefakte.board[ERGEBNIS_PFAD] = { job: 'board', stand: GEMESSEN, pruefungen: [{ kommando: ABDECKUNG, urteil: 'rot' }, { kommando: VOLLAUF, urteil: 'gruen' }] };
+  const { neu, grund } = fahren(t, { artefakte });
+  assert.deepEqual(neu, [ABDECKUNG]);
+  assert.equal(grund(ABDECKUNG), 'im vorigen Lauf rot im Job board (Karten)');
 });
 
 // --- Voriger Lauf (E11) ---------------------------------------------------------------------------
@@ -886,8 +896,8 @@ test('lässt sich die Grundlage nicht schreiben, kommt der Grund zurück statt e
 // --- Abläufe über mehrere Läufe, mit dem Doppel und dem echten Kit ---------------------------------
 //
 // Eine Welt liefert `festschreiben(dateien)` (neuer Commit mit diesen Änderungen, liefert `commit` und
-// `zeit`), `git` und `kit(lauf)`. Der Job hier steht für den Treiber: Er fährt, was neu läuft, und legt
-// dieselben Dateien ab.
+// `zeit`), `git` und `kit(lauf)`. Entscheidung, Prüfjobs und `board` fahren die Skripte selbst; eingespeist
+// sind nur GitHub, das Board und die Kommandos der Prüfungen. Die Abdeckungsprüfung urteilt wirklich.
 
 function doppelWelt() {
   const hashes = { ...VORHER };
@@ -897,10 +907,13 @@ function doppelWelt() {
     festschreiben(dateien) {
       nummer += 1;
       for (const datei of dateien) hashes[datei] = `stand-${nummer}`;
-      stand = { commit: String(nummer).repeat(40), zeit: ZEIT + nummer };
+      stand = { commit: String(nummer).repeat(40), zeit: ZEIT + nummer * 60 };
       return stand;
     },
-    git: (...args) => (args[0] === 'rev-parse' ? ok(`${stand.commit}\n`) : gitDoppel()(...args)),
+    git: (...args) => {
+      if (args[0] === 'rev-parse') return ok(`${stand.commit}\n`);
+      return args[0] === 'log' ? ok(`${stand.zeit}\n`) : gitDoppel()(...args);
+    },
     kit: (lauf) => kitDoppel({
       commit: stand.commit,
       hashes: { ...hashes },
@@ -951,117 +964,236 @@ function echteWelt(t, ordner) {
   };
 }
 
-/** Schreibt, was die Prüfung im Betrieb hinterlässt; Karten kennt der Job nicht. */
-function messen(wurzel, kommando, commit) {
-  const eintrag = { stand: commit, datum: `zu ${commit}`, quote: 97.5, stellen: [{ datei: 'src/main/java/A.java', zeile: 3 }], karten: [] };
-  if (kommando === VERIFY) schreiben(join(wurzel, BERICHT_PFAD), `<report name="${commit}"></report>\n`);
-  if (kommando === ABDECKUNG) schreiben(join(wurzel, ABDECKUNG_PFAD), eintrag);
+const JAVA = 'src/main/java/org/mwolff/manban/card/Card.java';
+const ABGELEGT = [ERGEBNIS_PFAD, GRUNDLAGE_PFAD, MUTATION_PFAD, ABDECKUNG_PFAD, GEDAECHTNIS_PFAD, BERICHT_PFAD];
+/** Das Gedächtnis vom Hauptzweig, das der Job vor seinen Prüfungen lädt. */
+const GELADEN = { stand: 'c'.repeat(40), mutanten: [] };
+
+/** Ein JaCoCo-Bericht mit einer Lücke in JAVA, gemessen kurz nach dem Commit. */
+const jacocoVon = ({ commit, zeit }) => `<report name="${commit}"><sessioninfo id="s" start="${zeit * 1000 + 500}" dump="${zeit * 1000 + 900}"/>`
+  + '<package name="org/mwolff/manban/card"><sourcefile name="Card.java"><line nr="7" mi="1" ci="0" mb="0" cb="0"/></sourcefile></package>'
+  + '<counter type="LINE" missed="1" covered="199"/></report>\n';
+
+/** Schreibt, was eine grüne Prüfung im Betrieb hinterlässt, und liefert ihren Exit-Code; Karten kennt der Job nicht. */
+function messen(kommando, { wurzel, env, empfange, stand, git }) {
+  if (kommando === VERIFY) schreiben(join(wurzel, BERICHT_PFAD), jacocoVon(stand));
+  if (kommando === ABDECKUNG) {
+    return abdeckungLaufen([], { cwd: wurzel, env, git, ausgabe: (text) => empfange('stdout', text), karten: () => assert.fail('kein Auftrag ans Board') });
+  }
   if ([AENDERUNG, VOLLAUF].includes(kommando)) {
     const pfad = join(wurzel, MUTATION_PFAD);
-    schreiben(pfad, { ...(existsSync(pfad) ? jsonVon(pfad) : {}), [kommando.split(' ').slice(2).join(' ')]: eintrag });
+    schreiben(pfad, {
+      ...(existsSync(pfad) ? jsonVon(pfad) : {}),
+      [kommando.split(' ').slice(2).join(' ')]: {
+        stand: stand.commit, datum: '2026-12-14T12:00:00.000Z', quote: 97.5, sperrschwelle: 80,
+        stellen: [{ datei: JAVA, zeile: 3, mutator: 'MathMutator', ersetzung: 'minus' }], karten: [],
+      },
+    });
   }
-  if (kommando === VOLLAUF) schreiben(join(wurzel, GEDAECHTNIS_PFAD), { stand: commit, mutanten: [] });
+  if (kommando === VOLLAUF) schreiben(join(wurzel, GEDAECHTNIS_PFAD), { stand: stand.commit, mutanten: [] });
+  return 0;
 }
 
-const ABGELEGT = [ERGEBNIS_PFAD, GRUNDLAGE_PFAD, MUTATION_PFAD, ABDECKUNG_PFAD, GEDAECHTNIS_PFAD, BERICHT_PFAD];
-
-/** Ein Prüfjob; liefert sein Artefakt. */
-function jobFahren(t, job, { env, lauf, rot, stand: { commit, zeit } }) {
+function projekt(t) {
   const wurzel = leererOrdner(t);
-  const auftrag = uebernehmen({ job, kommandos: JOBS[job], stand: commit, wurzel, env });
-  const pruefungen = auftrag.pruefungen.map((p) => {
-    if (p.behalten) {
-      if (p.kommando === VOLLAUF) assert.equal(gedaechtnisUebernehmen(p, { job, wurzel, env }), null);
-      return { ...p, urteil: 'gruen' };
-    }
-    const urteil = rot.includes(p.kommando) ? 'rot' : 'gruen';
-    if (urteil === 'gruen') messen(wurzel, p.kommando, commit);
-    return { ...p, urteil, lauf, commit, commitZeit: zeit, dauerMs: 60_000 };
-  });
-  schreiben(join(wurzel, ERGEBNIS_PFAD), { job, stand: commit, pruefungen });
-  assert.equal(grundlageSchreiben(auftrag, pruefungen, { wurzel }), null);
-  return Object.fromEntries(ABGELEGT.filter((pfad) => existsSync(join(wurzel, pfad))).map((pfad) => [pfad, readFileSync(join(wurzel, pfad), 'utf-8')]));
+  schreiben(join(wurzel, '.claude/workflow.config.json'), lies('.claude/workflow.config.json'));
+  return wurzel;
 }
 
-/** Das Artefakt des Jobs `board`: die Einträge der Prüfjobs, neue jetzt mit Karten. */
-function boardFahren(artefakte, lauf) {
-  const mitKarten = (e) => (e.karten.length > 0 ? e : { ...e, karten: [{ nummer: Number(lauf) }] });
-  const mutation = artefakte['mutation-backend'][MUTATION_PFAD];
-  const abdeckung = artefakte.backend[ABDECKUNG_PFAD];
-  return {
-    ...(mutation ? { [MUTATION_PFAD]: Object.fromEntries(Object.entries(JSON.parse(mutation)).map(([k, e]) => [k, mitKarten(e)])) } : {}),
-    ...(abdeckung ? { [ABDECKUNG_PFAD]: mitKarten(JSON.parse(abdeckung)) } : {}),
-  };
+const artefaktAus = (wurzel) => Object.fromEntries(ABGELEGT.filter((pfad) => existsSync(join(wurzel, pfad)))
+  .map((pfad) => [pfad, readFileSync(join(wurzel, pfad), 'utf-8')]));
+
+const blockAus = (text) => text.slice(text.lastIndexOf(`${BERICHT_KOPF}\n`)).split('\n').slice(1).filter(Boolean);
+
+/** Fährt einen Prüfjob mit dem Treiber; `gestartet` nennt je gefahrener Prüfung ihre Umgebung und das Gedächtnis, das sie vorfand. `abbruchBei` nennt die Prüfung, während der GitHub den Lauf abbricht. */
+async function jobFahren(t, job, { env, rot, stand, git, abbruchBei }) {
+  const wurzel = projekt(t);
+  if (job === 'mutation-backend') schreiben(join(wurzel, GEDAECHTNIS_PFAD), GELADEN);
+  const gestartet = [];
+  const signale = new EventEmitter();
+  let uhr = 0;
+  let text = '';
+  const exit = await treiber([job], {
+    wurzel,
+    env: { ...env, PRUEFUNG_BOARD_UEBERGABE: '1', GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push' },
+    git,
+    signale,
+    jetzt: () => { uhr += 60_000; return uhr; },
+    ausgabe: (stueck) => { text += stueck; },
+    starte: async (kommando, { env: umgebung, empfange }) => {
+      gestartet.push({ kommando, env: umgebung, gedaechtnis: existsSync(join(wurzel, GEDAECHTNIS_PFAD)) ? jsonVon(join(wurzel, GEDAECHTNIS_PFAD)) : null });
+      if (kommando === abbruchBei) signale.emit('SIGTERM');
+      const code = rot.includes(kommando) ? 1 : messen(kommando, { wurzel, env: umgebung, empfange, stand, git });
+      return { code, signal: null, fehler: null };
+    },
+  });
+  return { exit, text, block: blockAus(text), gestartet, artefakt: artefaktAus(wurzel), wurzel };
+}
+
+/** Fährt den Job `board` über die Artefakte der Prüfjobs. */
+function boardFahren(t, artefakte, { env, git, lauf, ueberfaellig }) {
+  const ordner = leererOrdner(t);
+  const wurzel = projekt(t);
+  artefakteAblegen(ordner, artefakte);
+  const auftraege = [];
+  let text = '';
+  const exit = boardLaufen([ordner], {
+    wurzel,
+    env,
+    git: (...args) => (args[0] === 'ls-files' ? ok(`${JAVA}\0`) : git(...args)),
+    ausgabe: (stueck) => { text += stueck; },
+    karten: (auftrag) => {
+      auftraege.push(auftrag);
+      if (auftrag.auftrag === 'liegezeit') return { ueberfaellig };
+      return { karten: [{ pfad: JAVA, art: 'neu', nummer: Number(lauf), neueStellen: 1 }] };
+    },
+  });
+  return { exit, text, block: blockAus(text), auftraege, artefakt: artefaktAus(wurzel) };
+}
+
+function artefakteAblegen(ordner, artefakte) {
+  for (const [job, dateien] of Object.entries(artefakte)) {
+    for (const [pfad, inhalt] of Object.entries(dateien)) schreiben(join(ordner, `pruefergebnis-${job}`, pfad), inhalt);
+  }
+}
+
+/** Je Job die Prüfungen, die er startet, gegen die Entscheidung und gegen die Grundlagen, die entstehen. */
+function jobsPruefen(jobs, { entscheidung }) {
+  const neu = entscheidung.pruefungen.filter((p) => !p.behalten).map((p) => p.kommando).sort();
+  assert.deepEqual(Object.values(jobs).flatMap((j) => j.gestartet.map((g) => g.kommando)).sort(), neu, 'die Jobs starten, was angesagt war');
+  const { laufen, laeufe } = zusammenfuehren(Object.values(jobs).map((j) => JSON.parse(j.artefakt[GRUNDLAGE_PFAD])));
+  assert.deepEqual(laufen.map((e) => e.cmd).sort(), [...KOMMANDOS].sort(), 'jede Prüfung steht in genau einer Grundlage');
+  assert.ok(laufen.every((e) => laeufe[e.lauf]), 'zu jeder Messung steht ihr Stand dabei');
 }
 
 /**
  * Fährt Läufe nacheinander auf demselben Zweig. Je Lauf: `aendern` (Dateien der Korrektur), `rot` (rote
- * Prüfungen) und, für den Blick auf den vorigen, `status` und `vorherige` (verändert seine Artefakte).
+ * Prüfungen), `ueberfaellig` (Karten über der Frist), `ohneAblage` (das Artefakt `entscheidung` fehlt) und,
+ * für den Blick auf den vorigen, `status` und `vorherige` (verändert seine Artefakte).
  */
 function ablauf(t, welt) {
   const laeufe = [];
-  let artefakte = null;
-  return ({ aendern = [], rot = [], status = 'completed', vorherige = (a) => a } = {}) => {
+  let vorige = null;
+  return async ({ aendern = [], rot = [], ueberfaellig = [], ohneAblage = false, status = 'completed', vorherige = (a) => a } = {}) => {
     const stand = welt.festschreiben(aendern);
     const lauf = String(1001 + laeufe.length);
     const temp = leererOrdner(t);
-    const env = { ...ENV, GITHUB_RUN_NUMBER: String(11 + laeufe.length), RUNNER_TEMP: temp };
+    const env = { ...ENV, GITHUB_RUN_NUMBER: String(11 + laeufe.length), GITHUB_RUN_ID: lauf, RUNNER_TEMP: temp };
     const liste = laeufe.map((l, nr) => (nr === laeufe.length - 1 ? { ...l, status } : l));
-    const { entscheidung, zeilen } = entscheiden({
-      jobs: JOBS, wurzel: temp, gh: githubDoppel(liste, artefakte && vorherige(artefakte)), git: welt.git, kit: welt.kit(lauf), env,
-    });
-    artefakte = Object.fromEntries(Object.keys(JOBS).map((job) => [job, jobFahren(t, job, { env, lauf, rot, stand })]));
-    artefakte.board = boardFahren(artefakte, lauf);
-    laeufe.push(laufVon({ databaseId: Number(lauf), number: 11 + laeufe.length, conclusion: rot.length > 0 ? 'failure' : 'success' }));
+    let text = '';
+    assert.equal(await treiber(['entscheidung'], {
+      wurzel: projekt(t), gh: githubDoppel(liste, vorige && vorherige(vorige)), git: welt.git, kit: welt.kit(lauf), env, ausgabe: (stueck) => { text += stueck; },
+    }), 0);
+    const entscheidung = jsonVon(join(temp, ABLAGE, 'entscheidung.json'));
+    if (ohneAblage) rmSync(join(temp, ABLAGE), { recursive: true });
 
-    const json = (job, pfad) => JSON.parse(artefakte[job][pfad]);
-    const gefahren = Object.keys(JOBS).flatMap((job) => json(job, ERGEBNIS_PFAD).pruefungen);
-    const neu = gefahren.filter((p) => !p.behalten).map((p) => p.kommando).sort();
-    assert.deepEqual(neu, entscheidung.pruefungen.filter((p) => !p.behalten).map((p) => p.kommando).sort(), 'die Jobs fahren, was angesagt war');
-    const { laufen, laeufe: staende } = zusammenfuehren(Object.keys(JOBS).map((job) => json(job, GRUNDLAGE_PFAD)));
-    assert.deepEqual(laufen.map((e) => e.cmd).sort(), [...KOMMANDOS].sort(), 'jede Prüfung steht in genau einer Grundlage');
-    assert.ok(laufen.every((e) => staende[e.lauf]), 'zu jeder Messung steht ihr Stand dabei');
+    const job = (name, zusatz = {}) => jobFahren(t, name, { env, rot, stand, git: welt.git, ...zusatz });
+    const jobs = {};
+    for (const name of Object.keys(JOBS)) jobs[name] = await job(name);
+    if (!ohneAblage) jobsPruefen(jobs, { entscheidung });
+    const artefakte = Object.fromEntries(Object.entries(jobs).map(([name, j]) => [name, j.artefakt]));
+    const board = boardFahren(t, artefakte, { env, git: welt.git, lauf, ueberfaellig });
+    artefakte.board = board.artefakt;
+    vorige = artefakte;
+    const exits = [...Object.values(jobs), board].map((j) => j.exit);
+    laeufe.push(laufVon({ databaseId: Number(lauf), number: 11 + laeufe.length, conclusion: exits.every((e) => e === 0) ? 'success' : 'failure' }));
+
+    const json = (name, pfad) => JSON.parse(artefakte[name][pfad]);
+    const gefahren = Object.keys(JOBS).flatMap((name) => json(name, ERGEBNIS_PFAD).pruefungen);
     return {
-      stand, lauf, entscheidung, zeilen, neu, artefakte, json, pruefung: (kommando) => gefahren.find((p) => p.kommando === kommando),
+      stand, lauf, entscheidung, zeilen: text.trimEnd().split('\n'), jobs, board, artefakte, json, job,
+      neu: gefahren.filter((p) => !p.behalten).map((p) => p.kommando).sort(),
+      pruefung: (kommando) => gefahren.find((p) => p.kommando === kommando),
+      gestartet: (kommando) => Object.values(jobs).flatMap((j) => j.gestartet).find((g) => g.kommando === kommando),
     };
   };
+}
+
+/** Der Block für den Abschlussbericht aus den Artefakten eines Laufs. */
+function berichtVon(t, { artefakte, stand }) {
+  const ordner = leererOrdner(t);
+  artefakteAblegen(ordner, artefakte);
+  let text = '';
+  const exit = abholen([ordner, stand.commit], { wurzel: projekt(t), ausgabe: (stueck) => { text += stueck; } });
+  assert.equal(exit, 0, text);
+  return text;
 }
 
 const APP = 'frontend/src/App.tsx';
 
 /** Jeder Ablauf läuft gegen das Doppel und, mit KIT_PRUEFFASSUNG, gegen das echte Kit. */
 const ABLAEUFE = {
-  'Szenario: Korrektur nach einem roten Lauf': (fahre) => {
-    fahre({ aendern: [APP, 'src/main/java/A.java'], rot: [LINT] });
-    const { neu, zeilen } = fahre({ aendern: [APP] });
+  'Szenario: Korrektur nach einem roten Lauf': async (fahre, t) => {
+    await fahre({ aendern: [APP, 'src/main/java/A.java'], rot: [LINT] });
+    const { neu, zeilen } = await fahre({ aendern: [APP] });
     assert.deepEqual(neu, [...FRONTEND, VOLLAUF].sort());
     const gelesen = wieDasKit(zeilen);
     assert.deepEqual(gelesen.neu.map((n) => n.cmd).sort(), neu);
     assert.equal(gelesen.behalten.length, 8);
   },
-  'Szenario: Korrektur berührt etwas ohne Bereich': (fahre) => {
-    fahre({ aendern: [APP], rot: [LINT] });
-    const { neu, pruefung } = fahre({ aendern: [APP, '.github/workflows/ci.yml'] });
+  'Szenario: Korrektur berührt etwas ohne Bereich': async (fahre, t) => {
+    await fahre({ aendern: [APP], rot: [LINT] });
+    const { neu, pruefung } = await fahre({ aendern: [APP, '.github/workflows/ci.yml'] });
     assert.equal(neu.length, 14);
     assert.match(pruefung(VERIFY).grund, /'\.github\/workflows\/ci\.yml' trifft kein Muster/);
   },
-  'Szenario: Kein voriger Lauf, auf den sich der neue stützen kann': (fahre) => {
-    vollerLauf(fahre({ aendern: [APP] }), /kein voriger Lauf/);
-    vollerLauf(fahre({ aendern: [APP], rot: [LINT] }), /ganz gruen/);
-    vollerLauf(fahre({ aendern: [APP], status: 'in_progress' }), /läuft noch/);
+  'Szenario: Kein voriger Lauf, auf den sich der neue stützen kann': async (fahre, t) => {
+    vollerLauf(await fahre({ aendern: [APP] }), /kein voriger Lauf/);
+    vollerLauf(await fahre({ aendern: [APP], rot: [LINT] }), /ganz gruen/);
+    vollerLauf(await fahre({ aendern: [APP], status: 'in_progress' }), /läuft noch/);
   },
-  'Szenario: Ergebnisse des vorigen Laufs fehlen': (fahre) => {
-    fahre({ aendern: [APP], rot: [LINT] });
-    vollerLauf(fahre({ rot: [LINT], vorherige: () => null }), /nicht abrufbar/);
-    vollerLauf(fahre({ rot: [LINT], vorherige: (a) => ({ ...a, paket: { ...a.paket, [GRUNDLAGE_PFAD]: '{ halb' } }) }), /unlesbar/);
-    const { neu, pruefung } = fahre({ vorherige: ({ backend, ...uebrige }) => uebrige });
+  'Szenario: Ergebnisse des vorigen Laufs fehlen': async (fahre, t) => {
+    await fahre({ aendern: [APP], rot: [LINT] });
+    vollerLauf(await fahre({ rot: [LINT], vorherige: () => null }), /nicht abrufbar/);
+    vollerLauf(await fahre({ rot: [LINT], vorherige: (a) => ({ ...a, paket: { ...a.paket, [GRUNDLAGE_PFAD]: '{ halb' } }) }), /unlesbar/);
+    const { neu, pruefung } = await fahre({ vorherige: ({ backend, ...uebrige }) => uebrige });
     assert.deepEqual(neu, [LINT, VERIFY, ABDECKUNG].sort());
     assert.match(pruefung(VERIFY).grund, /kein Ergebnis/);
   },
-  'Kette: ein Ergebnis überdauert mehrere Läufe mit Herkunft und Messwerten': (fahre) => {
-    const erster = fahre({ aendern: [APP, 'src/main/java/A.java'], rot: [LINT] });
-    fahre({ aendern: [APP], rot: [LINT] });
-    const dritter = fahre({ aendern: [APP], rot: [LINT] });
+  'Szenario: Nur die Testabdeckung war rot': async (fahre, t) => {
+    const erster = await fahre({ aendern: [APP, JAVA], rot: [ABDECKUNG] });
+    const zweiter = await fahre();
+    assert.deepEqual(zweiter.neu, [ABDECKUNG]);
+    const { wurzel, block, exit } = zweiter.jobs.backend;
+    assert.deepEqual(block, [`behalten: ${VERIFY} → gruen aus Lauf ${erster.lauf}`, `gelaufen: ${ABDECKUNG} → gruen`]);
+    assert.equal(exit, 0);
+    assert.equal(zweiter.artefakte.backend[BERICHT_PFAD], jacocoVon(erster.stand), 'der Bericht kommt aus dem ersten Lauf');
+    const { env } = zweiter.gestartet(ABDECKUNG);
+    assert.equal(env.ABDECKUNG_BERICHT_ZEIT, String(erster.stand.zeit));
+    assert.equal(erster.gestartet(ABDECKUNG).env.ABDECKUNG_BERICHT_ZEIT, undefined, 'lief mvn verify selbst, gilt HEAD');
+    // Gegenprobe: Ohne den übergebenen Zeitpunkt ist derselbe Bericht zu alt.
+    let text = '';
+    const git = (...args) => (args[0] === 'log' ? ok(`${zweiter.stand.zeit}\n`) : ok());
+    assert.equal(abdeckungLaufen([], { cwd: wurzel, env: { ...env, ABDECKUNG_BERICHT_ZEIT: undefined }, git, ausgabe: (s) => { text += s; } }), 1);
+    assert.match(text, /älter als der geprüfte Stand/);
+
+    const bericht = berichtVon(t, zweiter);
+    assert.match(bericht, /- Behalten: mvn verify — Lauf 1001 — /);
+    assert.match(bericht, /- Neu gelaufen: node scripts\/abdeckungspruefung\.mjs — .*rot/);
+    assert.match(bericht, /Vollauf backend: Quote 97,50 % .* — behalten, gemessen in Lauf 1001/);
+  },
+  'Szenario: Karte wird zwischen zwei Läufen überfällig': async (fahre) => {
+    await fahre({ aendern: [APP, JAVA], rot: [LINT] });
+    const { board, json, lauf, stand, pruefung } = await fahre({ aendern: [APP], ueberfaellig: [{ nummer: 77, titel: 'alt', angelegt: '2026-12-01T00:00:00Z' }] });
+    assert.equal(pruefung(ABDECKUNG).behalten, true, 'der Prüfjob kennt das Board nicht');
+    assert.equal(board.exit, 1);
+    for (const kommando of [ABDECKUNG, AENDERUNG]) {
+      assert.ok(board.block.includes(`gelaufen: ${kommando} → rot`), board.text);
+      assert.ok(!board.block.some((z) => z.startsWith(`behalten: ${kommando}`)), board.text);
+      assert.ok(board.block.some((z) => z.startsWith(`Verursacher (${kommando}): Überfällige Karten`) && z.includes('#77')), board.text);
+      const { urteil, lauf: urteilsLauf, commit, behalten } = json('board', ERGEBNIS_PFAD).pruefungen.find((p) => p.kommando === kommando);
+      assert.deepEqual({ urteil, urteilsLauf, commit, behalten }, { urteil: 'rot', urteilsLauf: lauf, commit: stand.commit, behalten: false });
+    }
+    // Das Rot gilt auch für den nächsten Lauf: Er fährt die Prüfungen neu, statt sie zu behalten.
+    const dritter = await fahre();
+    assert.deepEqual(dritter.neu, [ABDECKUNG, AENDERUNG, VOLLAUF].sort());
+    assert.match(dritter.pruefung(ABDECKUNG).grund, /rot im Job board/);
+    assert.equal(dritter.board.exit, 0);
+  },
+  'Kette: ein Ergebnis überdauert mehrere Läufe mit Herkunft und Messwerten': async (fahre, t) => {
+    const erster = await fahre({ aendern: [APP, 'src/main/java/A.java'], rot: [LINT] });
+    await fahre({ aendern: [APP], rot: [LINT] });
+    const dritter = await fahre({ aendern: [APP], rot: [LINT] });
 
     for (const kommando of [VERIFY, ABDECKUNG, AENDERUNG]) {
       const { behalten, urteil, lauf, commit, commitZeit } = dritter.pruefung(kommando);
@@ -1070,14 +1202,14 @@ const ABLAEUFE = {
       }, kommando);
     }
     assert.equal(dritter.artefakte.backend[BERICHT_PFAD], erster.artefakte.backend[BERICHT_PFAD]);
-    assert.deepEqual(dritter.json('backend', ABDECKUNG_PFAD), erster.artefakte.board[ABDECKUNG_PFAD]);
+    assert.deepEqual(dritter.json('backend', ABDECKUNG_PFAD), erster.json('board', ABDECKUNG_PFAD));
     const mutation = dritter.json('mutation-backend', MUTATION_PFAD);
-    assert.deepEqual(mutation['aenderung backend'], erster.artefakte.board[MUTATION_PFAD]['aenderung backend']);
+    assert.deepEqual(mutation['aenderung backend'], erster.json('board', MUTATION_PFAD)['aenderung backend']);
     assert.equal(mutation['vollauf backend'].stand, dritter.stand.commit, 'der Vollauf lief neu, sein Eintrag steht daneben');
     assert.deepEqual(Object.keys(dritter.json('backend', GRUNDLAGE_PFAD).laeufe).sort(), [erster.lauf, dritter.lauf]);
 
     // Ohne Änderung bleibt alles Grüne: Das Kit nimmt die fünf Grundlagen des dritten Laufs zusammen an.
-    const vierter = fahre();
+    const vierter = await fahre();
     assert.deepEqual(vierter.neu, [LINT]);
     assert.equal(vierter.pruefung(ABDECKUNG).lauf, erster.lauf);
     assert.equal(vierter.pruefung(VOLLAUF).lauf, dritter.lauf);
@@ -1085,15 +1217,76 @@ const ABLAEUFE = {
   },
 };
 
-for (const [name, ablaufen] of Object.entries(ABLAEUFE)) {
-  test(`Ablauf mit dem Doppel des Kits: ${name}`, (t) => ablaufen(ablauf(t, doppelWelt())));
-}
+/** Fährt den Ablauf, der wie der Test heißt. */
+const mitDoppel = (t) => ABLAEUFE[t.name](ablauf(t, doppelWelt()), t);
+
+test('Szenario: Korrektur nach einem roten Lauf', mitDoppel);
+test('Szenario: Korrektur berührt etwas ohne Bereich', mitDoppel);
+test('Szenario: Kein voriger Lauf, auf den sich der neue stützen kann', mitDoppel);
+test('Szenario: Ergebnisse des vorigen Laufs fehlen', mitDoppel);
+test('Szenario: Nur die Testabdeckung war rot', mitDoppel);
+test('Szenario: Karte wird zwischen zwei Läufen überfällig', mitDoppel);
+test('Kette: ein Ergebnis überdauert mehrere Läufe mit Herkunft und Messwerten', mitDoppel);
+
+test('behaltene Prüfungen schreiben keine zweite Karte, die Frist wird je Skript einmal gefragt', async (t) => {
+  const fahre = ablauf(t, doppelWelt());
+  const erster = await fahre({ aendern: [APP, JAVA], rot: [LINT] });
+  assert.equal(erster.board.auftraege.filter((a) => a.auftrag === 'schreiben').length, 3);
+  const zweiter = await fahre();
+  assert.deepEqual(zweiter.neu, [LINT]);
+  assert.deepEqual(zweiter.board.auftraege.map((a) => a.auftrag), ['liegezeit', 'liegezeit']);
+  assert.deepEqual(zweiter.json('board', MUTATION_PFAD), erster.json('board', MUTATION_PFAD));
+});
+
+test('ein Neustart der roten Jobs liest die Entscheidung des ersten Versuchs und fährt dieselben Prüfungen', async (t) => {
+  const fahre = ablauf(t, doppelWelt());
+  await fahre({ aendern: [APP, JAVA], rot: [ABDECKUNG] });
+  const { job, jobs } = await fahre({ rot: [ABDECKUNG] });
+  const zweiterVersuch = await job('backend');
+  assert.deepEqual(zweiterVersuch.gestartet.map((g) => g.kommando), [ABDECKUNG]);
+  assert.deepEqual(zweiterVersuch.block, jobs.backend.block);
+  assert.deepEqual(zweiterVersuch.artefakt, jobs.backend.artefakt);
+});
+
+test('ohne das Artefakt entscheidung fahren alle fünf Jobs ihre ganze Teilmenge', async (t) => {
+  const fahre = ablauf(t, doppelWelt());
+  await fahre({ aendern: [APP], rot: [LINT] });
+  const { jobs, entscheidung } = await fahre({ ohneAblage: true });
+  assert.equal(entscheidung.pruefungen.filter((p) => !p.behalten).length, 1);
+  for (const [job, { gestartet, text, exit, artefakt }] of Object.entries(jobs)) {
+    assert.deepEqual(gestartet.map((g) => g.kommando), JOBS[job]);
+    assert.equal(exit, 0);
+    assert.equal(artefakt[GRUNDLAGE_PFAD], undefined);
+    const [vorBlock] = text.split(BERICHT_KOPF);
+    assert.match(vorBlock, /Der nächste Lauf kann von diesem Job nichts behalten: die Entscheidung fehlt/);
+  }
+});
+
+test('bei einem Abbruch stehen die behaltenen Prüfungen in Block, Ergebnis und Grundlage, die laufende nicht', async (t) => {
+  const fahre = ablauf(t, doppelWelt());
+  const erster = await fahre({ aendern: [APP, JAVA], rot: [AENDERUNG] });
+  const { job } = await fahre();
+  const { exit, block, artefakt } = await job('mutation-backend', { abbruchBei: AENDERUNG });
+  assert.equal(exit, 1);
+  assert.deepEqual(block, [`behalten: ${VOLLAUF} → gruen aus Lauf ${erster.lauf}`]);
+  assert.deepEqual(JSON.parse(artefakt[ERGEBNIS_PFAD]).pruefungen.map((p) => p.kommando), [VOLLAUF]);
+  assert.deepEqual(JSON.parse(artefakt[GRUNDLAGE_PFAD]).laufen.map((e) => [e.cmd, e.ergebnis, e.lauf]), [[VOLLAUF, 'gruen', erster.lauf]]);
+});
+
+test('das übernommene Gedächtnis ersetzt das geladene erst nach der Änderungsprüfung', async (t) => {
+  const fahre = ablauf(t, doppelWelt());
+  const erster = await fahre({ aendern: [APP, JAVA], rot: [AENDERUNG] });
+  const { neu, gestartet, json } = await fahre();
+  assert.deepEqual(neu, [AENDERUNG]);
+  assert.deepEqual(gestartet(AENDERUNG).gedaechtnis, GELADEN);
+  assert.equal(json('mutation-backend', GEDAECHTNIS_PFAD).stand, erster.stand.commit);
+});
 
 const PRUEFFASSUNG = process.env.KIT_PRUEFFASSUNG;
 const OHNE_KIT = 'KIT_PRUEFFASSUNG ist nicht gesetzt: Ohne das Kit am festen Commit läuft dieser Teil nicht';
 
 for (const [name, ablaufen] of Object.entries(ABLAEUFE)) {
-  test(`Ablauf mit dem echten Kit: ${name}`, { skip: PRUEFFASSUNG ? false : OHNE_KIT }, (t) => ablaufen(ablauf(t, echteWelt(t, PRUEFFASSUNG))));
+  test(`Ablauf mit dem echten Kit: ${name}`, { skip: PRUEFFASSUNG ? false : OHNE_KIT }, (t) => ablaufen(ablauf(t, echteWelt(t, PRUEFFASSUNG)), t));
 }
 
 test('nennt KIT_PRUEFFASSUNG einen Ordner ohne Kit, ist der Teil rot statt übersprungen', (t) => {

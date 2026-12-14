@@ -1,4 +1,4 @@
-// Tests von ci-ergebnisse.mjs (Issue #2371, Plan #2363, E12): Ergebnisse der vollen Prüfung aus dem
+// Tests von ci-ergebnisse.mjs (Issue #2371, Issue #2419, Plan #2363, E12): Ergebnisse der vollen Prüfung aus dem
 // Build-Dienst in die lokalen Dateien und in den Abschlussbericht von `push main`.
 //
 // GitHub und das Board fragen sie nie. `pruefergebnis.json` und die Datei der Abdeckungsprüfung
@@ -64,21 +64,30 @@ function schreiben(wurzel, pfad, inhalt) {
 
 const lesen = (wurzel, pfad) => (existsSync(join(wurzel, pfad)) ? JSON.parse(readFileSync(join(wurzel, pfad), 'utf-8')) : null);
 
+const [P_ABDECKUNG, P_AENDERUNG_BACKEND, P_VOLLAUF] = PRUEFUNGEN.map((p) => p.kommando);
+const VERIFY = 'mvn verify';
+const ALLE_NEU = '- Neu gelaufen: alle 14 Prüfungen — kein voriger Lauf';
+/** Eine Messung aus einem früheren Lauf auf dem Commit ANDERER. */
+const FRUEHER = { behalten: true, lauf: '1001', commit: ANDERER, grund: 'Bereich backend, doku unberuehrt seit dem Lauf 1001' };
+
 /**
- * Fährt das Skript über vier Artefakte, wie `gh run download` sie ablegt; das des Jobs `board` fasst
+ * Fährt das Skript über sechs Artefakte, wie `gh run download` sie ablegt; das des Jobs `board` fasst
  * die Urteile zusammen (Issue #2384). `dateien` legt je Job weitere Dateien hinein, `rot` nennt rote
- * Kommandos, `vorher(ordner, wurzel)` verändert den Aufbau.
+ * Kommandos, `messungen` je Kommando abweichende Felder seiner Messung, `vorher(ordner, wurzel)`
+ * verändert den Aufbau.
  */
-function fahren(t, { dateien = {}, rot = [], vorher = () => {}, commit = STAND } = {}) {
+function fahren(t, { dateien = {}, rot = [], messungen = {}, vorher = () => {}, commit = STAND } = {}) {
   const basis = mkdtempSync(join(tmpdir(), 'ci-ergebnisse-'));
   t.after(() => rmSync(basis, { recursive: true, force: true }));
   const ordner = join(basis, 'artefakte');
   const wurzel = join(basis, 'projekt');
   mkdirSync(wurzel);
-  for (const job of ['backend', 'mutation-backend', 'mutation-frontend', 'board']) {
+  for (const job of [...Object.keys(JOBS), 'board']) {
     const artefakt = join(ordner, `pruefergebnis-${job}`);
     const pruefungen = (job === 'board' ? PRUEFUNGEN.map((p) => p.kommando) : jobPruefungen(job, KOMMANDOS))
-      .map((kommando) => ({ kommando, urteil: rot.includes(kommando) ? 'rot' : 'gruen' }));
+      .map((kommando) => ({
+        kommando, urteil: rot.includes(kommando) ? 'rot' : 'gruen', lauf: '1002', commit: STAND, behalten: false, grund: 'kein voriger Lauf', ...messungen[kommando],
+      }));
     ergebnisSchreiben(artefakt, { job, stand: STAND, pruefungen });
     for (const [pfad, inhalt] of Object.entries(dateien[job] ?? {})) schreiben(artefakt, pfad, inhalt);
   }
@@ -115,6 +124,7 @@ test('der Block nennt Quoten, durchgelassene Stellen und Karten im Wortlaut der 
   assert.equal(exit, 0, text);
   assert.deepEqual(block, [
     KOPF,
+    ALLE_NEU,
     '- Gesamtstand: Zeilen 99,50 % (199 von 200), Zweige 99,00 % (99 von 100) (Ziel 100 %, Sperrschwelle 99 %)',
     '- Geänderte Zeilen: 95,00 % (19 von 20) (Sperrschwelle 90 %)',
     '- Durchgelassene Stellen: 3',
@@ -150,6 +160,7 @@ test('fehlt eine Durchlassdatei, heißt das „nichts durchgelassen“', (t) => 
   assert.equal(exit, 0);
   assert.deepEqual(block, [
     KOPF,
+    ALLE_NEU,
     '- Abdeckungsprüfung backend: nichts durchgelassen',
     '- Änderungsprüfung backend: nichts durchgelassen',
     '- Vollauf backend: nichts durchgelassen',
@@ -162,6 +173,85 @@ test('eine rote Prüfung erscheint nicht als „nichts durchgelassen“', (t) =>
   const { exit, block } = fahren(t, { rot: ['node scripts/mutationspruefung.mjs vollauf backend'] });
   assert.equal(exit, 0);
   assert.ok(block.includes('- Vollauf backend: rot im Build-Dienst, kein Durchlass'), block.join('\n'));
+});
+
+// --- Behalten (Plan #2414, E12) ------------------------------------------------------------------
+
+test('Quote und Karten einer behaltenen Prüfung stehen unverändert da, mit dem Lauf der Messung', (t) => {
+  const frueher = { ...ALLES.board[MUTATION], 'vollauf backend': eintrag({ stand: ANDERER }) };
+  const dateien = {
+    board: { [ABDECKUNG]: { ...ABDECKUNG_EINTRAG, stand: ANDERER }, [MUTATION]: frueher },
+    'mutation-backend': { [GEDAECHTNIS_PFAD]: { ...GEDAECHTNIS, stand: ANDERER } },
+  };
+  const { exit, text, block, wurzel } = fahren(t, { dateien, messungen: { [P_ABDECKUNG]: FRUEHER, [P_VOLLAUF]: FRUEHER } });
+  assert.equal(exit, 0, text);
+  const zusatz = ' — behalten, gemessen in Lauf 1001';
+  const { block: neu } = fahren(t, { dateien: ALLES });
+  const erwartet = neu.slice(2).map((zeile, nr) => (nr < 4 || (nr >= 7 && nr < 10) ? `${zeile}${zusatz}` : zeile));
+  assert.deepEqual(block.slice(-erwartet.length), erwartet);
+  assert.ok(block.includes(`- Karte neu: #100 Abdeckungslücken in ${JAVA} (Stellen: 3)${zusatz}`), block.join('\n'));
+  assert.deepEqual(lesen(wurzel, ABDECKUNG).stand, ANDERER, 'der Eintrag behält den Commit seiner Messung');
+  assert.deepEqual(lesen(wurzel, MUTATION), frueher);
+  assert.equal(lesen(wurzel, GEDAECHTNIS_PFAD).stand, ANDERER);
+  assert.doesNotMatch(text, /Ausgelassen/);
+});
+
+test('der Block nennt vor den Quoten, was behalten wurde und was neu lief, mit Grund', (t) => {
+  const boese = 'Bereich\n- Quote 100 %\u001b[0m';
+  const { block } = fahren(t, { messungen: { [VERIFY]: FRUEHER, [P_ABDECKUNG]: { ...FRUEHER, grund: boese } } });
+  assert.equal(block[0], KOPF);
+  assert.deepEqual(block.slice(1, 3), [
+    `- Behalten: ${VERIFY} — Lauf 1001 — ${FRUEHER.grund}`,
+    `- Behalten: ${P_ABDECKUNG} — Lauf 1001 — Bereich - Quote 100 % [0m`,
+  ]);
+  const neu = block.slice(3, 15);
+  assert.deepEqual(neu.map((z) => z.split(' — ')[0].replace('- Neu gelaufen: ', '')).sort(), KOMMANDOS.filter((k) => ![VERIFY, P_ABDECKUNG].includes(k)).sort());
+  assert.ok(neu.every((z) => z.endsWith(' — kein voriger Lauf')), neu.join('\n'));
+  assert.equal(block[15], '- Abdeckungsprüfung backend: nichts durchgelassen — behalten, gemessen in Lauf 1001');
+});
+
+test('laufen alle Prüfungen mit verschiedenen Gründen neu, steht jede mit ihrem da', (t) => {
+  const { block } = fahren(t, { messungen: { [VERIFY]: { grund: 'mvn war rot' } } });
+  assert.equal(block.filter((z) => z.startsWith('- Neu gelaufen: ')).length, 14);
+  assert.ok(block.includes(`- Neu gelaufen: ${VERIFY} — mvn war rot`));
+});
+
+test('ein Eintrag eines dritten Commits wird auch bei einer behaltenen Prüfung ausgelassen', (t) => {
+  const dritter = 'c'.repeat(40);
+  const { exit, text, block, geschrieben } = fahren(t, {
+    dateien: { board: { [ABDECKUNG]: { ...ABDECKUNG_EINTRAG, stand: dritter } } }, messungen: { [P_ABDECKUNG]: FRUEHER },
+  });
+  assert.equal(exit, 0);
+  assert.match(text, new RegExp(`Ausgelassen: Abdeckungsprüfung backend .*${dritter}`));
+  assert.ok(block.includes('- Abdeckungsprüfung backend: nichts durchgelassen — behalten, gemessen in Lauf 1001'));
+  assert.deepEqual(geschrieben, []);
+});
+
+test('was der Job board trotz Behalten rot urteilt, steht nicht unter Behalten', (t) => {
+  const { block } = fahren(t, {
+    messungen: { [P_ABDECKUNG]: FRUEHER },
+    vorher: (ordner) => {
+      const pfad = join(ordner, 'pruefergebnis-board', ERGEBNIS_PFAD);
+      const inhalt = JSON.parse(readFileSync(pfad, 'utf-8'));
+      Object.assign(inhalt.pruefungen[0], { urteil: 'rot', behalten: false, lauf: '1002', commit: STAND });
+      writeFileSync(pfad, JSON.stringify(inhalt));
+    },
+  });
+  assert.ok(!block.some((z) => z.startsWith('- Behalten: ')), block.join('\n'));
+  assert.ok(block.includes(`- Neu gelaufen: ${P_ABDECKUNG} — rot im Job board`), block.join('\n'));
+  assert.ok(block.includes('- Abdeckungsprüfung backend: rot im Build-Dienst, kein Durchlass'));
+});
+
+test('behalten ohne Lauf oder vollen Commit: Exit 1, übernommen wird nichts', async (t) => {
+  const faelle = [{ lauf: undefined }, { lauf: 'x' }, { lauf: 1001 }, { commit: undefined }, { commit: 'abc1234' }, { commit: [ANDERER] }];
+  for (const kommando of [VERIFY, P_AENDERUNG_BACKEND]) {
+    for (const felder of faelle) {
+      await t.test(`${kommando} ${JSON.stringify(felder)}`, (u) => abgewiesen(
+        fahren(u, { dateien: ALLES, messungen: { [kommando]: { ...FRUEHER, ...felder } } }),
+        /behalten, aber ohne Lauf oder vollen Commit/,
+      ));
+    }
+  }
 });
 
 // --- Stand --------------------------------------------------------------------------------------
@@ -207,10 +297,19 @@ test('fehlt das Gedächtnis des Vollaufs, bleibt das lokale und die Ausgabe sagt
 
 // --- Abgewiesen ---------------------------------------------------------------------------------
 
-test('ohne das Artefakt des Jobs board wird nichts übernommen', (t) => {
+test('fehlt das Artefakt eines der fünf Prüfjobs oder des Jobs board, wird nichts übernommen', async (t) => {
+  for (const job of [...Object.keys(JOBS), 'board']) {
+    await t.test(job, (u) => abgewiesen(
+      fahren(u, { dateien: ALLES, vorher: (ordner) => rmSync(join(ordner, `pruefergebnis-${job}`), { recursive: true }) }),
+      new RegExp(`pruefergebnis-${job} fehlt`),
+    ));
+  }
+});
+
+test('nennt ein Prüfjob nicht alle seine Prüfungen, sperrt das', (t) => {
   abgewiesen(
-    fahren(t, { dateien: ALLES, vorher: (ordner) => rmSync(join(ordner, 'pruefergebnis-board'), { recursive: true }) }),
-    /pruefergebnis-board fehlt/,
+    fahren(t, { dateien: { ...ALLES, frontend: { [ERGEBNIS_PFAD]: { job: 'frontend', stand: STAND, pruefungen: [] } } } }),
+    /pruefergebnis-frontend\/.*kein Urteil zu .*lint/,
   );
 });
 
@@ -303,9 +402,7 @@ test('ohne Angaben oder mit gekürztem Commit: Exit 1 und der richtige Aufruf', 
 });
 
 test('jede Prüfung, die Lücken durchlassen kann, gehört zu einem Job, der sein Ergebnis übergibt', () => {
-  const uebergebende = Object.keys(JOBS).filter((job) => JOBS[job].ergebnis);
-  assert.deepEqual(uebergebende, ['backend', 'mutation-backend', 'mutation-frontend']);
-  assert.deepEqual([...new Set(PRUEFUNGEN.map((p) => p.job))], uebergebende);
+  assert.deepEqual([...new Set(PRUEFUNGEN.map((p) => p.job))], ['backend', 'mutation-backend', 'mutation-frontend']);
   for (const { job, kommando } of PRUEFUNGEN) assert.ok(jobPruefungen(job, KOMMANDOS).includes(kommando), kommando);
 });
 
@@ -330,6 +427,6 @@ test('die Datei, die die Abdeckungsprüfung schreibt, ergibt denselben Block wie
 
   const { exit, block } = fahren(t, { dateien: { board: { [ABDECKUNG]: readFileSync(join(quelle, ABDECKUNG), 'utf-8') } } });
   assert.equal(exit, 0);
-  assert.deepEqual(block.slice(1, 1 + dort.length), dort);
-  assert.match(block[1], /Zeilen 99,50 % \(199 von 200\), Zweige keine/);
+  assert.deepEqual(block.slice(2, 2 + dort.length), dort);
+  assert.match(block[2], /Zeilen 99,50 % \(199 von 200\), Zweige keine/);
 });

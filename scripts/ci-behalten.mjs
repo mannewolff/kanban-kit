@@ -13,8 +13,9 @@
  * 2. Das Kit schreibt auch das Geruest, aus dem die Pruefjobs die Grundlage fuer den naechsten Lauf
  *    bauen: Ein leerer Teil faehrt keine Pruefung, traegt aber alle Abdruecke (E3).
  * 3. Die Verschaerfung macht aus „behalten“ nur „laeuft neu“, nie umgekehrt (E4, E5): wenn sich ein
- *    Werkzeug der Pruefung geaendert hat, die Herkunft der Messung nicht feststeht oder der
- *    JaCoCo-Bericht fehlt.
+ *    Werkzeug der Pruefung geaendert hat, die Herkunft der Messung nicht feststeht, der JaCoCo-Bericht
+ *    fehlt oder der Job `board` die Pruefung rot geurteilt hat. Er prueft die Frist der Karten (E6), und
+ *    sein Urteil steht in keiner Grundlage.
  * 4. Jeder Fehler fuehrt zum vollen Lauf mit Grund, nie zu einem Abbruch.
  *
  * 5. Die Pruefjobs lesen dieselbe Entscheidung: `uebernehmen` legt die Messwerte behaltener Pruefungen an
@@ -50,7 +51,8 @@ const GRUND_LAENGE = 500;
 
 // Wo die Dateien in den Artefakten liegen; die Treiber schreiben sie an dieselben Orte.
 const ERGEBNIS = 'pruefergebnis/pruefergebnis.json';
-const GRUNDLAGE = 'pruefergebnis/grundlage.json';
+/** Woraus der naechste Lauf entscheidet, je Pruefjob. */
+export const GRUNDLAGE_PFAD = 'pruefergebnis/grundlage.json';
 const JACOCO = 'target/site/jacoco/jacoco.xml';
 const ABDECKUNGSDURCHLASS = '.claude/abdeckungsdurchlass.json';
 const MUTATIONSDURCHLASS = '.claude/mutationsdurchlass.json';
@@ -58,10 +60,10 @@ const GEDAECHTNIS = '.claude/mutationsvollauf-backend.json';
 /** Traegt die Karten zu den Durchlaessen; die Pruefjobs kennen sie nicht. */
 const BOARD_JOB = 'board';
 
-const VERIFY = /^mvn verify$/;
-const ABDECKUNG = /^node scripts\/abdeckungspruefung\.mjs$/;
+export const VERIFY = /^mvn verify$/;
+export const ABDECKUNG = /^node scripts\/abdeckungspruefung\.mjs$/;
 const MUTATION = /^node scripts\/mutationspruefung\.mjs /;
-const VOLLAUF = /^node scripts\/mutationspruefung\.mjs vollauf backend$/;
+export const VOLLAUF = /^node scripts\/mutationspruefung\.mjs vollauf backend$/;
 
 const MUTATIONSWERKZEUGE = [
   'scripts/mutationspruefung.mjs', 'scripts/mutationskarten.mjs', 'cli/tbx.mjs', 'frontend/mutationsbereich.mjs',
@@ -95,7 +97,7 @@ const MESSUNG_ANDERS = 'gehört nicht zum Commit der Messung';
 const istObjekt = (wert) => typeof wert === 'object' && wert !== null && !Array.isArray(wert);
 
 /** Eine begrenzte Zeile ohne Steuerzeichen: Fremder Text darf im Protokoll keine eigene Zeile beginnen. */
-const einzeilig = (text) => String(text).replaceAll(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, GRUND_LAENGE);
+export const einzeilig = (text) => String(text).replaceAll(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, GRUND_LAENGE);
 
 // --- Aufrufe --------------------------------------------------------------------
 
@@ -209,7 +211,7 @@ function messungenLesen(ordner, job) {
 
 /** Legt je Job seine Grundlage als eine Datei nach `ziel`; das Kit liest dort alles und nichts anderes. */
 function grundlagenSammeln(artefakte, ziel, jobs, lauf) {
-  const grundlagen = Object.keys(jobs).map((job) => [job, artefaktLesen(artefakte, job, GRUNDLAGE)]).filter(([, text]) => text !== null);
+  const grundlagen = Object.keys(jobs).map((job) => [job, artefaktLesen(artefakte, job, GRUNDLAGE_PFAD)]).filter(([, text]) => text !== null);
   if (grundlagen.length === 0) throw new Error(`der vorige Lauf ${lauf.id} hat keine Grundlage abgelegt`);
   for (const [job, text] of grundlagen) writeFileSync(join(ziel, `${job}.json`), text);
 }
@@ -273,7 +275,8 @@ const geaendertesWerkzeug = (kommando, alt, neu) => werkzeugeVon(kommando)
   .find((datei) => Object.hasOwn(alt, datei) !== Object.hasOwn(neu, datei) || alt[datei] !== neu[datei]);
 
 /** Warum eine vom Kit behaltene Pruefung doch neu laeuft, sonst `null`. */
-function verschaerfen(kommando, { lauf }, { antwort, messungen }) {
+function verschaerfen(kommando, { lauf }, { antwort, messungen, amBoardRot }) {
+  if (amBoardRot.has(kommando)) return 'im vorigen Lauf rot im Job board (Karten)';
   if (!istBelegt(messungen.get(kommando), lauf)) return `Herkunft der Messung im Lauf ${lauf} nicht feststellbar`;
   const frueher = antwort.laeufe[lauf]?.hashes;
   if (!istObjekt(frueher)) return `Stand des Laufs ${lauf} unbekannt`;
@@ -388,6 +391,7 @@ function lageErmitteln({ jobs, gh, git, kit, env, quelle }, arbeit) {
     antwort,
     artefakte: pfad('artefakte'),
     messungen: new Map(Object.keys(jobs).flatMap((job) => messungenLesen(pfad('artefakte'), job))),
+    amBoardRot: new Set(messungenLesen(pfad('artefakte'), BOARD_JOB).filter(([, p]) => p.urteil === 'rot').map(([kommando]) => kommando)),
     grund: maengel.length === 0 ? null : maengel.join('; ').replaceAll(`${arbeit}/`, ''),
   };
 }
@@ -621,7 +625,7 @@ export function gedaechtnisUebernehmen(pruefung, { job, wurzel, env = process.en
 export function grundlageSchreiben({ geruest, laeufe, ohneGeruest }, pruefungen, { wurzel }) {
   try {
     // Eine liegengebliebene gehoerte zu einem anderen Stand.
-    rmSync(join(wurzel, GRUNDLAGE), { force: true });
+    rmSync(join(wurzel, GRUNDLAGE_PFAD), { force: true });
     if (geruest === null) return ohneGeruest;
     const staende = { ...geruest.laeufe };
     const laufen = pruefungen.filter((p) => ['gruen', 'rot'].includes(p.urteil)).map((p) => {
@@ -629,7 +633,7 @@ export function grundlageSchreiben({ geruest, laeufe, ohneGeruest }, pruefungen,
       if (behalten) staende[p.lauf] = laeufe[p.lauf];
       return { cmd: p.kommando, ergebnis: p.urteil, dauerMs: dauerVon(p), lauf: behalten ? p.lauf : geruest.lauf };
     });
-    dateiSchreiben(wurzel, GRUNDLAGE, jsonText({ ...geruest, laufen, laeufe: staende }));
+    dateiSchreiben(wurzel, GRUNDLAGE_PFAD, jsonText({ ...geruest, laufen, laeufe: staende }));
     return null;
   } catch (err) {
     return einzeilig(`die Grundlage lässt sich nicht schreiben: ${err.message}`);

@@ -20,6 +20,11 @@
  * 3. Das Urteil ist dasselbe wie lokal: Liegezeit und Karten laufen ueber die Funktionen der beiden
  *    Treiber. Eine ueberfaellige Karte und ein Board-Fehler sind rot.
  *
+ * 4. Eine behaltene Pruefung (Issue #2419, Plan #2414) bekommt keine neue Karte, ihr Eintrag reist mit Commit,
+ *    Quote und Karten seiner Messung weiter. Die Frist der Karten gilt trotzdem: Ist sie verletzt, sind
+ *    alle behaltenen Pruefungen des betroffenen Skripts rot, und das ist ein Urteil dieses Laufs (E6). Die
+ *    Pruefjobs koennen das nicht pruefen, sie kennen das Board nicht. Gefragt wird je Skript einmal.
+ *
  * Sein eigenes Artefakt traegt das Gesamtergebnis; `scripts/ci-ergebnisse.mjs` liest es. Fehlt das
  * Ergebnis eines Jobs, ist der Lauf rot, aber ohne Zeile `Verursacher`: Die Ursache liegt dort.
  */
@@ -35,7 +40,7 @@ import {
   kartenSchreiben as abdeckungSchreiben,
   liegezeitPruefen as abdeckungLiegezeit,
 } from './abdeckungspruefung.mjs';
-import { BOARD_JOB, PRUEFUNGEN, durchlassLesen, urteileLesen } from './ci-ergebnisse.mjs';
+import { BOARD_JOB, PRUEFUNGEN, durchlassLesen, messCommit, urteileLesen } from './ci-ergebnisse.mjs';
 import { berichtsblock, ergebnisSchreiben } from './ci-pruefung.mjs';
 import {
   SPERRSCHWELLE,
@@ -91,17 +96,19 @@ const zaehlungPruefen = ({ gedeckt, gesamt }, schwelle) => {
   return { gedeckt, gesamt };
 };
 
+const zaehlungenPruefen = ({ zeilen, zweige, geaendert }) => ({
+  zeilen: zaehlungPruefen(zeilen, SPERRSCHWELLE_GESAMT),
+  zweige: zaehlungPruefen(zweige, SPERRSCHWELLE_GESAMT),
+  geaendert: zaehlungPruefen(geaendert, SPERRSCHWELLE_GEAENDERT),
+});
+
 /** Stellen und der neu gebaute Eintrag `bauen(karten)` eines Durchlasses; wirft, wenn etwas nicht passt. */
 function durchlassPruefen(eintrag, { pruefung, bestand, stand, datum }) {
   if (pruefung.art === 'abdeckung') {
     verlangen(Array.isArray(eintrag.luecken) && eintrag.luecken.length === eintrag.stellen,
       'die Lücken fehlen oder ihre Anzahl stimmt nicht');
     const stellen = stellenPruefen(eintrag.luecken.map((l) => l ?? {}), { pruefung, bestand });
-    const zaehlung = {
-      zeilen: zaehlungPruefen(eintrag.zaehlung.zeilen, SPERRSCHWELLE_GESAMT),
-      zweige: zaehlungPruefen(eintrag.zaehlung.zweige, SPERRSCHWELLE_GESAMT),
-      geaendert: zaehlungPruefen(eintrag.zaehlung.geaendert, SPERRSCHWELLE_GEAENDERT),
-    };
+    const zaehlung = zaehlungenPruefen(eintrag.zaehlung);
     return { stellen, bauen: (karten) => durchlassInhalt({ stand, datum, zaehlung, stellen: stellen.length, karten }) };
   }
   const { quote } = eintrag;
@@ -111,37 +118,69 @@ function durchlassPruefen(eintrag, { pruefung, bestand, stand, datum }) {
   return { stellen, bauen: (karten) => ({ stand, datum, quote, sperrschwelle: SPERRSCHWELLE, stellen, karten }) };
 }
 
+function kartePruefen({ pfad, art, nummer, neueStellen }, nr, { pruefung, bestand }) {
+  const wo = `Karte ${nr + 1}`;
+  verlangen(typeof pfad === 'string' && pfad.startsWith(QUELLORDNER[pruefung.seite]) && bestand.has(pfad),
+    `${wo} nennt keine versionierte Quelldatei unter ${QUELLORDNER[pruefung.seite]}`);
+  verlangen(['neu', 'ergaenzt'].includes(art) && istAnzahl(nummer) && nummer > 0 && istAnzahl(neueStellen), `${wo} ist ungültig`);
+  return { pfad, art, nummer, neueStellen };
+}
+
+/**
+ * Der Eintrag einer behaltenen Pruefung, neu gebaut und mit den Karten seiner Messung; wirft, wenn etwas
+ * nicht passt. Die Luecken der Abdeckung stehen nicht mehr darin, nur ihre Anzahl.
+ */
+function behaltenenPruefen(eintrag, { pruefung, bestand, stand }) {
+  const { datum, zaehlung, stellen } = eintrag;
+  verlangen(typeof datum === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(datum), 'das Datum ist ungültig');
+  verlangen(eintrag.karten.length > 0 && eintrag.karten.length <= STELLEN_HOECHSTENS, 'die Karten der Messung fehlen');
+  const karten = eintrag.karten.map((karte, nr) => kartePruefen(karte, nr, { pruefung, bestand }));
+  if (pruefung.art !== 'abdeckung') return durchlassPruefen(eintrag, { pruefung, bestand, stand, datum }).bauen(karten);
+  verlangen(istAnzahl(stellen) && stellen > 0, 'die Anzahl der Lücken ist ungültig');
+  return durchlassInhalt({ stand, datum, zaehlung: zaehlungenPruefen(zaehlung), stellen, karten });
+}
+
 // --- Der Teil am Board ----------------------------------------------------------
 
 /**
  * Was ein Lauf mit Board zusaetzlich urteilt, wie in den Treibern: Die Abdeckungspruefung und der
  * Vollauf pruefen die Liegezeit, auch wenn sie selbst rot sind. Ist sie bei der Abdeckung verletzt,
- * entsteht keine Karte; der Vollauf schreibt seine trotzdem.
+ * entsteht keine Karte; der Vollauf schreibt seine trotzdem. Eine neu gelaufene Aenderungspruefung prueft
+ * sie nicht, eine behaltene schon (E6).
  */
-function liegezeitVon({ art }, karten) {
-  if (art === 'aenderung') return { rot: false, zeilen: [] };
-  return art === 'abdeckung' ? abdeckungLiegezeit(karten) : mutationLiegezeit(karten);
+function liegezeitVon({ art }, behalten, liegezeit) {
+  if (art === 'aenderung' && !behalten) return { rot: false, zeilen: [] };
+  return art === 'abdeckung' ? liegezeit.abdeckung() : liegezeit.mutation();
+}
+
+/** Fragt erst beim ersten Aufruf und danach nicht wieder. */
+function einmal(frage) {
+  let antwort;
+  return () => (antwort ??= frage());
 }
 
 const schreiben = ({ art, name }, karten, stellen) =>
   (art === 'abdeckung' ? abdeckungSchreiben(karten, stellen) : mutationSchreiben({ karten, herkunft: name, stellen }));
 
 /**
- * Das Ergebnis einer Pruefung: `quelle` ist das Urteil ihres Jobs (`undefined`, wenn es fehlt),
+ * Das Ergebnis einer Pruefung: `quelle` ist sie im Ergebnis ihres Jobs (`undefined`, wenn es fehlt),
  * `ursache` der erste Grund, aus dem der Teil am Board rot ist.
  */
-function pruefungFahren(pruefung, quelle, { ordner, karten, bestand, stand, datum, melden }) {
-  const liegezeit = liegezeitVon(pruefung, karten);
-  melden(`${pruefung.name}: ${quelle ?? 'ohne Ergebnis'}`, ...liegezeit.zeilen);
-  const ergebnis = { pruefung, quelle, ursache: liegezeit.rot ? liegezeit.zeilen[0] : null, eintrag: null };
-  if (quelle !== 'gruen' || (liegezeit.rot && pruefung.art === 'abdeckung')) return ergebnis;
+function pruefungFahren(pruefung, quelle, { ordner, karten, bestand, stand, datum, liegezeit, melden }) {
+  const behalten = quelle?.behalten === true;
+  const frist = liegezeitVon(pruefung, behalten, liegezeit);
+  melden(`${pruefung.name}: ${quelle?.urteil ?? 'ohne Ergebnis'}${behalten ? `, behalten aus Lauf ${quelle.lauf}` : ''}`, ...frist.zeilen);
+  const ergebnis = { pruefung, quelle, ursache: frist.rot ? frist.zeilen[0] : null, eintrag: null };
+  if (quelle?.urteil !== 'gruen' || (frist.rot && (behalten || pruefung.art === 'abdeckung'))) return ergebnis;
 
   let durchlass;
   try {
-    const { eintrag, hinweise } = durchlassLesen(ordner, pruefung.job, pruefung, stand);
+    const messStand = messCommit(quelle, stand);
+    const { eintrag, hinweise } = durchlassLesen(ordner, pruefung.job, pruefung, messStand);
     // Anders als beim Abholen ist ein fremder Stand hier ein Fehler: Der Job hat ihn eben erst geschrieben.
     verlangen(hinweise.length === 0, 'der Durchlass gehört zu einem anderen Stand');
     if (eintrag === null) return ergebnis;
+    if (behalten) return { ...ergebnis, eintrag: behaltenenPruefen(eintrag, { pruefung, bestand, stand: messStand }) };
     durchlass = durchlassPruefen(eintrag, { pruefung, bestand, stand, datum });
   } catch (err) {
     const grund = einzeilig(err.message);
@@ -156,7 +195,7 @@ function pruefungFahren(pruefung, quelle, { ordner, karten, bestand, stand, datu
 
 // --- Ablauf ---------------------------------------------------------------------
 
-/** Je Job das Urteil seiner Pruefungen; ein fehlendes Ergebnis wird gemeldet und bleibt `null`. */
+/** Je Job seine Pruefungen mit Urteil und Herkunft; ein fehlendes Ergebnis wird gemeldet und bleibt `null`. */
 function quellenLesen(ordner, stand, melden) {
   return new Map([...new Set(PRUEFUNGEN.map((p) => p.job))].map((job) => {
     try {
@@ -180,18 +219,28 @@ function durchlassdateien(ergebnisse) {
   return dateien;
 }
 
-const istRot = ({ quelle, ursache }) => quelle !== 'gruen' || ursache !== null;
+const istRot = ({ quelle, ursache }) => quelle?.urteil !== 'gruen' || ursache !== null;
 
-function ablegen(wurzel, stand, ergebnisse) {
+/** Die Pruefung im Ergebnis dieses Jobs. Nur ein behaltenes Gruen gehoert zum Lauf seiner Messung. */
+function urteilVon(ergebnis, { stand, lauf }) {
+  const { pruefung: { kommando }, quelle } = ergebnis;
+  const rot = istRot(ergebnis);
+  const behalten = !rot && quelle.behalten === true;
+  return {
+    kommando,
+    urteil: rot ? 'rot' : 'gruen',
+    lauf: behalten ? quelle.lauf : lauf,
+    commit: behalten ? quelle.commit : stand,
+    behalten,
+  };
+}
+
+function ablegen(wurzel, stand, ergebnisse, urteile) {
   for (const [pfad, inhalt] of Object.entries(durchlassdateien(ergebnisse))) {
     mkdirSync(join(wurzel, dirname(pfad)), { recursive: true });
     writeFileSync(join(wurzel, pfad), `${JSON.stringify(inhalt, null, 2)}\n`);
   }
-  ergebnisSchreiben(wurzel, {
-    job: BOARD_JOB,
-    stand,
-    pruefungen: ergebnisse.map((e) => ({ kommando: e.pruefung.kommando, urteil: istRot(e) ? 'rot' : 'gruen' })),
-  });
+  ergebnisSchreiben(wurzel, { job: BOARD_JOB, stand, pruefungen: urteile });
 }
 
 /** Der geprueft ausgecheckte Commit und seine Quelldateien; wirft, wenn Git sie nicht nennt. */
@@ -205,7 +254,7 @@ function standUndBestand(git) {
 
 /**
  * Liefert den Exit-Code. `umgebung` speist in Tests `wurzel` (Projekt), `ausgabe` (Schreiben), `git`
- * (wie `spawnSync`), `karten` (Kartenmodul) und `jetzt` (Uhr) ein.
+ * (wie `spawnSync`), `karten` (Kartenmodul), `env` und `jetzt` (Uhr) ein.
  */
 export function laufen(argv, umgebung = {}) {
   const wurzel = umgebung.wurzel ?? process.cwd();
@@ -230,22 +279,24 @@ export function laufen(argv, umgebung = {}) {
   }
 
   const quellen = quellenLesen(ordner, grundlage.stand, melden);
+  const liegezeit = { abdeckung: einmal(() => abdeckungLiegezeit(karten)), mutation: einmal(() => mutationLiegezeit(karten)) };
   // Nacheinander: Aenderungspruefung und Vollauf schreiben Karten zu denselben Dateien.
   const ergebnisse = PRUEFUNGEN.map((pruefung) => pruefungFahren(
-    pruefung, quellen.get(pruefung.job)?.get(pruefung.kommando), { ...grundlage, ordner, karten, datum, melden },
+    pruefung, quellen.get(pruefung.job)?.get(pruefung.kommando), { ...grundlage, ordner, karten, datum, liegezeit, melden },
   ));
+  const lauf = (umgebung.env ?? process.env).GITHUB_RUN_ID ?? null;
+  const urteile = ergebnisse.map((e) => urteilVon(e, { stand: grundlage.stand, lauf }));
   let rot = ergebnisse.some(istRot);
   try {
-    ablegen(wurzel, grundlage.stand, ergebnisse);
+    ablegen(wurzel, grundlage.stand, ergebnisse, urteile);
   } catch (err) {
     melden(`Das Ergebnis ließ sich nicht schreiben: ${err.message} — der Lauf ist rot, es fehlte sonst im Bericht.`);
     rot = true;
   }
   // Das Rot einer Pruefung nennt schon ihr eigener Job; hier steht nur, was dieser Job geurteilt hat.
-  const eigene = ergebnisse.filter((e) => e.ursache !== null || e.quelle === 'gruen');
-  melden(berichtsblock(eigene.map(({ pruefung, ursache }) => ({
-    kommando: pruefung.kommando, urteil: ursache === null ? 'gruen' : 'rot', ursache,
-  }))));
+  const eigene = urteile.map((u, nr) => ({ ...u, ursache: ergebnisse[nr].ursache }))
+    .filter((u) => u.ursache !== null || u.urteil === 'gruen');
+  melden(berichtsblock(eigene));
   return rot ? 1 : 0;
 }
 

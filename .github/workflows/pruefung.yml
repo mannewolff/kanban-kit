@@ -19,9 +19,18 @@ name: Volle Prüfung
 #
 # Welche Pruefung in welchem Job laeuft, steht in scripts/ci-pruefung.mjs (E4), die Kommandos in
 # .claude/workflow.config.json. Die Jobs tragen keinen `name`: Das Kit nennt sie beim Schluessel und
-# liest die erwartete Dauer nur aus einem Job, der `entscheidung` heisst (E15). Nach 120 Minuten
-# erwartet es ein Ergebnis, darum endet jeder Job vorher. Der volle Verlauf ist noetig, damit
-# `git merge-base HEAD origin/main` denselben Vergleichsstand liefert wie lokal.
+# liest die Entscheidung nur aus einem Job, der `entscheidung` heisst. Nach 120 Minuten erwartet es ein
+# Ergebnis, darum bleiben `entscheidung`, der laengste Pruefjob und `board` zusammen darunter. Der volle
+# Verlauf ist noetig, damit `git merge-base HEAD origin/main` denselben Vergleichsstand liefert wie lokal.
+#
+# Nach einem roten Lauf laeuft nur das Noetige neu (Issue #2419, Plan #2414): `entscheidung` vergleicht
+# mit dem vorigen Lauf auf demselben Zweig und legt als Artefakt `entscheidung` ab, welche gruenen
+# Ergebnisse gelten, samt deren Messwerten. Jeder Pruefjob liest es und faehrt den Rest. Sein eigenes
+# Artefakt traegt auch die Grundlage fuer den naechsten Lauf, ebenso nach Rot und Abbruch. Fehlt die
+# Entscheidung, faehrt jeder Job alles: Kein Fehler dabei faerbt einen Job rot oder laesst eine Pruefung
+# aus. Ein Neustart der roten Jobs liest die Entscheidung des ersten Versuchs.
+#
+# Code des Kits laeuft nur in `entscheidung` und `paket`, und keiner der beiden sieht das Board-Token.
 #
 # Die fuenf Pruefschritte starten den Treiber mit `exec` (Issue #2416): Beim Abbruch eines Laufs schickt
 # GitHub das Signal nur an die Shell des Schritts. `exec` setzt den Treiber an ihre Stelle, und er legt
@@ -37,10 +46,11 @@ permissions:
   actions: read
 
 jobs:
-  # Nennt nur die Laufzeit des letzten gruenen Laufs. Kein anderer Job wartet darauf.
+  # Sagt vor den Pruefungen, was behalten wird, was neu laeuft und wie lange das dauert. Die Pruefjobs
+  # warten darauf, laufen aber auch, wenn er scheitert.
   entscheidung:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,12 +59,24 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Erwartete Dauer
+      - name: Entscheidung
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci-pruefung.mjs entscheidung
+      - name: Entscheidung ablegen
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: entscheidung
+          path: ${{ runner.temp }}/pruefentscheidung
+          include-hidden-files: true
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
 
   paket:
+    needs: entscheidung
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 110
     steps:
@@ -71,10 +93,43 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+      # Damit prueft scripts/ci-behalten.test.mjs auch gegen das echte Kit. Ohne es ueberspringt der Test
+      # diesen Teil.
+      - name: Kit für die Tests holen
+        continue-on-error: true
+        run: node scripts/ci-behalten.mjs kit-holen "$RUNNER_TEMP/kit" && echo "KIT_PRUEFFASSUNG=$RUNNER_TEMP/kit" >> "$GITHUB_ENV"
+      - name: Entscheidung laden
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: entscheidung
+          path: ${{ runner.temp }}/pruefentscheidung
       - name: Prüfungen
         run: exec node scripts/ci-pruefung.mjs paket
+      # In allen fuenf Pruefjobs dieselbe Liste (E12): Was ein Job nicht schreibt, fehlt im Artefakt. Die
+      # Ordner darin bleiben so in jedem Artefakt gleich. `.claude` ist versteckt, ohne
+      # `include-hidden-files` faende der Schritt dort nichts. `overwrite`, weil ein Neustart der
+      # roten Jobs dasselbe Artefakt im selben Lauf noch einmal schreibt.
+      - name: Ergebnis ablegen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pruefergebnis-paket
+          path: |
+            pruefergebnis/pruefergebnis.json
+            pruefergebnis/grundlage.json
+            .claude/mutationsdurchlass.json
+            .claude/abdeckungsdurchlass.json
+            .claude/mutationsvollauf-backend.json
+            target/site/jacoco/jacoco.xml
+          include-hidden-files: true
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
 
   frontend:
+    needs: entscheidung
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 110
     steps:
@@ -87,10 +142,34 @@ jobs:
           node-version: '22'
       - name: Pakete des Frontends
         run: npm --prefix frontend ci --no-audit --no-fund
+      - name: Entscheidung laden
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: entscheidung
+          path: ${{ runner.temp }}/pruefentscheidung
       - name: Prüfungen
         run: exec node scripts/ci-pruefung.mjs frontend
+      - name: Ergebnis ablegen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pruefergebnis-frontend
+          path: |
+            pruefergebnis/pruefergebnis.json
+            pruefergebnis/grundlage.json
+            .claude/mutationsdurchlass.json
+            .claude/abdeckungsdurchlass.json
+            .claude/mutationsvollauf-backend.json
+            target/site/jacoco/jacoco.xml
+          include-hidden-files: true
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
 
   backend:
+    needs: entscheidung
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 110
     steps:
@@ -107,14 +186,16 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Entscheidung laden
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: entscheidung
+          path: ${{ runner.temp }}/pruefentscheidung
       - name: Prüfungen
         env:
           PRUEFUNG_BOARD_UEBERGABE: '1'
         run: exec node scripts/ci-pruefung.mjs backend
-      # In allen drei Jobs, die ein Ergebnis uebergeben, dieselbe Liste (E12): Was ein Job nicht schreibt, fehlt im
-      # Artefakt. Die Ordner darin bleiben so in jedem Artefakt gleich. `.claude` ist versteckt, ohne
-      # `include-hidden-files` faende der Schritt dort nichts. `overwrite`, weil ein Neustart der
-      # roten Jobs dasselbe Artefakt im selben Lauf noch einmal schreibt.
       - name: Ergebnis ablegen
         if: always()
         uses: actions/upload-artifact@v4
@@ -122,15 +203,19 @@ jobs:
           name: pruefergebnis-backend
           path: |
             pruefergebnis/pruefergebnis.json
+            pruefergebnis/grundlage.json
             .claude/mutationsdurchlass.json
             .claude/abdeckungsdurchlass.json
             .claude/mutationsvollauf-backend.json
+            target/site/jacoco/jacoco.xml
           include-hidden-files: true
           if-no-files-found: warn
           overwrite: true
           retention-days: 14
 
   mutation-backend:
+    needs: entscheidung
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 110
     steps:
@@ -153,6 +238,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci-pruefung.mjs gedaechtnis
+      - name: Entscheidung laden
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: entscheidung
+          path: ${{ runner.temp }}/pruefentscheidung
       - name: Prüfungen
         env:
           PRUEFUNG_BOARD_UEBERGABE: '1'
@@ -164,15 +255,19 @@ jobs:
           name: pruefergebnis-mutation-backend
           path: |
             pruefergebnis/pruefergebnis.json
+            pruefergebnis/grundlage.json
             .claude/mutationsdurchlass.json
             .claude/abdeckungsdurchlass.json
             .claude/mutationsvollauf-backend.json
+            target/site/jacoco/jacoco.xml
           include-hidden-files: true
           if-no-files-found: warn
           overwrite: true
           retention-days: 14
 
   mutation-frontend:
+    needs: entscheidung
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 110
     steps:
@@ -185,6 +280,12 @@ jobs:
           node-version: '22'
       - name: Pakete des Frontends
         run: npm --prefix frontend ci --no-audit --no-fund
+      - name: Entscheidung laden
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: entscheidung
+          path: ${{ runner.temp }}/pruefentscheidung
       - name: Prüfungen
         env:
           PRUEFUNG_BOARD_UEBERGABE: '1'
@@ -196,21 +297,24 @@ jobs:
           name: pruefergebnis-mutation-frontend
           path: |
             pruefergebnis/pruefergebnis.json
+            pruefergebnis/grundlage.json
             .claude/mutationsdurchlass.json
             .claude/abdeckungsdurchlass.json
             .claude/mutationsvollauf-backend.json
+            target/site/jacoco/jacoco.xml
           include-hidden-files: true
           if-no-files-found: warn
           overwrite: true
           retention-days: 14
 
   # Liegezeit und Karten (Issue #2384). Laeuft auch nach einem roten Job, denn die Karten der gruenen
-  # Pruefungen entstehen trotzdem. Mit den 110 Minuten davor bleibt er unter der Frist von 120.
+  # Pruefungen entstehen trotzdem. Er prueft auch die Frist der behaltenen Pruefungen. Mit den 5 und 110
+  # Minuten davor bleibt er unter der Frist von 120.
   board:
     needs: [backend, mutation-backend, mutation-frontend]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
         with:

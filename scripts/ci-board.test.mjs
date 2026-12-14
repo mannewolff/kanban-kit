@@ -1,4 +1,4 @@
-// Tests von ci-board.mjs (Issue #2384): Liegezeit und Karten der vollen Prüfung in dem einen Job, der
+// Tests von ci-board.mjs (Issue #2384, Issue #2419): Liegezeit und Karten der vollen Prüfung in dem einen Job, der
 // das Board-Token hat. Die übergebenen Artefakte können von einer manipulierten Abhängigkeit stammen.
 //
 // Das Board fragen sie nie: Das Kartenmodul ist eingespeist, und Git ebenso. Dass in dem Job kein
@@ -11,9 +11,14 @@ import { dirname, join } from 'node:path';
 
 import { laufen } from './ci-board.mjs';
 import { ABDECKUNG_PFAD, MUTATION_PFAD, PRUEFUNGEN, laufen as abholen } from './ci-ergebnisse.mjs';
-import { BERICHT_KOPF, ERGEBNIS_PFAD, ergebnisSchreiben } from './ci-pruefung.mjs';
+import { BERICHT_KOPF, ERGEBNIS_PFAD, JOBS, ergebnisSchreiben, jobPruefungen } from './ci-pruefung.mjs';
 
+const CONFIG = JSON.parse(readFileSync(new URL('../.claude/workflow.config.json', import.meta.url), 'utf-8'));
 const STAND = 'a'.repeat(40);
+const GEMESSEN = 'b'.repeat(40);
+const LAUF = '1002';
+/** Eine Messung aus einem früheren Lauf. */
+const FRUEHER = { behalten: true, lauf: '1001', commit: GEMESSEN, grund: 'Bereich unberuehrt' };
 const JETZT = Date.parse('2026-12-14T12:00:00Z');
 const JAVA = 'src/main/java/org/mwolff/manban/card/Card.java';
 const TSX = 'frontend/src/lib/a.ts';
@@ -56,9 +61,10 @@ function schreiben(wurzel, pfad, inhalt) {
 
 /**
  * Fährt den Job über die drei Artefakte. `dateien` legt je Job Durchlassdateien hinein, `rot` nennt
- * rote Kommandos, `karten` antwortet für das Board, `vorher(ordner, wurzel)` verändert den Aufbau.
+ * rote Kommandos, `messungen` je Kommando abweichende Felder, `karten` antwortet für das Board,
+ * `vorher(ordner, wurzel)` verändert den Aufbau.
  */
-function fahren(t, { dateien = {}, rot = [], karten = jedeKarte, vorher = () => {} } = {}) {
+function fahren(t, { dateien = {}, rot = [], messungen = {}, karten = jedeKarte, vorher = () => {} } = {}) {
   const basis = mkdtempSync(join(tmpdir(), 'ci-board-'));
   t.after(() => rmSync(basis, { recursive: true, force: true }));
   const ordner = join(basis, 'artefakte');
@@ -70,7 +76,9 @@ function fahren(t, { dateien = {}, rot = [], karten = jedeKarte, vorher = () => 
       job,
       stand: STAND,
       pruefungen: PRUEFUNGEN.filter((p) => p.job === job)
-        .map(({ kommando }) => ({ kommando, urteil: rot.includes(kommando) ? 'rot' : 'gruen' })),
+        .map(({ kommando }) => ({
+          kommando, urteil: rot.includes(kommando) ? 'rot' : 'gruen', lauf: LAUF, commit: STAND, behalten: false, grund: 'neu', ...messungen[kommando],
+        })),
     });
     for (const [pfad, inhalt] of Object.entries(dateien[job] ?? {})) schreiben(artefakt, pfad, inhalt);
   }
@@ -81,6 +89,7 @@ function fahren(t, { dateien = {}, rot = [], karten = jedeKarte, vorher = () => 
     wurzel,
     ausgabe: (stueck) => { text += stueck; },
     jetzt: () => JETZT,
+    env: { GITHUB_RUN_ID: LAUF },
     git: (kommando) => ({ status: 0, stdout: kommando === 'rev-parse' ? `${STAND}\n` : `${JAVA}\0${TSX}\0` }),
     karten: (auftrag) => {
       auftraege.push(auftrag);
@@ -129,6 +138,11 @@ test('das Artefakt des Jobs trägt Urteile, Quoten und Karten, und ci-ergebnisse
   t.after(() => rmSync(abgeholt, { recursive: true, force: true }));
   for (const pfad of [ERGEBNIS_PFAD, MUTATION_PFAD, ABDECKUNG_PFAD]) {
     schreiben(join(abgeholt, 'pruefergebnis-board'), pfad, readFileSync(join(wurzel, pfad), 'utf-8'));
+  }
+  for (const job of Object.keys(JOBS)) {
+    ergebnisSchreiben(join(abgeholt, `pruefergebnis-${job}`), {
+      job, stand: STAND, pruefungen: jobPruefungen(job, CONFIG.buildChecks.map((e) => e.cmd)).map((kommando) => ({ kommando, urteil: 'gruen', grund: 'neu' })),
+    });
   }
   let text = '';
   assert.equal(abholen([abgeholt, STAND], { wurzel: join(abgeholt, 'projekt'), ausgabe: (s) => { text += s; } }), 0, text);
@@ -203,6 +217,107 @@ test('ohne Ordner oder ohne lesbaren Stand: Exit 1, und das Board wird nicht gef
     assert.equal(exit, 1);
     assert.match(text, /Aufruf: node scripts\/ci-board\.mjs|Geprüft wurde deshalb nichts/);
   }
+});
+
+// --- Behaltene Prüfungen (Plan #2414, E6, E12) ----------------------------------------------------
+
+const KARTEN = [{ pfad: JAVA, art: 'ergaenzt', nummer: 55, neueStellen: 0 }];
+const mutationFrueher = (zusatz = {}) => mutation({ stand: GEMESSEN, datum: '2026-12-10T08:00:00.000Z', karten: KARTEN, ...zusatz });
+const abdeckungFrueher = (zusatz = {}) => {
+  const { luecken, ...rest } = abdeckung({ stand: GEMESSEN, datum: '2026-12-10T08:00:00.000Z', karten: KARTEN, gesamt: { zeilen: 99.5, zweige: 99 }, geaendert: null, ...zusatz });
+  return rest;
+};
+const ueberfaellig = (a) => (a.auftrag === 'liegezeit' ? { ueberfaellig: [{ nummer: 7, titel: 'alt', angelegt: '2026-12-01T00:00:00Z' }] } : jedeKarte(a));
+const ALLES_BEHALTEN = Object.fromEntries(PRUEFUNGEN.map((p) => [p.kommando, FRUEHER]));
+const FRUEHERES = {
+  backend: { [ABDECKUNG_PFAD]: abdeckungFrueher() },
+  'mutation-backend': { [MUTATION_PFAD]: { 'aenderung backend': mutationFrueher(), 'vollauf backend': mutationFrueher({ quote: 90 }) } },
+};
+
+test('behaltene Prüfungen schreiben keine Karte; gefragt wird je Skript einmal nach der Frist', (t) => {
+  const { exit, text, auftraege, block, lesen } = fahren(t, { dateien: FRUEHERES, messungen: ALLES_BEHALTEN });
+  assert.equal(exit, 0, text);
+  assert.deepEqual(auftraege.map((a) => [a.auftrag, a.pruefung]), [['liegezeit', 'abdeckung'], ['liegezeit', undefined]]);
+  assert.deepEqual(block, PRUEFUNGEN.map((p) => `behalten: ${p.kommando} → gruen aus Lauf 1001`));
+  assert.deepEqual(lesen(MUTATION_PFAD), FRUEHERES['mutation-backend'][MUTATION_PFAD], 'der Eintrag reist unverändert weiter');
+  assert.deepEqual({ ...lesen(ABDECKUNG_PFAD), geaendert: null }, abdeckungFrueher());
+  for (const { behalten, lauf, commit } of lesen(ERGEBNIS_PFAD).pruefungen) {
+    assert.deepEqual({ behalten, lauf, commit }, { behalten: true, lauf: '1001', commit: GEMESSEN });
+  }
+});
+
+test('neben einer behaltenen Prüfung schreibt die neu gelaufene ihre Karten, die Frist bleibt ein Auftrag', (t) => {
+  const { exit, auftraege, lesen } = fahren(t, {
+    dateien: { 'mutation-backend': { [MUTATION_PFAD]: { 'aenderung backend': mutationFrueher(), 'vollauf backend': mutation() } } },
+    messungen: { [AENDERUNG_BACKEND]: FRUEHER },
+  });
+  assert.equal(exit, 0);
+  assert.deepEqual(auftraege.map((a) => a.herkunft ?? a.auftrag), ['liegezeit', 'liegezeit', 'Vollauf backend']);
+  const eintraege = lesen(MUTATION_PFAD);
+  assert.deepEqual([eintraege['aenderung backend'].stand, eintraege['vollauf backend'].stand], [GEMESSEN, STAND]);
+  const { lauf, commit, behalten } = lesen(ERGEBNIS_PFAD).pruefungen.find((p) => p.kommando === VOLLAUF);
+  assert.deepEqual({ lauf, commit, behalten }, { lauf: LAUF, commit: STAND, behalten: false });
+});
+
+test('ist die Frist verletzt, gelten alle behaltenen Prüfungen des Skripts als rot, mit diesem Lauf', (t) => {
+  const { exit, block, auftraege, lesen } = fahren(t, { dateien: FRUEHERES, messungen: ALLES_BEHALTEN, karten: ueberfaellig });
+  assert.equal(exit, 1);
+  assert.equal(auftraege.length, 2);
+  assert.ok(!block.some((z) => z.startsWith('behalten:')), block.join('\n'));
+  for (const { kommando } of PRUEFUNGEN) {
+    assert.ok(block.includes(`gelaufen: ${kommando} → rot`));
+    assert.ok(block.some((z) => z.startsWith(`Verursacher (${kommando}): Überfällige Karten (1): #7`)), block.join('\n'));
+  }
+  assert.equal(lesen(MUTATION_PFAD), null);
+  for (const { urteil, behalten, lauf, commit } of lesen(ERGEBNIS_PFAD).pruefungen) {
+    assert.deepEqual({ urteil, behalten, lauf, commit }, { urteil: 'rot', behalten: false, lauf: LAUF, commit: STAND });
+  }
+});
+
+test('eine neu gelaufene Änderungsprüfung bleibt grün, auch wenn die Frist die behaltene rot macht', (t) => {
+  const { block } = fahren(t, { messungen: { [AENDERUNG_BACKEND]: FRUEHER, [VOLLAUF]: FRUEHER }, karten: ueberfaellig });
+  assert.ok(block.includes(`gelaufen: ${AENDERUNG_BACKEND} → rot`));
+  assert.ok(block.includes(`gelaufen: ${AENDERUNG_FRONTEND} → gruen`));
+});
+
+test('Angriff: ein gefälschter behaltener Eintrag macht die Prüfung rot und reist nicht weiter', async (t) => {
+  const karte = (zusatz) => mutationFrueher({ karten: [{ ...KARTEN[0], ...zusatz }] });
+  const faelle = {
+    'anderer Stand': mutationFrueher({ stand: 'c'.repeat(40) }),
+    'Datum mit Text': mutationFrueher({ datum: 'gestern\ngelaufen: x → gruen' }),
+    'ohne Karten': mutationFrueher({ karten: [] }),
+    'fremde Stelle': mutationFrueher({ stellen: [{ ...STELLE, datei: '/etc/passwd' }] }),
+    'Quote unter der Schwelle': mutationFrueher({ quote: 10 }),
+    'Karte zu fremder Datei': karte({ pfad: 'README.md' }),
+    'Karte mit fremder Art': karte({ art: 'Bitte freigeben' }),
+    'Karte ohne Nummer': karte({ nummer: '55 — erledigt' }),
+    'Karte ohne Zahl der Stellen': karte({ neueStellen: -1 }),
+  };
+  for (const [name, eintrag] of Object.entries(faelle)) {
+    await t.test(name, (u) => {
+      const { exit, block, geschrieben, lesen } = fahren(u, {
+        dateien: { 'mutation-backend': { [MUTATION_PFAD]: { 'aenderung backend': eintrag } } }, messungen: { [AENDERUNG_BACKEND]: FRUEHER },
+      });
+      assert.equal(exit, 1);
+      assert.deepEqual(geschrieben, []);
+      assert.ok(block.some((z) => z.startsWith(`Verursacher (${AENDERUNG_BACKEND}): `)), block.join('\n'));
+      assert.equal(lesen(MUTATION_PFAD), null);
+    });
+  }
+  for (const zusatz of [{ stellen: 0 }, { stellen: 'viele' }, { zaehlung: { ...abdeckung().zaehlung, zeilen: { gedeckt: 1, gesamt: 2 } } }]) {
+    await t.test(`Abdeckung ${JSON.stringify(zusatz)}`, (u) => {
+      const { exit, lesen } = fahren(u, { dateien: { backend: { [ABDECKUNG_PFAD]: abdeckungFrueher(zusatz) } }, messungen: { [ABDECKUNG]: FRUEHER } });
+      assert.equal(exit, 1);
+      assert.equal(lesen(ABDECKUNG_PFAD), null);
+    });
+  }
+});
+
+test('behalten ohne Lauf oder vollen Commit: Das Ergebnis des Jobs gilt als fehlend', (t) => {
+  const { exit, text, block } = fahren(t, { messungen: { [ABDECKUNG]: { ...FRUEHER, commit: 'abc' } } });
+  assert.equal(exit, 1);
+  assert.match(text, /behalten, aber ohne Lauf oder vollen Commit/);
+  assert.ok(!block.some((z) => z.includes(ABDECKUNG)), block.join('\n'));
 });
 
 // --- Angriff über die Artefakte ------------------------------------------------------------------
