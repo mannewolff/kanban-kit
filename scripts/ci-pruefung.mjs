@@ -40,6 +40,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { WORKFLOW, ghLesen, repository } from './ci-behalten.mjs';
+
 export const BERICHT_KOPF = 'Fuer den Abschlussbericht:';
 export const ERGEBNIS_PFAD = 'pruefergebnis/pruefergebnis.json';
 /** Wo `mutationspruefung.mjs` das Gedaechtnis des Backend-Vollaufs liest und schreibt. */
@@ -332,25 +334,8 @@ export function berichtsblock(pruefungen) {
 
 // --- Unterkommandos ohne Pruefung ----------------------------------------------
 
-const WORKFLOW = 'pruefung.yml';
 const GEDAECHTNIS_ARTEFAKT = 'mutationsvollauf-backend';
 const GH_FRIST_MS = 120_000;
-
-/** Ein Aufruf von `gh`; wirft mit der ersten Zeile der Meldung, wenn er scheitert. */
-function ghLesen(gh, ...args) {
-  const { status, stdout, stderr, error } = gh(...args);
-  if (error || status !== 0) {
-    const grund = error?.message ?? (String(stderr ?? '').trim().split('\n')[0] || `Exit-Code ${status}`);
-    throw new Error(`GitHub antwortet nicht: ${grund}`);
-  }
-  return stdout;
-}
-
-/** Das Repository des Laufs; ohne Angabe riete `gh` es aus den Remotes. */
-function repository(env) {
-  if (!env.GITHUB_REPOSITORY) throw new Error('GITHUB_REPOSITORY ist nicht gesetzt');
-  return env.GITHUB_REPOSITORY;
-}
 
 /** Laufzeit in ms oder `NaN`. */
 const laufzeit = (lauf) => Date.parse(lauf.updatedAt) - Date.parse(lauf.startedAt);

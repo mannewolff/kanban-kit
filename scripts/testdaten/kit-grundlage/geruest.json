@@ -1,0 +1,58 @@
+{
+  "art": "kit-pruefgrundlage",
+  "fassung": 1,
+  "lauf": "1001",
+  "zeitpunkt": "2026-12-14T17:48:15.845Z",
+  "stufe": "push",
+  "teil": {
+    "nummer": 99,
+    "von": 100
+  },
+  "hauptzweig": "6c65d51060555d6630806581b4bdb8bb8f94347a",
+  "umgebung": {
+    "node": "26",
+    "plattform": "darwin"
+  },
+  "checks": {
+    "mvn -Dskip.frontend=true -Djacoco.skip=true -Dit.test=OpenApiIT verify": "892eed4e2fdef8f18f33051af3d091b9f459f08a0c0442c17adfb1d617afe94b",
+    "mvn verify": "e9188b323f3d095da2eb1338bca85e16ea9ad209d1c5e4d216d59c7343994065",
+    "npm --prefix docs-site ci --no-audit --no-fund && npm --prefix docs-site run build": "f29355e6a130d45da4532fa2cc8defab8fe75763247e13ba5a83fa1922700ef3",
+    "npm --prefix frontend run build": "f3de23e6d024845f7bd2c6d12e21a6766a66cfd675d7050640aaa3e0133704f2",
+    "npm --prefix frontend run lint": "b71dc9e1ce4f645c26056af5a8cbc682976730f881347204ad4ab470d0fb583d",
+    "npm --prefix frontend run test:coverage": "47e85e4d9ed14b09efb29f6a609895d56f6dc92af2bdd687510f4ceda16165ec",
+    "node --test cli/tbx.test.mjs": "5b4f4621f95ef93b14497aae9cb24ed6160e9e3dfa820ce53f57af753b52fa36",
+    "node --test scripts/*.test.mjs": "87ff573aa89daf8a635cbf1bef83422943bc1140934b3dd2bde58e0e18dba742",
+    "node scripts/mutationspruefung.mjs zuordnung frontend": "d8d2a76de2a1f76e3286cda73e3ce936c52930cd800c022487c1697785ee952a",
+    "node scripts/mutationspruefung.mjs zuordnung backend": "077bed1f1daf6f1cb3debdb3f34f0917528ca84ad127075ed3a3a13e880a6ca1",
+    "node scripts/mutationspruefung.mjs aenderung frontend": "d5d731b98f751cb08eb6b470b2dbcf483a6f3177fa74bc9161da0a60c42178ad",
+    "node scripts/mutationspruefung.mjs aenderung backend": "1bf4a196f006f6116585ca875415d7f91f406ff983365daee979a918d0d64548",
+    "node scripts/mutationspruefung.mjs vollauf backend": "45b1492dfb7828a5bbd8ea85ffe67f901788de4312011f9aaa353f63daca7eab",
+    "node scripts/abdeckungspruefung.mjs": "793b5ef57c988e7722873c6dd38430d7e5d7f36bd150314d8762c3e8a192fe55"
+  },
+  "gemeinsam": {
+    "checkAreas": {
+      "backend": "5926d4089ca3b061d6b63f066ae3fc2c60c7a0ef4a335ab08b9410e8706edc0a",
+      "frontend": "586c77b2de49c7f05a9f391d4d1517c3c5de787c19c6a87b8a4496c8aa066954",
+      "doku": "b5d49c9f39cd61dd76215d2d74da874f0527c4fd54eb7d5e8c93abbb25f6239a",
+      "cli": "72d7d92c380ae5202827c9953385b7f1a204fbf3faa544de9728c0bc938fc87e",
+      "scripts": "f4bcbd5ea01684ec354c5b341e4da69f4356a5485852f3cb5c911d8933bd42b1",
+      "workflow": "5be521019c104474088ef0f3eb6605e34744e3936d469fb81a45775c8d4e71a7"
+    },
+    "uebrige": "2b17856212acf496a4a0d573729bf57cb7a2ade942e36ad014c3e320e76bbf90"
+  },
+  "laufen": [],
+  "laeufe": {
+    "1001": {
+      "hashes": {
+        "frontend/src/App.tsx": "5ee7f229be6c44b8010b98102fb240d41f212417",
+        "src/main/java/A.java": "5ee7f229be6c44b8010b98102fb240d41f212417"
+      },
+      "ohneBlobs": {
+        "frontend/src/App.tsx": "7f8a8826056904f3d7deacfa717c20685764790c28b7b4ee22e5b596c4bab920",
+        "src/main/java/A.java": "7f8a8826056904f3d7deacfa717c20685764790c28b7b4ee22e5b596c4bab920"
+      },
+      "rest": "54d0c22062e925482a4fcce2b8bc2701bb15a91ac8188c234b3c3d8d064abbad"
+    }
+  },
+  "abgeschlossen": true
+}
