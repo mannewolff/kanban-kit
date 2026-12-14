@@ -2,14 +2,16 @@
 // des Workflows pruefung.yml, der ihn startet (Issue #2370, E1, E11, E15).
 //
 // Sie laufen auch im CI-Job `bezug`, also ohne vollen Verlauf und ohne die installierte Kopie des
-// Kits. Prüfungen starten sie nie: Der Prozessstart ist eingespeist, nur `starten` selbst läuft
-// gegen winzige Node-Einzeiler. GitHub fragen sie nie: `gh` ist eingespeist.
+// Kits. Prüfungen starten sie nie: Der Prozessstart ist eingespeist, nur `starten` selbst und der
+// Abbruch (Issue #2416) laufen gegen winzige Node-Skripte. GitHub fragen sie nie: `gh` ist eingespeist.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as warten } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -401,6 +403,166 @@ test('starten meldet einen Startfehler, statt zu werfen', async () => {
   assert.match(ende.fehler.message, /ENOENT/);
 });
 
+// --- Abbruch (Issue #2416) ----------------------------------------------------------------------
+
+const ABDECKUNG = 'node scripts/abdeckungspruefung.mjs';
+
+/** Eine zweite Prüfung, deren Enkelprozess die Ausgabe offen hält und beide Signale überlebt. */
+const ENKEL = `
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => console.log('Enkel ignoriert ' + signal));
+  console.log('Enkel bereit: ' + process.pid);
+  setInterval(() => console.log('Enkel schreibt'), 50);
+`;
+const MIT_ENKEL = `
+  import { spawn } from 'node:child_process';
+  spawn(process.execPath, ['-e', ${JSON.stringify(ENKEL)}], { stdio: ['ignore', 'inherit', 'inherit'] });
+  setInterval(() => {}, 1000);
+`;
+
+const lebt = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Der Job `backend` als eigener Prozess: `mvn verify` ist sofort grün, die Abdeckungsprüfung hängt am Enkel. */
+function treiberMitEnkel(t) {
+  const wurzel = mkdtempSync(join(tmpdir(), 'ci-abbruch-'));
+  const programme = join(wurzel, 'bin');
+  for (const ordner of ['.claude', 'bin', 'scripts']) mkdirSync(join(wurzel, ordner));
+  writeFileSync(join(wurzel, '.claude/workflow.config.json'), JSON.stringify({ buildChecks: [{ cmd: 'mvn verify' }, { cmd: ABDECKUNG }] }));
+  writeFileSync(join(wurzel, 'scripts/abdeckungspruefung.mjs'), MIT_ENKEL);
+  const programm = (name, text) => writeFileSync(join(programme, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+  programm('mvn', 'echo "[INFO] BUILD SUCCESS"');
+  programm('git', `echo ${STAND}`);
+  programm('node', `exec '${process.execPath}' "$@"`);
+
+  const treiber = spawn(process.execPath, [SKRIPT, 'backend'], {
+    cwd: wurzel, env: { PATH: `${programme}:/usr/bin:/bin` }, stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const lauf = { wurzel, treiber, text: '', enkel: null };
+  const beendet = new Promise((fertig) => { treiber.on('close', (code, signal) => fertig({ code, signal })); });
+  const bereit = new Promise((fertig, gescheitert) => {
+    treiber.on('close', () => gescheitert(new Error(`Der Treiber endete, bevor der Enkel lief: ${lauf.text}`)));
+    treiber.stdout.setEncoding('utf-8').on('data', (stueck) => {
+      lauf.text += stueck;
+      lauf.enkel ??= Number(/^Enkel bereit: (\d+)\n/m.exec(lauf.text)?.[1] ?? 0) || null;
+      if (lauf.enkel !== null) fertig();
+    });
+  });
+  t.after(() => {
+    treiber.kill('SIGKILL');
+    if (lauf.enkel !== null && lebt(lauf.enkel)) process.kill(lauf.enkel, 'SIGKILL');
+    rmSync(wurzel, { recursive: true, force: true });
+  });
+  return Object.assign(lauf, { beendet, bereit });
+}
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  test(`Abbruch mit ${signal}: Die grüne Prüfung bleibt im Ergebnis, und kein Enkelprozess überlebt`, { timeout: 30_000 }, async (t) => {
+    const lauf = treiberMitEnkel(t);
+    await lauf.bereit;
+    const beginn = Date.now();
+    lauf.treiber.kill(signal);
+    // GitHub schickt während des Abschlusses ein zweites Signal.
+    await warten(300);
+    lauf.treiber.kill('SIGTERM');
+    const ende = await lauf.beendet;
+    while (lebt(lauf.enkel) && Date.now() - beginn < 5000) await warten(20);
+    const dauer = Date.now() - beginn;
+
+    assert.deepEqual(ende, { code: 1, signal: null }, lauf.text);
+    assert.ok(dauer < 5000, `${dauer} ms`);
+    assert.equal(lebt(lauf.enkel), false, 'der Enkelprozess lebt noch');
+    assert.deepEqual(JSON.parse(readFileSync(join(lauf.wurzel, ERGEBNIS_PFAD), 'utf-8')), {
+      job: 'backend', stand: STAND, pruefungen: [{ kommando: 'mvn verify', urteil: 'gruen' }],
+    });
+    assert.ok(lauf.text.endsWith([
+      '', `Abgebrochen durch ${signal} — ohne Urteil: ${ABDECKUNG}`, BERICHT_KOPF, 'gelaufen: mvn verify → gruen', '',
+    ].join('\n')), lauf.text);
+  });
+}
+
+/** Fährt einen Job, dessen Prüfung `starte` selbst spielt; `signale` steht für den Prozess. */
+async function abbrechen(t, job, starte) {
+  const wurzel = mkdtempSync(join(tmpdir(), 'ci-pruefung-'));
+  t.after(() => rmSync(wurzel, { recursive: true, force: true }));
+  mkdirSync(join(wurzel, '.claude'));
+  writeFileSync(join(wurzel, '.claude/workflow.config.json'), CONFIG);
+  const signale = new EventEmitter();
+  const gestartet = [];
+  const lauf = { text: '' };
+  const exit = await laufen([job], {
+    wurzel,
+    signale,
+    ausgabe: (stueck) => { lauf.text += stueck; },
+    git: () => ({ status: 0, stdout: STAND }),
+    starte: (kommando, optionen) => {
+      gestartet.push(kommando);
+      return starte({ ...optionen, signale });
+    },
+  });
+  const ergebnis = JSON.parse(readFileSync(join(wurzel, ERGEBNIS_PFAD), 'utf-8'));
+  return Object.assign(lauf, { exit, gestartet, ergebnis, signale });
+}
+
+test('Abbruch vor der ersten fertigen Prüfung: ein Block ohne Zeile „gelaufen:“, Exit 1, und nichts startet mehr', async (t) => {
+  const lauf = await abbrechen(t, 'mutation-backend', async ({ signale }) => {
+    signale.emit('SIGINT', 'SIGINT');
+    signale.emit('SIGTERM', 'SIGTERM');
+    // Ein Programm kann sich auf ein Signal hin mit 0 beenden; zu Ende geprüft hat es damit nicht.
+    return { code: 0, signal: null, fehler: null };
+  });
+  assert.equal(lauf.exit, 1);
+  assert.equal(lauf.gestartet.length, 1);
+  assert.deepEqual(lauf.ergebnis.pruefungen, []);
+  assert.deepEqual(letzterBlock(lauf.text), ['']);
+  assert.match(lauf.text, /^Abgebrochen durch SIGINT — ohne Urteil: .*aenderung backend \| .*vollauf backend$/m);
+  assert.equal(lauf.signale.eventNames().length, 0);
+});
+
+test('nach dem Block schreibt eine abgebrochene Prüfung nichts mehr ins Protokoll', async (t) => {
+  let spaet;
+  const lauf = await abbrechen(t, 'mutation-frontend', async ({ signale, empfange }) => {
+    spaet = empfange;
+    empfange('stdout', 'vor dem Block');
+    signale.emit('SIGTERM', 'SIGTERM');
+    return { code: null, signal: 'SIGTERM', fehler: null };
+  });
+  assert.ok(lauf.text.includes('vor dem Block\n'));
+  spaet('stdout', 'verspätet\n');
+  assert.ok(lauf.text.endsWith(`\n${BERICHT_KOPF}\n`), lauf.text);
+});
+
+test('ohne Signal hört der Treiber während des Laufs auf beide Signale und danach auf keines', async (t) => {
+  const waehrend = [];
+  const { exit, signale } = await abbrechen(t, 'mutation-frontend', async (umgebung) => {
+    waehrend.push(...umgebung.signale.eventNames());
+    return { code: 0, signal: null, fehler: null };
+  });
+  assert.equal(exit, 0);
+  assert.deepEqual(waehrend, ['SIGINT', 'SIGTERM']);
+  assert.deepEqual(signale.eventNames(), []);
+
+  const zaehlen = () => ['SIGINT', 'SIGTERM'].map((s) => process.listenerCount(s));
+  const vorher = zaehlen();
+  await fahren(t, 'paket');
+  assert.deepEqual(zaehlen(), vorher);
+});
+
+test('starten wartet nach einem Abbruch nur, solange die Prüfung noch läuft', async () => {
+  const abbruch = new AbortController();
+  const beginn = Date.now();
+  const ende = await starten(`"${process.execPath}" -e "console.log('da'); setTimeout(() => {}, 10_000)"`, {
+    cwd: tmpdir(), empfange: () => abbruch.abort(), abbruch: abbruch.signal,
+  });
+  assert.equal(ende.signal, 'SIGTERM');
+  assert.ok(Date.now() - beginn < 2900, 'die Frist von 3 Sekunden lief ab');
+});
+
 // --- Workflow pruefung.yml (Issue #2370) --------------------------------------------------------
 
 const WORKFLOW = yamlLesen(readFileSync(join(WURZEL, '.github/workflows/pruefung.yml'), 'utf-8'));
@@ -408,7 +570,7 @@ const WORKFLOW = yamlLesen(readFileSync(join(WURZEL, '.github/workflows/pruefung
 const MIT_ERGEBNIS = Object.keys(JOBS).filter((job) => JOBS[job].ergebnis);
 const BOARD_AUFRUF = 'node scripts/ci-board.mjs "$RUNNER_TEMP/pruefergebnisse"';
 const treiberSchritte = (job, argument) =>
-  WORKFLOW.jobs[job].steps.filter((s) => s.run === `node scripts/ci-pruefung.mjs ${argument}`);
+  WORKFLOW.jobs[job].steps.filter((s) => s.run?.replace(/^exec /, '') === `node scripts/ci-pruefung.mjs ${argument}`);
 const nutzt = (job, action) => WORKFLOW.jobs[job].steps.filter((s) => s.uses?.startsWith(`${action}@`));
 
 test('Szenario: Veröffentlichen startet die Prüfung im Build-Dienst', () => {
@@ -443,6 +605,12 @@ test('Szenario: Veröffentlichen startet die Prüfung im Build-Dienst', () => {
   }
 });
 
+test('genau die fünf Prüfschritte ersetzen die Shell durch den Treiber, sonst träfe ein Abbruch nur sie', () => {
+  const mitExec = Object.entries(WORKFLOW.jobs).flatMap(([job, { steps }]) =>
+    steps.filter((s) => /^\s*exec\b/m.test(s.run ?? '')).map((s) => [job, s.run]));
+  assert.deepEqual(mitExec.sort(), Object.keys(JOBS).map((job) => [job, `exec node scripts/ci-pruefung.mjs ${job}`]).sort());
+});
+
 test('Szenario: Die Durchsicht des Codes findet nach langer Prüfung statt', () => {
   // Nach 120 Minuten erwartet das Kit ein Ergebnis; vorher muss jeder Job beendet sein.
   for (const [job, inhalt] of Object.entries(WORKFLOW.jobs)) {
@@ -462,7 +630,7 @@ test('das Board-Token steht nur im Job board, das Token des Laufs nur an den zwe
   const lesend = { GITHUB_TOKEN: '${{ github.token }}' };
   assert.equal(WORKFLOW.env, undefined);
   assert.deepEqual(mitEnv.sort(), [
-    ...MIT_ERGEBNIS.map((job) => [job, `node scripts/ci-pruefung.mjs ${job}`, { PRUEFUNG_BOARD_UEBERGABE: '1' }]),
+    ...MIT_ERGEBNIS.map((job) => [job, `exec node scripts/ci-pruefung.mjs ${job}`, { PRUEFUNG_BOARD_UEBERGABE: '1' }]),
     ['board', BOARD_AUFRUF, { TBX_TOKEN: '${{ secrets.KANBAN_KIT_TOKEN }}' }],
     ['mutation-backend', 'node scripts/ci-pruefung.mjs gedaechtnis', lesend],
     ['entscheidung', 'node scripts/ci-pruefung.mjs entscheidung', lesend],

@@ -21,6 +21,11 @@
  * 4. Kein Job bekommt hier das Board-Token (Issue #2384): Jede Pruefung startet Code fremder
  *    Abhaengigkeiten, und der erbt die Umgebung. Liegezeit und Karten uebernimmt danach der Job
  *    `board` mit `scripts/ci-board.mjs` aus den abgelegten Ergebnissen.
+ * 5. Bei SIGINT und SIGTERM (Abbruch des Laufs bei GitHub, Issue #2416) beendet der Treiber die laufende
+ *    Pruefung samt allen Prozessen, die sie gestartet hat, spaetestens nach 3 Sekunden mit SIGKILL, und
+ *    startet keine weitere. Ergebnis und Berichtsblock nennen dann nur die zu Ende gelaufenen
+ *    Pruefungen; eine Zeile vor dem Block nennt das Signal und die uebrigen. Der Exit-Code ist 1. Das
+ *    Signal kommt nur an, wenn der Schritt im Workflow ihn mit `exec node` startet.
  *
  * Passen Einstellung und Jobs nicht zusammen, laeuft nichts und der Exit-Code ist 1: Eine Pruefung,
  * die niemand faehrt, darf nicht wie eine gruene aussehen.
@@ -42,6 +47,9 @@ export const GEDAECHTNIS_PFAD = '.claude/mutationsvollauf-backend.json';
 
 const CONFIG_PFAD = '.claude/workflow.config.json';
 const URSACHE_LAENGE = 500;
+const ABBRUCHSIGNALE = ['SIGINT', 'SIGTERM'];
+/** GitHub beendet wenige Sekunden nach dem ersten Signal hart; bis dahin muss der Block stehen. */
+const ABBRUCH_FRIST_MS = 3000;
 
 /**
  * Welche Pruefung in welchem Job laeuft, in fester Reihenfolge. Jedes Muster trifft genau einen
@@ -198,42 +206,110 @@ function urteilen(kommando, { code, signal, fehler }, ausgabe) {
  * Startet ein Kommando ueber die Shell, wie das Kit es tut: Die Einstellung nutzt `&&` und Muster wie
  * `scripts/*.test.mjs`. Gewartet wird auf `close`, nicht auf `exit` — erst dann ist auch die Ausgabe
  * von Enkelprozessen da, und nach dem Berichtsblock kommt nichts mehr.
+ *
+ * Das Kommando laeuft in einer eigenen Prozessgruppe. Loest der Aufrufer `abbruch` (AbortSignal) aus,
+ * endet die ganze Gruppe: erst mit SIGTERM, nach der Frist mit SIGKILL. Auf Ausgabe, die dann noch
+ * jemand offen haelt, wartet `starten` nicht.
  */
-export function starten(kommando, { cwd, empfange }) {
+export function starten(kommando, { cwd, empfange, abbruch }) {
   return new Promise((fertig) => {
-    const kind = spawn(kommando, { cwd, shell: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const kind = spawn(kommando, { cwd, shell: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let frist;
+    const gruppeBeenden = (signal) => {
+      try {
+        process.kill(-kind.pid, signal);
+      } catch {
+        // Die Gruppe gibt es nicht mehr (ESRCH, auf macOS auch EPERM); der Abschluss geht weiter.
+      }
+    };
+    const hartBeenden = () => {
+      gruppeBeenden('SIGKILL');
+      for (const kanal of [kind.stdout, kind.stderr]) kanal.destroy();
+      kind.unref();
+      enden({ code: null, signal: 'SIGKILL', fehler: null });
+    };
+    const abbrechen = () => {
+      frist = setTimeout(hartBeenden, ABBRUCH_FRIST_MS);
+      gruppeBeenden('SIGTERM');
+    };
+    const enden = (ende) => {
+      clearTimeout(frist);
+      abbruch?.removeEventListener('abort', abbrechen);
+      fertig(ende);
+    };
+    abbruch?.addEventListener('abort', abbrechen, { once: true });
     for (const kanal of ['stdout', 'stderr']) {
       kind[kanal].setEncoding('utf-8');
       kind[kanal].on('data', (text) => empfange(kanal, text));
     }
-    kind.on('error', (fehler) => fertig({ code: null, signal: null, fehler }));
-    kind.on('close', (code, signal) => fertig({ code, signal, fehler: null }));
+    kind.on('error', (fehler) => enden({ code: null, signal: null, fehler }));
+    kind.on('close', (code, signal) => {
+      // Ein Enkelprozess ohne offene Ausgabe kann das SIGTERM ueberlebt haben.
+      if (abbruch?.aborted) gruppeBeenden('SIGKILL');
+      enden({ code, signal, fehler: null });
+    });
   });
 }
 
-/** Schreibt fortlaufend und weiss, ob die letzte Zeile beendet ist — der Block braucht den Zeilenanfang. */
+/**
+ * Schreibt fortlaufend und weiss, ob die letzte Zeile beendet ist — der Block braucht den Zeilenanfang.
+ * Nach `schluss` schreibt es nichts mehr, auch keine verspaetete Ausgabe einer abgebrochenen Pruefung.
+ */
 function protokoll(ausgabe) {
   let offen = false;
+  let beendet = false;
   const schreibe = (text) => {
-    if (text === '') return;
+    if (text === '' || beendet) return;
     ausgabe(text);
     offen = !text.endsWith('\n');
   };
-  return { schreibe, zeile: (text) => schreibe(`${offen ? '\n' : ''}${text}\n`) };
+  const zeile = (text) => schreibe(`${offen ? '\n' : ''}${text}\n`);
+  const schluss = (text) => {
+    zeile(text);
+    beendet = true;
+  };
+  return { schreibe, zeile, schluss };
 }
 
-async function pruefungFahren(kommando, { wurzel, starte, log }) {
+async function pruefungFahren(kommando, { wurzel, starte, log, abbruch }) {
   // Je Kanal getrennt: Ein Stueck stderr mitten in einer Zeile von stdout verdeckte sonst ein Merkmal.
   const gesammelt = { stdout: [], stderr: [] };
   log.zeile(`$ ${kommando}`);
   const ende = await starte(kommando, {
     cwd: wurzel,
+    abbruch,
     empfange: (kanal, text) => {
       gesammelt[kanal].push(text);
       log.schreibe(text);
     },
   });
   return urteilen(kommando, ende, { stdout: gesammelt.stdout.join(''), stderr: gesammelt.stderr.join('') });
+}
+
+/**
+ * Faehrt die Kommandos nacheinander und liefert die Pruefungen mit Urteil. Die beim Abbruch laufende
+ * hat keines, gleich mit welchem Exit-Code sie endet: Zu Ende geprueft hat sie nicht.
+ */
+async function pruefungenFahren(kommandos, umgebung) {
+  const pruefungen = [];
+  for (const kommando of kommandos) {
+    const pruefung = await pruefungFahren(kommando, umgebung);
+    if (umgebung.abbruch.aborted) break;
+    pruefungen.push(pruefung);
+  }
+  return pruefungen;
+}
+
+/** Faehrt `tun(abbruch)`; das erste Abbruchsignal von `signale` loest `abbruch` aus, weitere tun nichts. */
+async function mitAbbruch(signale, tun) {
+  const abbruch = new AbortController();
+  const behandeln = (signal) => abbruch.abort(signal);
+  for (const signal of ABBRUCHSIGNALE) signale.on(signal, behandeln);
+  try {
+    return await tun(abbruch.signal);
+  } finally {
+    for (const signal of ABBRUCHSIGNALE) signale.off(signal, behandeln);
+  }
 }
 
 // --- Ergebnis -----------------------------------------------------------------
@@ -367,10 +443,29 @@ function vorbereiten(argv, { wurzel, git }) {
   return { job, stand, kommandos: jobPruefungen(job, kommandos) };
 }
 
+/** Legt das Ergebnis ab, schreibt den Berichtsblock und liefert den Exit-Code. */
+function abschliessen(auftrag, pruefungen, { wurzel, log, abbruch }) {
+  let rot = abbruch.aborted || pruefungen.some((p) => p.urteil === 'rot');
+  if (JOBS[auftrag.job].ergebnis) {
+    try {
+      ergebnisSchreiben(wurzel, { ...auftrag, pruefungen });
+    } catch (err) {
+      log.zeile(`${ERGEBNIS_PFAD} ließ sich nicht schreiben: ${err.message} — der Lauf ist rot, sein Ergebnis fehlte sonst im Bericht.`);
+      rot = true;
+    }
+  }
+  if (abbruch.aborted) {
+    log.zeile(`Abgebrochen durch ${abbruch.reason} — ohne Urteil: ${auftrag.kommandos.slice(pruefungen.length).join(' | ')}`);
+  }
+  // Das Kit wertet den letzten Block: Danach schreibt der Treiber nichts mehr.
+  log.schluss(berichtsblock(pruefungen));
+  return rot ? 1 : 0;
+}
+
 /**
  * Faehrt einen Job und liefert den Exit-Code. `umgebung` speist in Tests `wurzel`, `ausgabe`
- * (Schreiben), `git` und `gh` (wie `spawnSync`), `env` und `starte` (Prozessstart, Form wie
- * `starten`) ein.
+ * (Schreiben), `git` und `gh` (wie `spawnSync`), `env`, `starte` (Prozessstart, Form wie `starten`)
+ * und `signale` (Quelle der Abbruchsignale, Form wie `process`) ein.
  */
 export async function laufen(argv, umgebung = {}) {
   const wurzel = umgebung.wurzel ?? process.cwd();
@@ -392,23 +487,10 @@ export async function laufen(argv, umgebung = {}) {
     return 1;
   }
 
-  const pruefungen = [];
-  for (const kommando of auftrag.kommandos) {
-    pruefungen.push(await pruefungFahren(kommando, { wurzel, starte, log }));
-  }
-
-  let rot = pruefungen.some((p) => p.urteil === 'rot');
-  if (JOBS[auftrag.job].ergebnis) {
-    try {
-      ergebnisSchreiben(wurzel, { ...auftrag, pruefungen });
-    } catch (err) {
-      log.zeile(`${ERGEBNIS_PFAD} ließ sich nicht schreiben: ${err.message} — der Lauf ist rot, sein Ergebnis fehlte sonst im Bericht.`);
-      rot = true;
-    }
-  }
-  // Das Kit wertet den letzten Block: Danach schreibt der Treiber nichts mehr.
-  log.zeile(berichtsblock(pruefungen));
-  return rot ? 1 : 0;
+  return mitAbbruch(umgebung.signale ?? process, async (abbruch) => {
+    const pruefungen = await pruefungenFahren(auftrag.kommandos, { wurzel, starte, log, abbruch });
+    return abschliessen(auftrag, pruefungen, { wurzel, log, abbruch });
+  });
 }
 
 const direktAufgerufen = process.argv[1]

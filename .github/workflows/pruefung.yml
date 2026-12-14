@@ -22,6 +22,10 @@ name: Volle Prüfung
 # liest die erwartete Dauer nur aus einem Job, der `entscheidung` heisst (E15). Nach 120 Minuten
 # erwartet es ein Ergebnis, darum endet jeder Job vorher. Der volle Verlauf ist noetig, damit
 # `git merge-base HEAD origin/main` denselben Vergleichsstand liefert wie lokal.
+#
+# Die fuenf Pruefschritte starten den Treiber mit `exec` (Issue #2416): Beim Abbruch eines Laufs schickt
+# GitHub das Signal nur an die Shell des Schritts. `exec` setzt den Treiber an ihre Stelle, und er legt
+# noch ab, was gruen zu Ende lief.
 on:
   push:
     branches:
@@ -68,7 +72,7 @@ jobs:
         with:
           node-version: '22'
       - name: Prüfungen
-        run: node scripts/ci-pruefung.mjs paket
+        run: exec node scripts/ci-pruefung.mjs paket
 
   frontend:
     runs-on: ubuntu-latest
@@ -84,7 +88,7 @@ jobs:
       - name: Pakete des Frontends
         run: npm --prefix frontend ci --no-audit --no-fund
       - name: Prüfungen
-        run: node scripts/ci-pruefung.mjs frontend
+        run: exec node scripts/ci-pruefung.mjs frontend
 
   backend:
     runs-on: ubuntu-latest
@@ -106,7 +110,7 @@ jobs:
       - name: Prüfungen
         env:
           PRUEFUNG_BOARD_UEBERGABE: '1'
-        run: node scripts/ci-pruefung.mjs backend
+        run: exec node scripts/ci-pruefung.mjs backend
       # In allen drei Jobs, die ein Ergebnis uebergeben, dieselbe Liste (E12): Was ein Job nicht schreibt, fehlt im
       # Artefakt. Die Ordner darin bleiben so in jedem Artefakt gleich. `.claude` ist versteckt, ohne
       # `include-hidden-files` faende der Schritt dort nichts. `overwrite`, weil ein Neustart der
@@ -152,7 +156,7 @@ jobs:
       - name: Prüfungen
         env:
           PRUEFUNG_BOARD_UEBERGABE: '1'
-        run: node scripts/ci-pruefung.mjs mutation-backend
+        run: exec node scripts/ci-pruefung.mjs mutation-backend
       - name: Ergebnis ablegen
         if: always()
         uses: actions/upload-artifact@v4
@@ -184,7 +188,7 @@ jobs:
       - name: Prüfungen
         env:
           PRUEFUNG_BOARD_UEBERGABE: '1'
-        run: node scripts/ci-pruefung.mjs mutation-frontend
+        run: exec node scripts/ci-pruefung.mjs mutation-frontend
       - name: Ergebnis ablegen
         if: always()
         uses: actions/upload-artifact@v4
