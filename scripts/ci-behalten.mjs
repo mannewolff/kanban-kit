@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * ci-behalten.mjs — welche gruenen Ergebnisse des vorigen Laufs der vollen Pruefung im Build-Dienst
- * gelten (Issue #2417, Plan #2414).
+ * gelten (Issue #2417, Plan #2414), und wie sie in die Pruefjobs kommen (Issue #2418).
  *
  * Nutzung: node scripts/ci-behalten.mjs kit-holen <leerer Ordner>
  *
@@ -16,6 +16,10 @@
  *    Werkzeug der Pruefung geaendert hat, die Herkunft der Messung nicht feststeht oder der
  *    JaCoCo-Bericht fehlt.
  * 4. Jeder Fehler fuehrt zum vollen Lauf mit Grund, nie zu einem Abbruch.
+ *
+ * 5. Die Pruefjobs lesen dieselbe Entscheidung: `uebernehmen` legt die Messwerte behaltener Pruefungen an
+ *    ihren Ort, `grundlageSchreiben` legt ab, woraus der naechste Lauf entscheidet. Gelingt eine
+ *    Uebernahme nicht, laeuft die Pruefung neu.
  *
  * Das Ergebnis liegt im Ordner `pruefentscheidung/` unter `RUNNER_TEMP`: `entscheidung.json`,
  * `geruest.json` und je Artefakt des vorigen Laufs (`pruefergebnis-<job>/…`) die Dateien, die behaltene
@@ -57,6 +61,7 @@ const BOARD_JOB = 'board';
 const VERIFY = /^mvn verify$/;
 const ABDECKUNG = /^node scripts\/abdeckungspruefung\.mjs$/;
 const MUTATION = /^node scripts\/mutationspruefung\.mjs /;
+const VOLLAUF = /^node scripts\/mutationspruefung\.mjs vollauf backend$/;
 
 const MUTATIONSWERKZEUGE = [
   'scripts/mutationspruefung.mjs', 'scripts/mutationskarten.mjs', 'cli/tbx.mjs', 'frontend/mutationsbereich.mjs',
@@ -79,11 +84,13 @@ const MITZUNEHMEN = [
   { muster: VERIFY, dateien: [JACOCO] },
   { muster: ABDECKUNG, dateien: [ABDECKUNGSDURCHLASS] },
   { muster: MUTATION, dateien: [MUTATIONSDURCHLASS] },
-  { muster: /^node scripts\/mutationspruefung\.mjs vollauf backend$/, dateien: [GEDAECHTNIS] },
+  { muster: VOLLAUF, dateien: [GEDAECHTNIS] },
 ];
 
 const dateienVon = (tabelle, kommando) => tabelle.filter((e) => e.muster.test(kommando)).flatMap((e) => e.dateien);
 export const werkzeugeVon = (kommando) => dateienVon(WERKZEUGE, kommando);
+
+const MESSUNG_ANDERS = 'gehört nicht zum Commit der Messung';
 
 const istObjekt = (wert) => typeof wert === 'object' && wert !== null && !Array.isArray(wert);
 
@@ -223,13 +230,19 @@ function kitFahren(kit, { ordner, basis }, ...args) {
   if (grund !== null) throw new Error(`Das Kit scheitert: ${grund}`);
 }
 
+function geruestLesen(pfad) {
+  const geruest = jsonLesen(pfad, 'Das Gerüst des Kits');
+  if (geruest?.art !== 'kit-pruefgrundlage' || geruest.fassung !== 1 || !istObjekt(geruest.laeufe?.[geruest.lauf])) {
+    throw new Error('Das Gerüst des Kits hat eine fremde Form');
+  }
+  if (!Array.isArray(geruest.laufen) || geruest.laufen.length > 0) throw new Error('Das Gerüst des Kits ist nicht leer');
+  return geruest;
+}
+
 function geruestHolen(kit, aufruf, pfad) {
   // Bei vierzehn Pruefungen ist der vorletzte von hundert Teilen leer.
   kitFahren(kit, aufruf, '--part', '99/100', '--baseline-out', pfad);
-  const geruest = jsonLesen(pfad, 'Das Gerüst des Kits');
-  if (geruest?.art !== 'kit-pruefgrundlage' || geruest.fassung !== 1) throw new Error('Das Gerüst des Kits hat eine fremde Form');
-  if (!Array.isArray(geruest.laufen) || geruest.laufen.length > 0) throw new Error('Das Gerüst des Kits ist nicht leer');
-  return geruest;
+  return geruestLesen(pfad);
 }
 
 function antwortHolen(kit, aufruf, { grundlagen, pfad, nichtGruen, commit }) {
@@ -248,9 +261,12 @@ function antwortHolen(kit, aufruf, { grundlagen, pfad, nichtGruen, commit }) {
 
 const dauerVon = (messung) => (Number.isFinite(messung?.dauerMs) && messung.dauerMs >= 0 ? messung.dauerMs : null);
 
-/** Ob Lauf, Commit und Commit-Zeit (Unix-Sekunden) der Messung feststehen und zum Lauf des Kits passen. */
-const istBelegt = (messung, lauf) => messung?.urteil === 'gruen' && /^\d+$/.test(lauf) && messung.lauf === lauf
-  && /^[0-9a-f]{40}$/.test(messung.commit) && Number.isSafeInteger(messung.commitZeit) && messung.commitZeit > 0;
+/** Ob Lauf, Commit und Commit-Zeit (Unix-Sekunden) einer Messung feststehen. */
+const istHerkunft = ({ lauf, commit, commitZeit }) => typeof lauf === 'string' && /^\d+$/.test(lauf)
+  && /^[0-9a-f]{40}$/.test(commit) && Number.isSafeInteger(commitZeit) && commitZeit > 0;
+
+/** Ob die Messung gruen ist und zum Lauf des Kits passt. */
+const istBelegt = (messung, lauf) => messung?.urteil === 'gruen' && messung.lauf === lauf && istHerkunft(messung);
 
 /** Das erste Werkzeug der Pruefung, dessen Abdruck sich unterscheidet oder nur in einem Stand steht. */
 const geaendertesWerkzeug = (kommando, alt, neu) => werkzeugeVon(kommando)
@@ -277,11 +293,12 @@ function urteilen(kommando, lage) {
   return { kommando, behalten: true, grund: einzeilig(urteil.grund), lauf, commit, commitZeit, dauerMs: dauerVon(messung) };
 }
 
+const istJacoco = (text) => text !== null && text.includes('<report') && text.trimEnd().endsWith('</report>');
+
 function jacocoLesbar(artefakte, jobs) {
   const job = Object.keys(jobs).find((name) => jobs[name].some((k) => VERIFY.test(k)));
   try {
-    const text = artefaktLesen(artefakte, job, JACOCO) ?? '';
-    return text.includes('<report') && text.trimEnd().endsWith('</report>');
+    return istJacoco(artefaktLesen(artefakte, job, JACOCO));
   } catch {
     return false;
   }
@@ -447,6 +464,175 @@ export function entscheiden({ jobs, ...umgebung }) {
     return mitZeilen(ohneAblage(`die Entscheidung lässt sich nicht ablegen: ${err.message}`, jobs, lage?.messungen));
   } finally {
     if (arbeit !== null) rmSync(arbeit, { recursive: true, force: true });
+  }
+}
+
+// --- Pruefjob -----------------------------------------------------------------------
+
+/** Die Entscheidung fuer den Commit `stand`; wirft mit Grund, wenn sie nicht gilt. */
+function entscheidungLesen(ablage, stand) {
+  let entscheidung;
+  try {
+    entscheidung = JSON.parse(readFileSync(join(ablage, 'entscheidung.json'), 'utf-8'));
+  } catch (err) {
+    throw new Error(err.code === 'ENOENT' ? 'die Entscheidung fehlt' : `die Entscheidung ist nicht lesbar: ${err.message}`);
+  }
+  if (!istObjekt(entscheidung) || !istObjekt(entscheidung.laeufe) || !Array.isArray(entscheidung.pruefungen)) {
+    throw new Error('die Entscheidung ist nicht lesbar: fremde Form');
+  }
+  if (entscheidung.commit !== stand) throw new Error('die Entscheidung gilt für einen anderen Commit');
+  return entscheidung;
+}
+
+function dateiSchreiben(wurzel, pfad, text) {
+  mkdirSync(join(wurzel, dirname(pfad)), { recursive: true });
+  writeFileSync(join(wurzel, pfad), text);
+}
+
+const jsonText = (inhalt) => `${JSON.stringify(inhalt, null, 2)}\n`;
+
+/** Ein JSON-Objekt aus seinem Text; `null` bleibt `null`. */
+function objektAus(text, name) {
+  if (text === null) return null;
+  let inhalt = null;
+  try {
+    inhalt = JSON.parse(text);
+  } catch {
+    // Unten gemeldet wie jede andere fremde Form.
+  }
+  if (!istObjekt(inhalt)) throw new Error(`${name} ist nicht lesbar`);
+  return inhalt;
+}
+
+function jacocoUebernehmen({ ablage, job, wurzel }) {
+  const text = artefaktLesen(ablage, job, JACOCO);
+  if (!istJacoco(text)) throw new Error(`${JACOCO} fehlt oder ist nicht lesbar`);
+  dateiSchreiben(wurzel, JACOCO, text);
+}
+
+/**
+ * Legt den Eintrag einer Pruefung aus der Durchlassdatei `datei` unveraendert ab; ohne `schluessel` ist die
+ * ganze Datei der Eintrag. Die Fassung des Jobs `board` geht vor, denn nur er kennt die Karten. Ein
+ * Eintrag ohne Karten heisst, dass sie nie entstanden: Behalten ginge der Mangel verloren.
+ */
+function durchlassUebernehmen({ commit }, datei, schluessel, { ablage, job, wurzel }) {
+  const eintraege = [BOARD_JOB, job].flatMap((quelle) => {
+    const inhalt = objektAus(artefaktLesen(ablage, quelle, datei), datei);
+    if (inhalt === null) return [];
+    if (schluessel === null) return [inhalt];
+    return Object.hasOwn(inhalt, schluessel) ? [inhalt[schluessel]] : [];
+  });
+  if (eintraege.length === 0) return;
+  const [eintrag] = eintraege;
+  if (eintrag?.stand !== commit) throw new Error(`der Eintrag in ${datei} ${MESSUNG_ANDERS}`);
+  if (!Array.isArray(eintrag.karten) || eintrag.karten.length === 0) throw new Error(`der Eintrag in ${datei} nennt keine Karten`);
+  if (schluessel === null) {
+    dateiSchreiben(wurzel, datei, jsonText(eintrag));
+    return;
+  }
+  const ort = join(wurzel, datei);
+  const bisher = objektAus(existsSync(ort) ? readFileSync(ort, 'utf-8') : null, datei);
+  dateiSchreiben(wurzel, datei, jsonText({ ...bisher, [schluessel]: eintrag }));
+}
+
+/** Der Text des Gedaechtnisses aus dem Vollauf der Messung. */
+function gedaechtnisLesen({ commit }, { ablage, job }) {
+  const text = artefaktLesen(ablage, job, GEDAECHTNIS);
+  const inhalt = objektAus(text, GEDAECHTNIS);
+  if (inhalt === null) throw new Error(`${GEDAECHTNIS} fehlt`);
+  if (inhalt.stand !== commit) throw new Error(`${GEDAECHTNIS} ${MESSUNG_ANDERS}`);
+  return text;
+}
+
+function dateienUebernehmen(pruefung, ort) {
+  const { kommando } = pruefung;
+  if (VERIFY.test(kommando)) jacocoUebernehmen(ort);
+  // Vor dem Eintrag: Fehlt das Gedaechtnis, laeuft der Vollauf neu und braucht keinen.
+  if (VOLLAUF.test(kommando)) gedaechtnisLesen(pruefung, ort);
+  if (ABDECKUNG.test(kommando)) durchlassUebernehmen(pruefung, ABDECKUNGSDURCHLASS, null, ort);
+  if (MUTATION.test(kommando)) durchlassUebernehmen(pruefung, MUTATIONSDURCHLASS, kommando.replace(MUTATION, ''), ort);
+}
+
+const gescheitert = ({ lauf }, err) => einzeilig(`Übernahme aus dem Lauf ${lauf} gescheitert: ${err.message}`);
+
+/**
+ * Was ein Pruefjob behaelt und was er faehrt; wirft nie. Die Dateien behaltener Pruefungen liegen danach
+ * unter `wurzel`, nur das Gedaechtnis des Vollaufs nicht (`gedaechtnisUebernehmen`).
+ *
+ * `kommandos` sind die des Jobs, `stand` ist der volle Commit von HEAD. Der Auftrag nennt je Kommando in
+ * `pruefungen` `behalten`, `grund` und `dauerMs`, bei einem behaltenen auch `lauf`, `commit` und
+ * `commitZeit` der Messung; mit den Urteilen geht er an `grundlageSchreiben`.
+ */
+export function uebernehmen({ job, kommandos, stand, wurzel, env = process.env }) {
+  const neu = (kommando, grund, dauerMs = null) => ({ kommando, behalten: false, grund, dauerMs });
+  const ablage = join(env.RUNNER_TEMP ?? '', ABLAGE);
+  let entscheidung;
+  try {
+    if (!env.RUNNER_TEMP) throw new Error('RUNNER_TEMP ist nicht gesetzt');
+    entscheidung = entscheidungLesen(ablage, stand);
+  } catch (err) {
+    const grund = einzeilig(err.message);
+    return { pruefungen: kommandos.map((k) => neu(k, grund)), laeufe: {}, geruest: null, ohneGeruest: grund };
+  }
+
+  const pruefungen = kommandos.map((kommando) => {
+    const p = entscheidung.pruefungen.find((e) => e?.kommando === kommando);
+    if (!p) return neu(kommando, 'die Entscheidung nennt sie nicht');
+    const grund = einzeilig(p.grund);
+    const dauerMs = dauerVon(p);
+    if (p.behalten !== true) return neu(kommando, grund, dauerMs);
+    if (!istHerkunft(p) || !istObjekt(entscheidung.laeufe[p.lauf])) return neu(kommando, 'die Herkunft der Messung steht nicht fest', dauerMs);
+    try {
+      dateienUebernehmen(p, { ablage, job, wurzel });
+    } catch (err) {
+      return neu(kommando, gescheitert(p, err), dauerMs);
+    }
+    return { kommando, behalten: true, grund, lauf: p.lauf, commit: p.commit, commitZeit: p.commitZeit, dauerMs };
+  });
+
+  const auftrag = { pruefungen, laeufe: entscheidung.laeufe, geruest: null, ohneGeruest: null };
+  try {
+    return { ...auftrag, geruest: geruestLesen(join(ablage, 'geruest.json')) };
+  } catch (err) {
+    return { ...auftrag, ohneGeruest: einzeilig(err.message) };
+  }
+}
+
+/**
+ * Ersetzt das geladene Gedaechtnis durch das des behaltenen Vollaufs `pruefung`. Der Job ruft das erst
+ * nach der Aenderungspruefung auf, die noch das geladene liest. Liefert `null` oder den Grund, aus dem
+ * der Vollauf doch neu laufen muss.
+ */
+export function gedaechtnisUebernehmen(pruefung, { job, wurzel, env = process.env }) {
+  try {
+    dateiSchreiben(wurzel, GEDAECHTNIS, gedaechtnisLesen(pruefung, { ablage: join(env.RUNNER_TEMP, ABLAGE), job }));
+    return null;
+  } catch (err) {
+    return gescheitert(pruefung, err);
+  }
+}
+
+/**
+ * Schreibt die Grundlage des Jobs aus dem Auftrag und seinen Pruefungen mit `urteil`; eine ohne Urteil
+ * fehlt darin. Nur ein behaltenes Gruen gehoert zum Lauf seiner Messung: Macht die Frist der Karten es
+ * rot, ist das ein Urteil des jetzigen Laufs (E6). Liefert `null` oder den Grund, aus dem keine Datei
+ * entstand; das Urteil des Jobs aendert das nicht.
+ */
+export function grundlageSchreiben({ geruest, laeufe, ohneGeruest }, pruefungen, { wurzel }) {
+  try {
+    // Eine liegengebliebene gehoerte zu einem anderen Stand.
+    rmSync(join(wurzel, GRUNDLAGE), { force: true });
+    if (geruest === null) return ohneGeruest;
+    const staende = { ...geruest.laeufe };
+    const laufen = pruefungen.filter((p) => ['gruen', 'rot'].includes(p.urteil)).map((p) => {
+      const behalten = p.behalten && p.urteil === 'gruen';
+      if (behalten) staende[p.lauf] = laeufe[p.lauf];
+      return { cmd: p.kommando, ergebnis: p.urteil, dauerMs: dauerVon(p), lauf: behalten ? p.lauf : geruest.lauf };
+    });
+    dateiSchreiben(wurzel, GRUNDLAGE, jsonText({ ...geruest, laufen, laeufe: staende }));
+    return null;
+  } catch (err) {
+    return einzeilig(`die Grundlage lässt sich nicht schreiben: ${err.message}`);
   }
 }
 
