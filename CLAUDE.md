@@ -121,6 +121,7 @@ node --test scripts/*.test.mjs          # Projektskripte, darunter scripts/mutat
 
 # Volle Prüfung im Build-Dienst (keine eigenen Pflichtprüfungen, siehe „Ort der vollen Prüfung“)
 node scripts/ci-pruefung.mjs <job>      # nur von pruefung.yml aufgerufen: fährt die Einträge aus buildChecks, die zu <job> gehören
+node scripts/ci-board.mjs <ordner>       # nur vom Job board in pruefung.yml aufgerufen: Liegezeit und Karten aus den Ergebnissen der Prüfjobs
 node scripts/ci-ergebnisse.mjs <ordner> <commit>   # nach `push main`: Ergebnisse des Build-Diensts für den Abschlussbericht
 
 # Doku
@@ -170,6 +171,9 @@ Prüfungen je Paket bleiben in beiden Fällen lokal. Im Einzelnen:
   kann der Mensch weiterarbeiten.
 - **Ergebnisse abholen:** Quoten und Karten entstehen im Build-Dienst und fehlen lokal. Wie sie in den Bericht
   kommen, steht unten bei „Abschlussbericht von `push main`“.
+- **Board-Token (Issue #2384):** Nur der Job `board` bekommt es. Die Prüfjobs starten fremden Build- und
+  Testcode und übergeben ihre Ergebnisse als Artefakt; `board` prüft diese Daten, kontrolliert die Liegezeit
+  und schreibt die Karten. In ihm läuft keine Installation, kein Bau und kein Test.
 - **`merge production`:** Auch der Push des Release-Commits geht über den Prüfzweig und wird dort voll
   geprüft, bevor er auf `main` kommt. Release-PR und Ruleset von `production` bleiben gleich.
 - **Gestörter Build-Dienst:** Das Veröffentlichen wartet; von selbst weicht nichts auf den Arbeitsrechner aus.

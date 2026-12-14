@@ -3273,6 +3273,73 @@ test('Mit Board im Pull Request: ohne die Variable bleibt ein fehlendes Token ro
   }
 });
 
+// --- Uebergabe an den Job board (Issue #2384) --------------------------------------------
+
+const PRUEFZWEIG_LAUF = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF_NAME: 'kit-pruefung-manne' };
+const UEBERGABE = { ...PRUEFZWEIG_LAUF, PRUEFUNG_BOARD_UEBERGABE: '1' };
+const UEBERGABE_LAEUFE = {
+  'vollauf backend': (wurzel, bericht, extra) =>
+    sammelLauf(['vollauf', 'backend'], wurzel, {}, pitDoppel(wurzel, bericht), { env: UEBERGABE, ...extra }),
+  'aenderung backend': (wurzel, bericht, extra) =>
+    sammelLauf(['aenderung', 'backend'], wurzel, SERVICE_GANZ_GEAENDERT, pitDoppel(wurzel, bericht), { env: UEBERGABE, ...extra }),
+};
+
+test('boardBetrieb: die Uebergabe gilt nur beim Push auf den Pruefzweig und ohne Token', () => {
+  for (const zweig of ['kit-pruefung', 'kit-pruefung-manne']) {
+    assert.deepEqual(boardBetrieb({ ...UEBERGABE, GITHUB_REF_NAME: zweig }), { ohneBoard: false, uebergabe: true, fehler: null });
+  }
+  const faelle = {
+    lokal: { PRUEFUNG_BOARD_UEBERGABE: '1' },
+    'Push auf main': { ...UEBERGABE, GITHUB_REF_NAME: 'main' },
+    'aehnlicher Zweig': { ...UEBERGABE, GITHUB_REF_NAME: 'kit-pruefungen' },
+    'Pull Request': { ...UEBERGABE, GITHUB_EVENT_NAME: 'pull_request' },
+    'anderer Wert': { ...UEBERGABE, PRUEFUNG_BOARD_UEBERGABE: 'true' },
+    'mit Token': { ...UEBERGABE, TBX_TOKEN: 'streng-geheim' },
+    'beide Betriebe': { ...UEBERGABE, PRUEFUNG_OHNE_BOARD: '1' },
+  };
+  for (const [name, env] of Object.entries(faelle)) {
+    const { uebergabe, fehler } = boardBetrieb(env);
+    assert.equal(uebergabe, undefined, name);
+    assert.match(fehler, /Geprüft wurde deshalb nichts/, name);
+    assert.doesNotMatch(fehler, /streng-geheim/, name);
+  }
+});
+
+test('Uebergabe: der Durchlass geht ohne Karten in die Datei, das Kartenmodul laeuft nicht', () => {
+  for (const [schluessel, fahre] of Object.entries(UEBERGABE_LAEUFE)) {
+    const { code, text, kartenAuftraege, datei } = mitProjekt((wurzel) => ({
+      ...fahre(wurzel, pitBericht(17, 3)), datei: durchlassDatei(wurzel),
+    }));
+    assert.equal(code, 0, text);
+    assert.deepEqual(kartenAuftraege, []);
+    assert.equal(datei[schluessel].stellen.length, 3);
+    assert.deepEqual(datei[schluessel].karten, []);
+    assert.equal(datei[schluessel].quote, 85);
+    assert.match(text, /Karten: schreibt der Job board/);
+    assert.match(text, /An den Job board übergebene Stellen \(3\)/);
+    assert.ok(!text.includes('Für den Abschlussbericht'));
+  }
+});
+
+test('Uebergabe: unter der Sperrschwelle bleibt der Lauf rot und uebergibt nichts', () => {
+  for (const fahre of Object.values(UEBERGABE_LAEUFE)) {
+    const { code, datei } = mitProjekt((wurzel) => ({ ...fahre(wurzel, pitBericht(79, 21)), datei: durchlassDatei(wurzel) }));
+    assert.equal(code, 1);
+    assert.equal(datei, null);
+  }
+});
+
+test('Uebergabe: ist die Datei nicht schreibbar, ist der Lauf rot, sonst gingen die Maengel verloren', () => {
+  for (const fahre of Object.values(UEBERGABE_LAEUFE)) {
+    const { code, text } = mitProjekt((wurzel) => {
+      mkdirSync(join(wurzel, '.claude', 'mutationsdurchlass.json'), { recursive: true });
+      return fahre(wurzel, pitBericht(17, 3));
+    });
+    assert.equal(code, 1);
+    assert.match(text, /^Übergabe an den Job board gescheitert: /m);
+  }
+});
+
 // --- Gedaechtnis fehlt im Build-Dienst (Issue #2365) --------------------------------------
 
 const BUILD_DIENST = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push' };

@@ -16,7 +16,8 @@
  *    steht in `.claude/abdeckungsdurchlass.json` (E10).
  *
  * In Pull Requests ohne Board-Zugang entfallen Liegezeit und Karten, die Schwellen urteilen
- * unveraendert (`boardBetrieb` in der Mutationspruefung, Issue #2365).
+ * unveraendert (`boardBetrieb` in der Mutationspruefung, Issue #2365). Auf dem Pruefzweig uebernimmt
+ * beides der Job `board`; der Treiber uebergibt ihm die Luecken in der Durchlassdatei (Issue #2384).
  *
  * Geaendert heisst wie in der Mutationspruefung: seit `git merge-base HEAD origin/<main>`. Laesst
  * sich der Anker nicht aufloesen, gilt jede Zeile als geaendert — "mehr pruefen, nie weniger".
@@ -31,12 +32,13 @@ import {
   DURCHLASS_KOPF,
   ankerBestimmen,
   boardBetrieb,
+  boardfreieZeilen,
   geaenderteDateien,
   kartenAuftrag,
   kartenProzess,
-  ohneBoardZeilen,
   prozentText,
   standLesen,
+  uebergabeGescheitert,
   zeileGeaendertLeser,
 } from './mutationspruefung.mjs';
 
@@ -50,6 +52,7 @@ const PRUEFUNG = 'abdeckung';
 const HAUPTZWEIG_VORGABE = 'main';
 const CONFIG_PFAD = '.claude/workflow.config.json';
 const QUELLWURZEL = 'src/main/java/';
+const DURCHLASS_PFAD = '.claude/abdeckungsdurchlass.json';
 
 // --- Bericht ----------------------------------------------------------------
 
@@ -175,7 +178,7 @@ function kartenText(k) {
 }
 
 /** Eine ueberfaellige Karte sperrt, eine nicht pruefbare Liegezeit gilt nicht als erfuellt (E6). */
-function liegezeitPruefen(karten) {
+export function liegezeitPruefen(karten) {
   const antwort = kartenAuftrag(karten, { auftrag: 'liegezeit', pruefung: PRUEFUNG, tage: LIEGEZEIT_TAGE });
   if (antwort.fehler) {
     return { rot: true, zeilen: [`Liegezeit nicht prüfbar — Board-Fehler: ${antwort.fehler}. Eine nicht prüfbare Liegezeit gilt nicht als erfüllt.`] };
@@ -197,7 +200,7 @@ function liegezeitPruefen(karten) {
 }
 
 /** Eine Stelle, deren Datei in der Antwort keine Karte hat, gilt als nicht erfasst. */
-function kartenSchreiben(karten, stellen) {
+export function kartenSchreiben(karten, stellen) {
   const antwort = kartenAuftrag(karten, { auftrag: 'schreiben', pruefung: PRUEFUNG, herkunft: 'JaCoCo-Bericht des Backends', stellen });
   const ergebnis = !antwort.fehler && Array.isArray(antwort.karten) ? antwort.karten : [];
   const erfasst = new Set(ergebnis.map((k) => k.pfad));
@@ -226,22 +229,46 @@ export function durchlassZeilen({ zaehlung: { zeilen, zweige, geaendert }, stell
   ];
 }
 
+/** Der Inhalt der Durchlassdatei; die Quoten folgen aus `zaehlung`. Auch `scripts/ci-board.mjs` nutzt ihn. */
+export function durchlassInhalt({ stand, datum, zaehlung, stellen, karten }) {
+  return {
+    stand,
+    datum,
+    gesamt: { zeilen: quote(zaehlung.zeilen), zweige: quote(zaehlung.zweige) },
+    geaendert: quote(zaehlung.geaendert),
+    zaehlung,
+    stellen,
+    karten,
+  };
+}
+
+/**
+ * Uebergibt die Luecken dem Job `board`: die Durchlassdatei ohne Karten, dafuer mit jeder Stelle unter
+ * `luecken`. Liefert den Grund, wenn das scheitert, sonst `null`.
+ */
+function uebergeben({ wurzel, git, jetzt, zaehlung, stellen }) {
+  const inhalt = durchlassInhalt({
+    stand: standLesen(git), datum: new Date(jetzt()).toISOString(), zaehlung, stellen: stellen.length, karten: [],
+  });
+  try {
+    writeFileSync(join(wurzel, DURCHLASS_PFAD), `${JSON.stringify({ ...inhalt, luecken: stellen }, null, 2)}\n`);
+    return null;
+  } catch (err) {
+    return err.message;
+  }
+}
+
 /** Wie in der Mutationspruefung aendert eine nicht schreibbare Datei das Urteil nicht. */
 function durchlassMelden({ wurzel, git, jetzt, bericht, geaendert, stellen, karten }) {
-  const pfad = join(wurzel, '.claude', 'abdeckungsdurchlass.json');
-  const durchlass = {
+  const pfad = join(wurzel, DURCHLASS_PFAD);
+  const inhalt = durchlassInhalt({
+    stand: standLesen(git),
+    datum: new Date(jetzt()).toISOString(),
     zaehlung: { zeilen: bericht.zeilen, zweige: bericht.zweige, geaendert },
     stellen: stellen.length,
     karten,
-  };
-  const block = [DURCHLASS_KOPF, ...durchlassZeilen(durchlass)];
-  const inhalt = {
-    stand: standLesen(git),
-    datum: new Date(jetzt()).toISOString(),
-    gesamt: { zeilen: quote(bericht.zeilen), zweige: quote(bericht.zweige) },
-    geaendert: quote(geaendert),
-    ...durchlass,
-  };
+  });
+  const block = [DURCHLASS_KOPF, ...durchlassZeilen(inhalt)];
   try {
     writeFileSync(pfad, `${JSON.stringify(inhalt, null, 2)}\n`);
   } catch (err) {
@@ -317,7 +344,15 @@ export function laufen(umgebung = {}) {
   const schwellenRot = !erreicht(bericht.zeilen, SPERRSCHWELLE_GESAMT)
     || !erreicht(bericht.zweige, SPERRSCHWELLE_GESAMT)
     || !erreicht(geaendert, SPERRSCHWELLE_GEAENDERT);
-  if (betrieb.ohneBoard) return ende(schwellenRot ? 1 : 0, ...ohneBoardZeilen(schwellenRot ? [] : stellen));
+  if (betrieb.ohneBoard || betrieb.uebergabe) {
+    const durchgelassen = schwellenRot ? [] : stellen;
+    zeilen.push(...boardfreieZeilen(betrieb, durchgelassen));
+    const zaehlung = { zeilen: bericht.zeilen, zweige: bericht.zweige, geaendert };
+    const grund = betrieb.uebergabe && durchgelassen.length > 0
+      ? uebergeben({ wurzel, git, jetzt, zaehlung, stellen })
+      : null;
+    return grund === null ? ende(schwellenRot ? 1 : 0) : ende(1, uebergabeGescheitert(grund));
+  }
 
   const karten = umgebung.karten ?? kartenProzess(wurzel);
   const liegezeit = liegezeitPruefen(karten);

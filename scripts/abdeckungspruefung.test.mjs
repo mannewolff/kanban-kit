@@ -420,3 +420,39 @@ test('Mit Board im Pull Request: ohne die Variable bleibt ein fehlendes Token ro
   assert.equal(schreiben.code, 1);
   assert.match(schreiben.text, /Board-Fehler: Kein Board-Token/);
 });
+
+// --- Uebergabe an den Job board (Issue #2384) -------------------------------------------
+
+const UEBERGABE = {
+  GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF_NAME: 'kit-pruefung', PRUEFUNG_BOARD_UEBERGABE: '1',
+};
+
+test('Uebergabe: die Luecken gehen in die Datei, das Kartenmodul laeuft nicht', () => {
+  const ergebnis = lauf({ env: UEBERGABE });
+  assert.equal(ergebnis.code, 0, ergebnis.text);
+  assert.deepEqual(ergebnis.auftraege, []);
+  assert.equal(ergebnis.durchlass.stand, 'stand123');
+  assert.equal(ergebnis.durchlass.stellen, 3);
+  assert.deepEqual(ergebnis.durchlass.karten, []);
+  assert.deepEqual(ergebnis.durchlass.luecken, lueckenStellen(berichtLesen(BEISPIEL)));
+  assert.match(ergebnis.text, /Liegezeit: prüft der Job board/);
+  assert.doesNotMatch(ergebnis.text, /Für den Abschlussbericht/);
+});
+
+test('Uebergabe: eine verfehlte Schwelle bleibt rot und uebergibt nichts, ohne Luecke entsteht keine Datei', () => {
+  const rot = lauf({ env: UEBERGABE, xml: mitGesamt(BEISPIEL, { zeilen: [101, 9899], zweige: [0, 10000] }) });
+  assert.equal(rot.code, 1);
+  assert.equal(rot.durchlass, null);
+  const gruen = lauf({ env: UEBERGABE, xml: ohneLuecken() });
+  assert.equal(gruen.code, 0);
+  assert.equal(gruen.durchlass, null);
+});
+
+test('Uebergabe: eine nicht schreibbare Datei und ein Token in der Umgebung sind rot', () => {
+  const ohneOrdner = lauf({ env: UEBERGABE, mitClaudeVerzeichnis: false });
+  assert.equal(ohneOrdner.code, 1);
+  assert.match(ohneOrdner.text, /Übergabe an den Job board gescheitert/);
+  const mitToken = lauf({ env: { ...UEBERGABE, TBX_TOKEN: 'x' } });
+  assert.equal(mitToken.code, 1);
+  assert.deepEqual(mitToken.gitAufrufe, []);
+});

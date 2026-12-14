@@ -9,27 +9,32 @@
  * `pruefergebnis-<job>`; `<commit>` ist der volle veroeffentlichte Commit. GitHub ruft das Skript nicht
  * selbst auf: Die Abschirmung der Sitzung laesst `gh` nur als eigenen Aufruf durch.
  *
- * 1. Pflicht ist das Artefakt jedes Jobs mit Board samt `pruefergebnis.json` zu genau diesem Commit.
- *    Fehlt etwas oder ist eine Datei nicht lesbar, ist der Exit-Code 1, geschrieben wird nichts und
- *    eine Quote erscheint nicht.
- * 2. Eine fehlende Durchlassdatei heisst „nichts durchgelassen“: Die Treiber schreiben sie nur, wenn
- *    sie Stellen durchlassen.
+ * 1. Pflicht ist das Artefakt des Jobs `board` samt `pruefergebnis.json` zu genau diesem Commit. Er
+ *    fasst die Urteile der Pruefungen zusammen und kennt als einziger die Karten (Issue #2384). Fehlt
+ *    etwas oder ist eine Datei nicht lesbar, ist der Exit-Code 1, geschrieben wird nichts und eine
+ *    Quote erscheint nicht.
+ * 2. Eine fehlende Durchlassdatei heisst „nichts durchgelassen“: Sie entsteht nur, wenn eine Pruefung
+ *    Stellen durchlaesst.
  * 3. Eintraege zu einem anderen Stand werden ausgelassen und genannt. Das gilt auch fuer das
  *    Gedaechtnis: Bricht der Vollauf ab, liegt im Artefakt noch das geladene vom letzten Mal.
  * 4. Die Schreibziele stehen fest hier, nie kommt eines aus einem Artefakt.
  */
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { durchlassZeilen as abdeckungsZeilen } from './abdeckungspruefung.mjs';
-import { ERGEBNIS_PFAD, GEDAECHTNIS_PFAD, JOBS } from './ci-pruefung.mjs';
+import { ERGEBNIS_PFAD, GEDAECHTNIS_PFAD } from './ci-pruefung.mjs';
 import { DURCHLASS_KOPF, durchlassZeilen as mutationsZeilen, pruefungsName } from './mutationspruefung.mjs';
+
+/** Der Job, der Liegezeit und Karten uebernimmt; sein Artefakt traegt das Gesamtergebnis. */
+export const BOARD_JOB = 'board';
+const GROESSE_HOECHSTENS = 50 * 1024 * 1024;
 
 const AUFRUF = 'Aufruf: node scripts/ci-ergebnisse.mjs <ordner> <commit> — <ordner> ist das Ziel von '
   + '`gh run download`, <commit> der volle veröffentlichte Commit (40 Zeichen).';
-const MUTATION_PFAD = '.claude/mutationsdurchlass.json';
-const ABDECKUNG_PFAD = '.claude/abdeckungsdurchlass.json';
+export const MUTATION_PFAD = '.claude/mutationsdurchlass.json';
+export const ABDECKUNG_PFAD = '.claude/abdeckungsdurchlass.json';
 
 // --- Form der Dateien -----------------------------------------------------------
 
@@ -48,6 +53,8 @@ const istAbdeckungsEintrag = (e) => istObjekt(e.zaehlung)
 function mutation(kommando, seite) {
   return {
     job: `mutation-${seite}`,
+    art: kommando,
+    seite,
     kommando: `node scripts/mutationspruefung.mjs ${kommando} ${seite}`,
     name: pruefungsName(kommando, seite),
     pfad: MUTATION_PFAD,
@@ -57,10 +64,12 @@ function mutation(kommando, seite) {
   };
 }
 
-/** Die Pruefungen, die Luecken durchlassen koennen, in der Reihenfolge des Berichts. */
-const PRUEFUNGEN = [
+/** Die Pruefungen, die Luecken durchlassen koennen, in der Reihenfolge des Berichts; `job` faehrt sie. */
+export const PRUEFUNGEN = [
   {
     job: 'backend',
+    art: 'abdeckung',
+    seite: 'backend',
     kommando: 'node scripts/abdeckungspruefung.mjs',
     name: 'Abdeckungsprüfung backend',
     pfad: ABDECKUNG_PFAD,
@@ -73,9 +82,20 @@ const PRUEFUNGEN = [
   mutation('aenderung', 'frontend'),
 ];
 
-const PFLICHTJOBS = Object.keys(JOBS).filter((job) => JOBS[job].board);
-
 // --- Lesen ----------------------------------------------------------------------
+
+/**
+ * Der Pfad, wenn dort eine gewoehnliche Datei des Artefakts liegt. Ein Artefakt kann aus einem Job mit
+ * fremdem Code stammen (Issue #2384): Eine Verknuepfung fuehrte sonst aus dem Ordner heraus, etwa zur
+ * Umgebung dieses Prozesses, und der Anfang der Datei stuende in der Fehlermeldung.
+ */
+function artefaktDatei(ordner, name) {
+  const pfad = realpathSync(join(ordner, name));
+  if (pfad !== join(realpathSync(ordner), normalize(name))) throw new Error('eine Verknüpfung');
+  const { size } = statSync(pfad);
+  if (size > GROESSE_HOECHSTENS) throw new Error(`größer als ${GROESSE_HOECHSTENS / 1024 / 1024} MiB`);
+  return pfad;
+}
 
 /**
  * Der Inhalt einer Datei aus einem Artefakt; `undefined`, wenn sie fehlt. Wirft, wenn sie nicht
@@ -85,7 +105,7 @@ function artefaktLesen(ordner, job, pfad) {
   const name = `pruefergebnis-${job}/${pfad}`;
   let inhalt;
   try {
-    inhalt = JSON.parse(readFileSync(join(ordner, name), 'utf-8'));
+    inhalt = JSON.parse(readFileSync(artefaktDatei(ordner, name), 'utf-8'));
   } catch (err) {
     if (err.code === 'ENOENT') return undefined;
     throw new Error(`${name} ist nicht lesbar: ${err.message}`);
@@ -94,8 +114,8 @@ function artefaktLesen(ordner, job, pfad) {
   return inhalt;
 }
 
-/** Je Kommando das Urteil eines Pflichtjobs; wirft, wenn sein Ergebnis fehlt oder nicht passt. */
-function urteileLesen(ordner, job, commit) {
+/** Je Kommando aus `kommandos` das Urteil eines Jobs; wirft, wenn sein Ergebnis fehlt oder nicht passt. */
+export function urteileLesen(ordner, job, commit, kommandos) {
   const name = `pruefergebnis-${job}/${ERGEBNIS_PFAD}`;
   const ergebnis = artefaktLesen(ordner, job, ERGEBNIS_PFAD);
   if (ergebnis === undefined) {
@@ -106,10 +126,10 @@ function urteileLesen(ordner, job, commit) {
   }
   const pruefungen = istListe(ergebnis.pruefungen) ? ergebnis.pruefungen : [];
   const urteile = new Map(pruefungen.map((p) => [p.kommando, p.urteil]));
-  const fehlend = PRUEFUNGEN.filter((p) => p.job === job && !['gruen', 'rot'].includes(urteile.get(p.kommando)));
+  const fehlend = kommandos.filter((kommando) => !['gruen', 'rot'].includes(urteile.get(kommando)));
   if (ergebnis.job !== job || fehlend.length > 0) {
     throw new Error(`${name} hat nicht die erwartete Form: ${ergebnis.job === job
-      ? `kein Urteil zu ${fehlend.map((p) => p.kommando).join(', ')}`
+      ? `kein Urteil zu ${fehlend.join(', ')}`
       : `Job '${ergebnis.job}'`}.`);
   }
   return urteile;
@@ -117,16 +137,19 @@ function urteileLesen(ordner, job, commit) {
 
 const standText = (inhalt) => (inhalt?.stand ? `gehört zu Stand ${inhalt.stand}` : 'ohne Stand');
 
-/** Der Durchlass einer Pruefung zum Commit, sonst `eintrag: null` und bei einem fremden Stand ein Hinweis. */
-function durchlassLesen(ordner, pruefung, commit) {
-  const datei = artefaktLesen(ordner, pruefung.job, pruefung.pfad);
+/**
+ * Der Durchlass einer Pruefung aus dem Artefakt von `job` zum Commit, sonst `eintrag: null` und bei
+ * einem fremden Stand ein Hinweis.
+ */
+export function durchlassLesen(ordner, job, pruefung, commit) {
+  const datei = artefaktLesen(ordner, job, pruefung.pfad);
   const eintrag = pruefung.schluessel === null ? datei : datei?.[pruefung.schluessel];
   if (eintrag === undefined) return { eintrag: null, hinweise: [] };
   if (eintrag?.stand !== commit) {
     return { eintrag: null, hinweise: [`Ausgelassen: ${pruefung.name} — der Eintrag ${standText(eintrag)}.`] };
   }
   if (!pruefung.passt(eintrag)) {
-    throw new Error(`pruefergebnis-${pruefung.job}/${pruefung.pfad} hat nicht die erwartete Form (${pruefung.name}).`);
+    throw new Error(`pruefergebnis-${job}/${pruefung.pfad} hat nicht die erwartete Form (${pruefung.name}).`);
   }
   return { eintrag, hinweise: [] };
 }
@@ -156,11 +179,11 @@ function allesLesen(ordner, commit) {
       return null;
     }
   };
-  const urteile = new Map(PFLICHTJOBS.map((job) => [job, versuche(() => urteileLesen(ordner, job, commit))]));
+  const urteile = versuche(() => urteileLesen(ordner, BOARD_JOB, commit, PRUEFUNGEN.map((p) => p.kommando)));
   const ergebnisse = PRUEFUNGEN.map((pruefung) => ({
     pruefung,
-    urteil: urteile.get(pruefung.job)?.get(pruefung.kommando),
-    ...versuche(() => durchlassLesen(ordner, pruefung, commit)),
+    urteil: urteile?.get(pruefung.kommando),
+    ...versuche(() => durchlassLesen(ordner, BOARD_JOB, pruefung, commit)),
   }));
   const gedaechtnis = versuche(() => gedaechtnisLesen(ordner, commit));
   return { maengel: [...new Set(maengel)], ergebnisse, gedaechtnis };

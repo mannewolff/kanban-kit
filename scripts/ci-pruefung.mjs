@@ -15,9 +15,12 @@
  *    Zeilenanfang. Nach einem Rot laeuft die Teilmenge zu Ende, wiederholt wird nichts (E3).
  * 2. Das Letzte im Protokoll ist der Block `Fuer den Abschlussbericht:`. Das Kit liest je Job nur den
  *    letzten Block; eine Pruefung, die selbst einen ausgibt, steht immer davor.
- * 3. Die Jobs mit Board legen `pruefergebnis/pruefergebnis.json` ab, auch bei Rot: `job`, `stand`
+ * 3. Die Jobs mit `ergebnis` legen `pruefergebnis/pruefergebnis.json` ab, auch bei Rot: `job`, `stand`
  *    (voller Commit von HEAD) und `pruefungen` mit `kommando` und `urteil`. Der Workflow laedt den
  *    Ordner hoch (E12).
+ * 4. Kein Job bekommt hier das Board-Token (Issue #2384): Jede Pruefung startet Code fremder
+ *    Abhaengigkeiten, und der erbt die Umgebung. Liegezeit und Karten uebernimmt danach der Job
+ *    `board` mit `scripts/ci-board.mjs` aus den abgelegten Ergebnissen.
  *
  * Passen Einstellung und Jobs nicht zusammen, laeuft nichts und der Exit-Code ist 1: Eine Pruefung,
  * die niemand faehrt, darf nicht wie eine gruene aussehen.
@@ -51,7 +54,7 @@ const URSACHE_LAENGE = 500;
  */
 export const JOBS = {
   paket: {
-    board: false,
+    ergebnis: false,
     muster: [
       /^mvn .*-Dit\.test=OpenApiIT verify$/,
       /^node --test cli\//,
@@ -61,7 +64,7 @@ export const JOBS = {
     ],
   },
   frontend: {
-    board: false,
+    ergebnis: false,
     muster: [
       /^npm --prefix frontend run build$/,
       /^npm --prefix frontend run lint$/,
@@ -70,18 +73,18 @@ export const JOBS = {
     ],
   },
   backend: {
-    board: true,
+    ergebnis: true,
     muster: [/^mvn verify$/, /^node scripts\/abdeckungspruefung\.mjs$/],
   },
   'mutation-backend': {
-    board: true,
+    ergebnis: true,
     muster: [
       /^node scripts\/mutationspruefung\.mjs aenderung backend$/,
       /^node scripts\/mutationspruefung\.mjs vollauf backend$/,
     ],
   },
   'mutation-frontend': {
-    board: true,
+    ergebnis: true,
     muster: [/^node scripts\/mutationspruefung\.mjs aenderung frontend$/],
   },
 };
@@ -141,7 +144,7 @@ const MERKMAL_MIT_INHALT = /^\[ERROR\]\s*\S/;
 
 const PROJEKTTREIBER = /^node scripts\/(?:mutations|abdeckungs)pruefung\.mjs\b/;
 // Die Saetze, mit denen die Projekttreiber ein Rot begruenden.
-const TREIBER_GRUND = /unterschritten|Board-Fehler|^Überfällige Karten|nicht prüfbar|Geprüft wurde deshalb nichts|fehlt oder ist nicht lesbar|ohne zuordenbare Quelle/i;
+const TREIBER_GRUND = /unterschritten|Board-Fehler|^Überfällige Karten|nicht prüfbar|Geprüft wurde deshalb nichts|fehlt oder ist nicht lesbar|^Übergabe an den Job board gescheitert|ohne zuordenbare Quelle/i;
 
 const BESTANDENER_TEST = /^(?:✔|✓|ok\s)/;
 const FEHLERWORT = /\b(?:\w*(?:Error|Exception):|errors?\b|failed\b|failures?\b|fehler\b)/i;
@@ -235,7 +238,7 @@ async function pruefungFahren(kommando, { wurzel, starte, log }) {
 
 // --- Ergebnis -----------------------------------------------------------------
 
-/** Schreibt `pruefergebnis.json` unter `wurzel`; `scripts/ci-ergebnisse.mjs` (Issue #2371) liest diese Form. */
+/** Schreibt `pruefergebnis.json` unter `wurzel`; `ci-board.mjs` und `ci-ergebnisse.mjs` lesen diese Form. */
 export function ergebnisSchreiben(wurzel, { job, stand, pruefungen }) {
   const pfad = join(wurzel, ERGEBNIS_PFAD);
   mkdirSync(dirname(pfad), { recursive: true });
@@ -243,7 +246,7 @@ export function ergebnisSchreiben(wurzel, { job, stand, pruefungen }) {
   writeFileSync(pfad, `${JSON.stringify(inhalt, null, 2)}\n`);
 }
 
-function berichtsblock(pruefungen) {
+export function berichtsblock(pruefungen) {
   return [
     BERICHT_KOPF,
     ...pruefungen.map((p) => `gelaufen: ${p.kommando} → ${p.urteil}`),
@@ -352,11 +355,11 @@ function vorbereiten(argv, { wurzel, git }) {
     throw new Error(`Unbekannter Job '${job ?? ''}'. Erlaubt: ${[...Object.keys(JOBS), ...Object.keys(UNTERKOMMANDOS)].join(', ')}.`);
   }
   // Ein liegengebliebenes Ergebnis saehe nach einem Abbruch aus wie das dieses Laufs.
-  if (JOBS[job].board) rmSync(join(wurzel, ERGEBNIS_PFAD), { force: true });
+  if (JOBS[job].ergebnis) rmSync(join(wurzel, ERGEBNIS_PFAD), { force: true });
   const kommandos = kommandosLesen(wurzel);
   const befunde = musterBefunde(job, kommandos);
   if (befunde.length > 0) throw new Error(`${CONFIG_PFAD} passt nicht zum Job.\n${befunde.join('\n')}`);
-  if (!JOBS[job].board) return { job, stand: null, kommandos: jobPruefungen(job, kommandos) };
+  if (!JOBS[job].ergebnis) return { job, stand: null, kommandos: jobPruefungen(job, kommandos) };
 
   const kopf = git('rev-parse', 'HEAD');
   const stand = kopf.status === 0 ? kopf.stdout.trim() : '';
@@ -395,7 +398,7 @@ export async function laufen(argv, umgebung = {}) {
   }
 
   let rot = pruefungen.some((p) => p.urteil === 'rot');
-  if (JOBS[auftrag.job].board) {
+  if (JOBS[auftrag.job].ergebnis) {
     try {
       ergebnisSchreiben(wurzel, { ...auftrag, pruefungen });
     } catch (err) {

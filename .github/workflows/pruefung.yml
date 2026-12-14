@@ -7,8 +7,13 @@ name: Volle Prüfung
 # Ein eigener Workflow neben ci.yml (E1): Jener prueft auch Bezugsquellen, Abbilder und Sicherheit,
 # und das bleibt nach dem Veroeffentlichen.
 #
-# Board-Zugang (E5): `TBX_TOKEN` steht ohne Bedingung an den drei Schritten, die Karten schreiben.
-# Begrenzt ist er ueber den Ausloeser: Auf den Pruefzweig pusht nur, wer Schreibrecht hat. Ein
+# Board-Zugang (E5, Issue #2384): `TBX_TOKEN` steht ohne Bedingung an genau einem Schritt, im Job
+# `board`. Jeder andere Job startet Code fremder Abhaengigkeiten (Maven-Plugins, npm-Pakete, Tests),
+# und der liest jede Umgebung seines Jobs. Darum uebergeben die Pruefungen ihre Ergebnisse als
+# Artefakt (`PRUEFUNG_BOARD_UEBERGABE`), und `board` prueft die Liegezeit und schreibt die Karten. Er
+# fuehrt nur versionierte Skripte aus: keine Installation, kein Bau, kein Test, kein Cache.
+#
+# Begrenzt ist das Token ueber den Ausloeser: Auf den Pruefzweig pusht nur, wer Schreibrecht hat. Ein
 # weiterer Ausloeser braucht darum eine Bedingung am Token; scripts/ci-ausloeser.test.mjs haelt das
 # fest.
 #
@@ -100,9 +105,9 @@ jobs:
           node-version: '22'
       - name: Prüfungen
         env:
-          TBX_TOKEN: ${{ secrets.KANBAN_KIT_TOKEN }}
+          PRUEFUNG_BOARD_UEBERGABE: '1'
         run: node scripts/ci-pruefung.mjs backend
-      # In allen drei Jobs mit Board dieselbe Liste (E12): Was ein Job nicht schreibt, fehlt im
+      # In allen drei Jobs, die ein Ergebnis uebergeben, dieselbe Liste (E12): Was ein Job nicht schreibt, fehlt im
       # Artefakt. Die Ordner darin bleiben so in jedem Artefakt gleich. `.claude` ist versteckt, ohne
       # `include-hidden-files` faende der Schritt dort nichts. `overwrite`, weil ein Neustart der
       # roten Jobs dasselbe Artefakt im selben Lauf noch einmal schreibt.
@@ -146,7 +151,7 @@ jobs:
         run: node scripts/ci-pruefung.mjs gedaechtnis
       - name: Prüfungen
         env:
-          TBX_TOKEN: ${{ secrets.KANBAN_KIT_TOKEN }}
+          PRUEFUNG_BOARD_UEBERGABE: '1'
         run: node scripts/ci-pruefung.mjs mutation-backend
       - name: Ergebnis ablegen
         if: always()
@@ -178,7 +183,7 @@ jobs:
         run: npm --prefix frontend ci --no-audit --no-fund
       - name: Prüfungen
         env:
-          TBX_TOKEN: ${{ secrets.KANBAN_KIT_TOKEN }}
+          PRUEFUNG_BOARD_UEBERGABE: '1'
         run: node scripts/ci-pruefung.mjs mutation-frontend
       - name: Ergebnis ablegen
         if: always()
@@ -190,6 +195,45 @@ jobs:
             .claude/mutationsdurchlass.json
             .claude/abdeckungsdurchlass.json
             .claude/mutationsvollauf-backend.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
+
+  # Liegezeit und Karten (Issue #2384). Laeuft auch nach einem roten Job, denn die Karten der gruenen
+  # Pruefungen entstehen trotzdem. Mit den 110 Minuten davor bleibt er unter der Frist von 120.
+  board:
+    needs: [backend, mutation-backend, mutation-frontend]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Ausserhalb des Projekts: Was aus den Artefakten kommt, liegt nie neben dem Code, der laeuft.
+      - name: Ergebnisse der Prüfungen holen
+        uses: actions/download-artifact@v4
+        with:
+          pattern: pruefergebnis-*
+          path: ${{ runner.temp }}/pruefergebnisse
+      - name: Liegezeit und Karten
+        env:
+          TBX_TOKEN: ${{ secrets.KANBAN_KIT_TOKEN }}
+        run: node scripts/ci-board.mjs "$RUNNER_TEMP/pruefergebnisse"
+      - name: Ergebnis ablegen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pruefergebnis-board
+          path: |
+            pruefergebnis/pruefergebnis.json
+            .claude/mutationsdurchlass.json
+            .claude/abdeckungsdurchlass.json
           include-hidden-files: true
           if-no-files-found: warn
           overwrite: true

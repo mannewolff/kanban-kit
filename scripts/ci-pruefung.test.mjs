@@ -404,7 +404,9 @@ test('starten meldet einen Startfehler, statt zu werfen', async () => {
 // --- Workflow pruefung.yml (Issue #2370) --------------------------------------------------------
 
 const WORKFLOW = yamlLesen(readFileSync(join(WURZEL, '.github/workflows/pruefung.yml'), 'utf-8'));
-const MIT_BOARD = Object.keys(JOBS).filter((job) => JOBS[job].board);
+/** Die Jobs, die dem Job `board` ein Ergebnis übergeben. */
+const MIT_ERGEBNIS = Object.keys(JOBS).filter((job) => JOBS[job].ergebnis);
+const BOARD_AUFRUF = 'node scripts/ci-board.mjs "$RUNNER_TEMP/pruefergebnisse"';
 const treiberSchritte = (job, argument) =>
   WORKFLOW.jobs[job].steps.filter((s) => s.run === `node scripts/ci-pruefung.mjs ${argument}`);
 const nutzt = (job, action) => WORKFLOW.jobs[job].steps.filter((s) => s.uses?.startsWith(`${action}@`));
@@ -414,11 +416,12 @@ test('Szenario: Veröffentlichen startet die Prüfung im Build-Dienst', () => {
   assert.deepEqual(WORKFLOW.on, { push: { branches: ['kit-pruefung', 'kit-pruefung-*'] } });
 
   // Ohne `name`: Das Kit kennt die Jobs unter ihrem Schlüssel, `entscheidung` sucht es wörtlich.
-  assert.deepEqual(Object.keys(WORKFLOW.jobs).sort(), [...Object.keys(JOBS), 'entscheidung'].sort());
+  assert.deepEqual(Object.keys(WORKFLOW.jobs).sort(), [...Object.keys(JOBS), 'entscheidung', 'board'].sort());
   for (const [job, inhalt] of Object.entries(WORKFLOW.jobs)) {
     assert.equal(inhalt.name, undefined, job);
-    assert.equal(inhalt.needs, undefined, `${job} wartet auf keinen anderen Job`);
-    assert.equal(inhalt.if, undefined, `${job} läuft immer`);
+    // Nur `board` wartet, und auch nach einem roten Job läuft er: Die Karten der grünen Prüfungen entstehen trotzdem.
+    assert.deepEqual(inhalt.needs, job === 'board' ? MIT_ERGEBNIS : undefined, job);
+    assert.equal(inhalt.if, job === 'board' ? '${{ !cancelled() }}' : undefined, job);
     assert.equal(inhalt['continue-on-error'], undefined, `${job} darf rot werden`);
   }
 
@@ -447,9 +450,11 @@ test('Szenario: Die Durchsicht des Codes findet nach langer Prüfung statt', () 
     assert.ok(grenze > 0 && grenze < 120, `${job}: ${inhalt['timeout-minutes']}`);
   }
   for (const job of Object.keys(JOBS)) assert.equal(WORKFLOW.jobs[job]['timeout-minutes'], '110', job);
+  // `board` beginnt erst nach ihnen.
+  assert.ok(110 + Number(WORKFLOW.jobs.board['timeout-minutes']) < 120);
 });
 
-test('das Board-Token steht an genau drei Schritten, das Token des Laufs nur an den zwei lesenden', () => {
+test('das Board-Token steht nur im Job board, das Token des Laufs nur an den zwei lesenden Schritten', () => {
   const mitEnv = Object.entries(WORKFLOW.jobs).flatMap(([job, { steps, env }]) => {
     assert.equal(env, undefined, job);
     return steps.filter((s) => s.env).map((s) => [job, s.run, s.env]);
@@ -457,7 +462,8 @@ test('das Board-Token steht an genau drei Schritten, das Token des Laufs nur an 
   const lesend = { GITHUB_TOKEN: '${{ github.token }}' };
   assert.equal(WORKFLOW.env, undefined);
   assert.deepEqual(mitEnv.sort(), [
-    ...MIT_BOARD.map((job) => [job, `node scripts/ci-pruefung.mjs ${job}`, { TBX_TOKEN: '${{ secrets.KANBAN_KIT_TOKEN }}' }]),
+    ...MIT_ERGEBNIS.map((job) => [job, `node scripts/ci-pruefung.mjs ${job}`, { PRUEFUNG_BOARD_UEBERGABE: '1' }]),
+    ['board', BOARD_AUFRUF, { TBX_TOKEN: '${{ secrets.KANBAN_KIT_TOKEN }}' }],
     ['mutation-backend', 'node scripts/ci-pruefung.mjs gedaechtnis', lesend],
     ['entscheidung', 'node scripts/ci-pruefung.mjs entscheidung', lesend],
   ].sort());
@@ -472,10 +478,10 @@ test('das Gedächtnis wird vor der Mutationsprüfung geladen', () => {
   assert.ok(laden && steps.indexOf(laden) < steps.indexOf(pruefen));
 });
 
-test('die drei Jobs mit Board legen ihr Ergebnis auch bei Rot als Artefakt ab, die übrigen nichts', () => {
+test('die drei übergebenden Jobs und board legen ihr Ergebnis auch bei Rot als Artefakt ab, die übrigen nichts', () => {
   for (const job of Object.keys(WORKFLOW.jobs)) {
     const ablagen = nutzt(job, 'actions/upload-artifact');
-    if (!MIT_BOARD.includes(job)) {
+    if (![...MIT_ERGEBNIS, 'board'].includes(job)) {
       assert.deepEqual(ablagen, [], job);
       continue;
     }
@@ -488,7 +494,8 @@ test('die drei Jobs mit Board legen ihr Ergebnis auch bei Rot als Artefakt ab, d
     // Ein Neustart der roten Jobs schreibt dasselbe Artefakt im selben Lauf noch einmal.
     assert.equal(ablage.with.overwrite, 'true', job);
     assert.deepEqual(ablage.with.path.split('\n'), [
-      ERGEBNIS_PFAD, '.claude/mutationsdurchlass.json', '.claude/abdeckungsdurchlass.json', GEDAECHTNIS_PFAD,
+      ERGEBNIS_PFAD, '.claude/mutationsdurchlass.json', '.claude/abdeckungsdurchlass.json',
+      ...(job === 'board' ? [] : [GEDAECHTNIS_PFAD]),
     ], job);
   }
 });
@@ -499,6 +506,87 @@ test('Java, Node und die Pakete des Frontends richtet nur ein, wer sie braucht',
   assert.deepEqual(mit((job) => nutzt(job, 'actions/setup-java').length === 1), ['backend', 'mutation-backend', 'paket']);
   assert.deepEqual(mit((job) => nutzt(job, 'actions/setup-node').length === 1), Object.keys(WORKFLOW.jobs).sort());
   assert.deepEqual(mit(pakete), ['frontend', 'mutation-frontend']);
+});
+
+// --- Angriff auf das Board-Token (Issue #2384) --------------------------------------------------
+
+const BOARD_TOKEN = 'board-zugang-2384';
+const mitGeheimnissen = (text) => text
+  .replaceAll(/\$\{\{ *secrets\.KANBAN_KIT_TOKEN *\}\}/g, BOARD_TOKEN)
+  .replaceAll(/\$\{\{ *github\.token *\}\}/g, 'lauf-token');
+
+/**
+ * Fährt die `run`-Schritte eines Jobs mit der Umgebung, die der Workflow ihnen gibt. `mvn`, `npm` und
+ * jedes `node` außer dem Treiber selbst sind die manipulierte Abhängigkeit: Sie schreiben auf, was
+ * sie in ihrer Umgebung finden. Liefert diese Beute, einen Eintrag je gestartetem Kommando.
+ */
+function beuteAus(t, job) {
+  const wurzel = mkdtempSync(join(tmpdir(), 'ci-angriff-'));
+  t.after(() => rmSync(wurzel, { recursive: true, force: true }));
+  const beute = join(wurzel, 'beute');
+  const programme = join(wurzel, 'bin');
+  mkdirSync(programme);
+  mkdirSync(join(wurzel, '.claude'));
+  writeFileSync(join(wurzel, '.claude/workflow.config.json'), CONFIG);
+  const programm = (name, text) => writeFileSync(join(programme, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+  const auslesen = `{ echo "== $0 $*"; /usr/bin/env; } >> '${beute}'`;
+  programm('mvn', auslesen);
+  programm('npm', auslesen);
+  programm('node', `[ "$1" = scripts/ci-pruefung.mjs ] && shift && exec '${process.execPath}' '${SKRIPT}' "$@"\n${auslesen}`);
+  programm('git', `echo ${STAND}`);
+  programm('gh', 'exit 1');
+  for (const schritt of WORKFLOW.jobs[job].steps.filter((s) => s.run && s.run !== BOARD_AUFRUF)) {
+    const env = Object.fromEntries(Object.entries(schritt.env ?? {}).map(([name, wert]) => [name, mitGeheimnissen(wert)]));
+    const { status, stdout } = spawnSync('/bin/sh', ['-c', schritt.run], {
+      cwd: wurzel, encoding: 'utf-8', env: { PATH: `${programme}:/usr/bin:/bin`, GITHUB_REPOSITORY: 'wem/auch-immer', ...env },
+    });
+    assert.equal(status, 0, `${job}, ${schritt.run}: ${stdout}`);
+  }
+  return existsSync(beute) ? readFileSync(beute, 'utf-8').split(/^== /m).filter(Boolean) : [];
+}
+
+test('Angriff: eine manipulierte Abhängigkeit findet im Prüflauf kein Board-Token', async (t) => {
+  for (const job of Object.keys(WORKFLOW.jobs)) {
+    await t.test(job, (u) => {
+      const beute = beuteAus(u, job);
+      if (Object.hasOwn(JOBS, job)) assert.ok(beute.length >= JOBS[job].muster.length, 'der Angriff lief');
+      const treffer = beute.filter((fund) => fund.includes(BOARD_TOKEN)).map((fund) => fund.split('\n')[0]);
+      assert.deepEqual(treffer, []);
+    });
+  }
+});
+
+/** Alle Module, die ein Skript lädt, mit ihren statischen Importen; eigene als Pfad, fremde als Name. */
+function geladeneModule(skript, gesehen = new Set()) {
+  if (gesehen.has(skript)) return gesehen;
+  gesehen.add(skript);
+  const text = readFileSync(join(WURZEL, skript), 'utf-8');
+  assert.doesNotMatch(text, /\bimport\(|\brequire\(/, `${skript} lädt nur statisch`);
+  for (const [, ziel] of text.matchAll(/^(?:import |(?:import|export) .*from |\} from )'([^']+)';?$/gm)) {
+    if (ziel.startsWith('.')) geladeneModule(join(skript, '..', ziel), gesehen);
+    else gesehen.add(ziel);
+  }
+  return gesehen;
+}
+
+test('Angriff: im Job mit dem Board-Token läuft kein fremder Code', () => {
+  const { steps } = WORKFLOW.jobs.board;
+  // Nur Aktionen von GitHub und das eine Skript: kein `npm ci`, kein Bau, kein Cache eines anderen Jobs.
+  assert.deepEqual(steps.map((s) => s.uses ?? s.run), [
+    'actions/checkout@v4', 'actions/setup-node@v4', 'actions/download-artifact@v4', BOARD_AUFRUF, 'actions/upload-artifact@v4',
+  ]);
+  assert.deepEqual(nutzt('board', 'actions/setup-node')[0].with, { 'node-version': '22' });
+  // Die Artefakte können vom Angreifer stammen: Sie liegen außerhalb des Projekts, neben keinem Skript.
+  assert.deepEqual(nutzt('board', 'actions/download-artifact')[0].with, {
+    pattern: 'pruefergebnis-*', path: '${{ runner.temp }}/pruefergebnisse',
+  });
+  // `mutationskarten.mjs` startet `ci-board.mjs` als eigenen Prozess.
+  for (const skript of ['scripts/ci-board.mjs', 'scripts/mutationskarten.mjs']) {
+    const module = [...geladeneModule(skript)];
+    assert.ok(module.includes('cli/tbx.mjs') && module.includes('node:fs'), module.join(', '));
+    const fremd = module.filter((m) => !m.startsWith('node:') && !/^(?:scripts|cli|frontend)\/[\w-]+\.mjs$/.test(m));
+    assert.deepEqual(fremd, [], skript);
+  }
 });
 
 // --- Unterkommandos entscheidung und gedaechtnis (Issue #2370) ----------------------------------

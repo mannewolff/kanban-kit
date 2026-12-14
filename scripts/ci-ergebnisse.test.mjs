@@ -6,14 +6,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { laufen as abdeckungLaufen } from './abdeckungspruefung.mjs';
 import { ERGEBNIS_PFAD, GEDAECHTNIS_PFAD, JOBS, ergebnisSchreiben, jobPruefungen } from './ci-pruefung.mjs';
-import { laufen } from './ci-ergebnisse.mjs';
+import { PRUEFUNGEN, laufen } from './ci-ergebnisse.mjs';
 
 const SKRIPT = fileURLToPath(new URL('./ci-ergebnisse.mjs', import.meta.url));
 const CONFIG = JSON.parse(readFileSync(new URL('../.claude/workflow.config.json', import.meta.url), 'utf-8'));
@@ -65,8 +65,9 @@ function schreiben(wurzel, pfad, inhalt) {
 const lesen = (wurzel, pfad) => (existsSync(join(wurzel, pfad)) ? JSON.parse(readFileSync(join(wurzel, pfad), 'utf-8')) : null);
 
 /**
- * Fährt das Skript über drei Artefakte, wie `gh run download` sie ablegt. `dateien` legt je Job
- * weitere Dateien hinein, `rot` nennt rote Kommandos, `vorher(ordner, wurzel)` verändert den Aufbau.
+ * Fährt das Skript über vier Artefakte, wie `gh run download` sie ablegt; das des Jobs `board` fasst
+ * die Urteile zusammen (Issue #2384). `dateien` legt je Job weitere Dateien hinein, `rot` nennt rote
+ * Kommandos, `vorher(ordner, wurzel)` verändert den Aufbau.
  */
 function fahren(t, { dateien = {}, rot = [], vorher = () => {}, commit = STAND } = {}) {
   const basis = mkdtempSync(join(tmpdir(), 'ci-ergebnisse-'));
@@ -74,9 +75,9 @@ function fahren(t, { dateien = {}, rot = [], vorher = () => {}, commit = STAND }
   const ordner = join(basis, 'artefakte');
   const wurzel = join(basis, 'projekt');
   mkdirSync(wurzel);
-  for (const job of ['backend', 'mutation-backend', 'mutation-frontend']) {
+  for (const job of ['backend', 'mutation-backend', 'mutation-frontend', 'board']) {
     const artefakt = join(ordner, `pruefergebnis-${job}`);
-    const pruefungen = jobPruefungen(job, KOMMANDOS)
+    const pruefungen = (job === 'board' ? PRUEFUNGEN.map((p) => p.kommando) : jobPruefungen(job, KOMMANDOS))
       .map((kommando) => ({ kommando, urteil: rot.includes(kommando) ? 'rot' : 'gruen' }));
     ergebnisSchreiben(artefakt, { job, stand: STAND, pruefungen });
     for (const [pfad, inhalt] of Object.entries(dateien[job] ?? {})) schreiben(artefakt, pfad, inhalt);
@@ -89,12 +90,13 @@ function fahren(t, { dateien = {}, rot = [], vorher = () => {}, commit = STAND }
 }
 
 const ALLES = {
-  backend: { [ABDECKUNG]: ABDECKUNG_EINTRAG },
-  'mutation-backend': {
-    [MUTATION]: { 'aenderung backend': eintrag({ quote: 100 / 3 + 60 }), 'vollauf backend': eintrag() },
-    [GEDAECHTNIS_PFAD]: GEDAECHTNIS,
+  board: {
+    [ABDECKUNG]: ABDECKUNG_EINTRAG,
+    [MUTATION]: {
+      'aenderung backend': eintrag({ quote: 100 / 3 + 60 }), 'vollauf backend': eintrag(), 'aenderung frontend': FRONTEND_EINTRAG,
+    },
   },
-  'mutation-frontend': { [MUTATION]: { 'aenderung frontend': FRONTEND_EINTRAG } },
+  'mutation-backend': { [GEDAECHTNIS_PFAD]: GEDAECHTNIS },
 };
 
 /** Exit 1, jeder Grund benannt, keine Quote und keine geschriebene Datei. */
@@ -129,15 +131,14 @@ test('der Block nennt Quoten, durchgelassene Stellen und Karten im Wortlaut der 
   ]);
 });
 
-test('mutation-backend und mutation-frontend werden zusammengeführt, andere Schlüssel bleiben', (t) => {
+test('die Einträge kommen zu den lokalen dazu, andere Schlüssel bleiben', (t) => {
   const { wurzel, geschrieben } = fahren(t, {
     dateien: ALLES,
     vorher: (_, projekt) => schreiben(projekt, MUTATION, { 'vollauf frontend': { stand: 'alt' }, 'aenderung backend': { stand: 'alt' } }),
   });
   assert.deepEqual(lesen(wurzel, MUTATION), {
     'vollauf frontend': { stand: 'alt' },
-    ...ALLES['mutation-backend'][MUTATION],
-    ...ALLES['mutation-frontend'][MUTATION],
+    ...ALLES.board[MUTATION],
   });
   assert.deepEqual(lesen(wurzel, ABDECKUNG), ABDECKUNG_EINTRAG);
   assert.deepEqual(lesen(wurzel, GEDAECHTNIS_PFAD), GEDAECHTNIS);
@@ -173,20 +174,18 @@ test('Szenario: Eine Karte wird während der Prüfung fertig', (t) => {
 
   abgewiesen(
     fahren(t, { dateien: ALLES, commit: ANDERER }),
-    new RegExp(`pruefergebnis-backend.*${STAND}.*${ANDERER}`),
-    /pruefergebnis-mutation-backend/,
-    /pruefergebnis-mutation-frontend/,
+    new RegExp(`pruefergebnis-board.*${STAND}.*${ANDERER}`),
   );
 });
 
 test('ein Eintrag aus einem früheren Lauf wird ausgelassen und genannt', (t) => {
   const { exit, text, block, wurzel, geschrieben } = fahren(t, {
     dateien: {
-      backend: { [ABDECKUNG]: { ...ABDECKUNG_EINTRAG, stand: ANDERER } },
-      'mutation-backend': {
+      board: {
+        [ABDECKUNG]: { ...ABDECKUNG_EINTRAG, stand: ANDERER },
         [MUTATION]: { 'aenderung backend': eintrag(), 'vollauf backend': eintrag({ stand: null }) },
-        [GEDAECHTNIS_PFAD]: { ...GEDAECHTNIS, stand: ANDERER },
       },
+      'mutation-backend': { [GEDAECHTNIS_PFAD]: { ...GEDAECHTNIS, stand: ANDERER } },
     },
   });
   assert.equal(exit, 0);
@@ -208,55 +207,70 @@ test('fehlt das Gedächtnis des Vollaufs, bleibt das lokale und die Ausgabe sagt
 
 // --- Abgewiesen ---------------------------------------------------------------------------------
 
-test('ein fehlendes Pflicht-Artefakt sperrt, je Job', async (t) => {
-  for (const job of ['backend', 'mutation-backend', 'mutation-frontend']) {
-    await t.test(job, (u) => abgewiesen(
-      fahren(u, { dateien: ALLES, vorher: (ordner) => rmSync(join(ordner, `pruefergebnis-${job}`), { recursive: true }) }),
-      new RegExp(`pruefergebnis-${job} fehlt`),
-    ));
-  }
+test('ohne das Artefakt des Jobs board wird nichts übernommen', (t) => {
+  abgewiesen(
+    fahren(t, { dateien: ALLES, vorher: (ordner) => rmSync(join(ordner, 'pruefergebnis-board'), { recursive: true }) }),
+    /pruefergebnis-board fehlt/,
+  );
 });
 
 test('eine fehlende oder unlesbare pruefergebnis.json sperrt, und alle Mängel werden genannt', (t) => {
   abgewiesen(
+    fahren(t, { dateien: ALLES, vorher: (ordner) => rmSync(join(ordner, 'pruefergebnis-board', ERGEBNIS_PFAD)) }),
+    /pruefergebnis-board\/pruefergebnis\/pruefergebnis\.json fehlt/,
+  );
+  abgewiesen(
     fahren(t, {
       dateien: ALLES,
       vorher: (ordner) => {
-        rmSync(join(ordner, 'pruefergebnis-backend', ERGEBNIS_PFAD));
-        writeFileSync(join(ordner, 'pruefergebnis-mutation-backend', ERGEBNIS_PFAD), '{"job":');
+        writeFileSync(join(ordner, 'pruefergebnis-board', ERGEBNIS_PFAD), '{"job":');
+        writeFileSync(join(ordner, 'pruefergebnis-mutation-backend', GEDAECHTNIS_PFAD), 'x');
       },
     }),
-    /pruefergebnis-backend\/pruefergebnis\/pruefergebnis\.json fehlt/,
-    /pruefergebnis-mutation-backend\/pruefergebnis\/pruefergebnis\.json ist nicht lesbar/,
+    /pruefergebnis-board\/pruefergebnis\/pruefergebnis\.json ist nicht lesbar/,
+    /pruefergebnis-mutation-backend\/.*mutationsvollauf-backend\.json ist nicht lesbar/,
   );
 });
 
+test('eine Verknüpfung im Artefakt wird nicht verfolgt, und ihr Ziel steht in keiner Meldung', (t) => {
+  const ergebnis = fahren(t, {
+    dateien: ALLES,
+    vorher: (ordner, wurzel) => {
+      writeFileSync(join(wurzel, 'geheim'), 'TBX_TOKEN=streng-geheim');
+      const pfad = join(ordner, 'pruefergebnis-board', ABDECKUNG);
+      rmSync(pfad);
+      symlinkSync(join(wurzel, 'geheim'), pfad);
+    },
+  });
+  abgewiesen(ergebnis, /abdeckungsdurchlass\.json ist nicht lesbar: eine Verknüpfung/);
+  assert.doesNotMatch(ergebnis.text, /TBX|geheim/);
+});
+
 test('eine pruefergebnis.json unerwarteter Form sperrt', async (t) => {
-  const kommando = 'node scripts/mutationspruefung.mjs aenderung frontend';
   const faelle = {
     'kein Objekt': null,
-    'anderer Job': { job: 'backend', stand: STAND, pruefungen: [{ kommando, urteil: 'gruen' }] },
-    'ohne Prüfungen': { job: 'mutation-frontend', stand: STAND },
-    'Prüfung fehlt': { job: 'mutation-frontend', stand: STAND, pruefungen: [] },
-    'unbekanntes Urteil': { job: 'mutation-frontend', stand: STAND, pruefungen: [{ kommando, urteil: 'gelb' }] },
+    'anderer Job': { job: 'backend', stand: STAND, pruefungen: PRUEFUNGEN.map((p) => ({ kommando: p.kommando, urteil: 'gruen' })) },
+    'ohne Prüfungen': { job: 'board', stand: STAND },
+    'Prüfung fehlt': { job: 'board', stand: STAND, pruefungen: [] },
+    'unbekanntes Urteil': { job: 'board', stand: STAND, pruefungen: PRUEFUNGEN.map((p) => ({ kommando: p.kommando, urteil: 'gelb' })) },
   };
   for (const [name, inhalt] of Object.entries(faelle)) {
     await t.test(name, (u) => abgewiesen(
-      fahren(u, { dateien: { ...ALLES, 'mutation-frontend': { [ERGEBNIS_PFAD]: inhalt } } }),
-      /pruefergebnis-mutation-frontend\/pruefergebnis\/pruefergebnis\.json/,
+      fahren(u, { dateien: { ...ALLES, board: { [ERGEBNIS_PFAD]: inhalt } } }),
+      /pruefergebnis-board\/pruefergebnis\/pruefergebnis\.json/,
     ));
   }
 });
 
 test('eine unlesbare Durchlassdatei oder ein unlesbares Gedächtnis sperrt', async (t) => {
   const faelle = {
-    'Mutation kaputt': ['mutation-backend', MUTATION, '{'],
-    'Mutation kein Objekt': ['mutation-backend', MUTATION, []],
-    'Mutation ohne Stellen': ['mutation-backend', MUTATION, { 'vollauf backend': eintrag({ stellen: undefined }) }],
-    'Mutation ohne Zahl': ['mutation-backend', MUTATION, { 'vollauf backend': eintrag({ quote: '85' }) }],
-    'Abdeckung kaputt': ['backend', ABDECKUNG, ''],
-    'Abdeckung ohne Zählung': ['backend', ABDECKUNG, { ...ABDECKUNG_EINTRAG, zaehlung: undefined }],
-    'Abdeckung ohne Karten': ['backend', ABDECKUNG, { ...ABDECKUNG_EINTRAG, karten: null }],
+    'Mutation kaputt': ['board', MUTATION, '{'],
+    'Mutation kein Objekt': ['board', MUTATION, []],
+    'Mutation ohne Stellen': ['board', MUTATION, { 'vollauf backend': eintrag({ stellen: undefined }) }],
+    'Mutation ohne Zahl': ['board', MUTATION, { 'vollauf backend': eintrag({ quote: '85' }) }],
+    'Abdeckung kaputt': ['board', ABDECKUNG, ''],
+    'Abdeckung ohne Zählung': ['board', ABDECKUNG, { ...ABDECKUNG_EINTRAG, zaehlung: undefined }],
+    'Abdeckung ohne Karten': ['board', ABDECKUNG, { ...ABDECKUNG_EINTRAG, karten: null }],
     'Gedächtnis kaputt': ['mutation-backend', GEDAECHTNIS_PFAD, 'x'],
     'Gedächtnis ohne Mutanten': ['mutation-backend', GEDAECHTNIS_PFAD, { ...GEDAECHTNIS, mutanten: undefined }],
   };
@@ -288,8 +302,11 @@ test('ohne Angaben oder mit gekürztem Commit: Exit 1 und der richtige Aufruf', 
   }
 });
 
-test('Pflicht sind genau die Jobs, die ein Ergebnis ablegen', () => {
-  assert.deepEqual(Object.keys(JOBS).filter((job) => JOBS[job].board), ['backend', 'mutation-backend', 'mutation-frontend']);
+test('jede Prüfung, die Lücken durchlassen kann, gehört zu einem Job, der sein Ergebnis übergibt', () => {
+  const uebergebende = Object.keys(JOBS).filter((job) => JOBS[job].ergebnis);
+  assert.deepEqual(uebergebende, ['backend', 'mutation-backend', 'mutation-frontend']);
+  assert.deepEqual([...new Set(PRUEFUNGEN.map((p) => p.job))], uebergebende);
+  for (const { job, kommando } of PRUEFUNGEN) assert.ok(jobPruefungen(job, KOMMANDOS).includes(kommando), kommando);
 });
 
 test('die Datei, die die Abdeckungsprüfung schreibt, ergibt denselben Block wie dort', (t) => {
@@ -311,7 +328,7 @@ test('die Datei, die die Abdeckungsprüfung schreibt, ergibt denselben Block wie
   assert.equal(code, 0, text);
   const dort = text.slice(text.indexOf(KOPF)).split('\n').filter((z) => z.startsWith('- '));
 
-  const { exit, block } = fahren(t, { dateien: { backend: { [ABDECKUNG]: readFileSync(join(quelle, ABDECKUNG), 'utf-8') } } });
+  const { exit, block } = fahren(t, { dateien: { board: { [ABDECKUNG]: readFileSync(join(quelle, ABDECKUNG), 'utf-8') } } });
   assert.equal(exit, 0);
   assert.deepEqual(block.slice(1, 1 + dort.length), dort);
   assert.match(block[1], /Zeilen 99,50 % \(199 von 200\), Zweige keine/);

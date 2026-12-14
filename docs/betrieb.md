@@ -483,6 +483,13 @@ Vor dem Veröffentlichen läuft die volle Prüfung bei GitHub, sobald `pushCheck
 alle vierzehn Prüfungen samt Karten am Board, und liegt dort ein fremder Stand, weist GitHub den Push
 des Kits ab.
 
+**Das Board-Token sieht nur der Job `board`.** Die Prüfungen starten Code fremder Abhängigkeiten, und der
+kann jede Umgebung seines Jobs lesen. Darum legen die Jobs `backend`, `mutation-backend` und
+`mutation-frontend` ihre Ergebnisse nur als Artefakt ab. Danach prüft `board` diese Daten, kontrolliert die
+Liegezeit und schreibt die Karten (`scripts/ci-board.mjs`). In diesen Job gehört nie eine Installation, ein
+Bau oder ein Test. Ist nur er rot, liegt es an einer überfälligen Karte, am Board oder an abgewiesenen
+Ergebnisdaten; sein Protokoll nennt den Grund.
+
 **Keine Pull Requests von `transfer/…` oder `sicherung/…`.** Auf `transfer/kit-pruefung-<rechner>` legt
 das Kit fertige Karten ab, die noch nicht voll geprüft sind, und auf `sicherung/<rechner>` Sicherungen.
 Damit dort nichts anspringt, überspringen alle Jobs in `ci.yml` Pull Requests von solchen Zweigen. Einen

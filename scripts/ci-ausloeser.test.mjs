@@ -314,7 +314,8 @@ test('in ci.yml steht das Board-Secret an genau zwei Schritten, für Push auf ma
 
 test('in pruefung.yml begrenzt der Auslöser das Board-Secret: jeder Lauf auf dem Prüfzweig bekommt es', () => {
   const stellen = boardStellen(baumVon('pruefung.yml'));
-  assert.equal(stellen.length, 3);
+  // Nur der Job, der keinen fremden Code startet (Issue #2384).
+  assert.deepEqual(stellen.map((s) => s.pfad), ['jobs.board.steps.Liegezeit und Karten.env.TBX_TOKEN']);
   for (const { pfad, text } of stellen) {
     for (const zweig of PRUEFZWEIGE) assert.equal(bekommtToken(text, push(zweig)), true, `${pfad} auf ${zweig}`);
   }
