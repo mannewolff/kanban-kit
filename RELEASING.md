@@ -103,8 +103,8 @@ Einstellung in Schritt 5 bleibt alles beim Alten. Einmal von Hand, in dieser Rei
    `KANBAN_KIT_TOKEN` damit überschreiben und den jüngsten Lauf von „CI“ auf `main` neu starten. Sind
    „Backend (mvn verify)“ und „Backend (PIT Mutation, Sperrschwelle 80 %)“ grün, das alte Token am Board
    widerrufen.
-4. **Kit:** Auf dem Rechner, der veröffentlicht, das claude-workflow-kit in Version 6.4.11 oder neuer
-   installieren.
+4. **Kit:** Auf dem Rechner, der veröffentlicht, das claude-workflow-kit in Version 6.5.0 oder neuer
+   installieren. Ältere Fassungen können grüne Ergebnisse eines roten Laufs nicht behalten.
 5. **Einstellung:** In `.claude/workflow.config.json` diese zwei Einträge ergänzen und committen. Ohne
    `release.commands` bliebe die Version bei jedem `push main` stehen.
 

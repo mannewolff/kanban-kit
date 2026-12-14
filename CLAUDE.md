@@ -120,8 +120,11 @@ node --test cli/tbx.test.mjs            # tbx-Kommandozeilenwerkzeug
 node --test scripts/*.test.mjs          # Projektskripte, darunter scripts/mutationspruefung.test.mjs
 
 # Volle Prüfung im Build-Dienst (keine eigenen Pflichtprüfungen, siehe „Ort der vollen Prüfung“)
-node scripts/ci-pruefung.mjs <job>      # nur von pruefung.yml aufgerufen: fährt die Einträge aus buildChecks, die zu <job> gehören
+node scripts/ci-pruefung.mjs <job>      # nur von pruefung.yml aufgerufen: fährt von den Einträgen aus buildChecks, die zu <job> gehören, die neu laufenden
+node scripts/ci-behalten.mjs kit-holen <ordner>   # holt das Kit am festen Commit in einen leeren Ordner; das Modul entscheidet, welche grünen Ergebnisse gelten
 node scripts/ci-board.mjs <ordner>       # nur vom Job board in pruefung.yml aufgerufen: Liegezeit und Karten aus den Ergebnissen der Prüfjobs
+node scripts/abdeckungspruefung.mjs liegezeit   # nur die Frist der Karten zu Abdeckungslücken, ohne Messung und ohne neue Karte
+node scripts/mutationspruefung.mjs liegezeit    # dasselbe für die Karten zu Mutations-Überlebenden
 node scripts/ci-ergebnisse.mjs <ordner> <commit>   # nach `push main`: Ergebnisse des Build-Diensts für den Abschlussbericht
 
 # Doku
@@ -155,20 +158,27 @@ und `merge production` — die Abdeckungsgrenze ist ohne Integrationstests nicht
 wandert sie mit. `node scripts/abdeckungspruefung.mjs` läuft `concurrent`, weil `mvn verify` als `upfront`
 vorher fertig ist, und darf nie vor `mvn verify` laufen. Beim Abschluss eines Pakets läuft nur, was die geänderten Dateien berühren; eine Datei
 ohne Bereich (etwa `Dockerfile`, `.github/`) fährt alle der Paketstufe. Ohne Bereich sind auch `RELEASING.md` und
-`AGENTS.md`: Ein Doku-Paket, das eine von beiden ändert, fährt deshalb die ganze Paketstufe (Issue #2352). **Vor `push main` laufen alle
-Prüfungen der Paket- und Push-Stufe (vierzehn); `merge production` wiederholt keine davon auf dem
-Arbeitsrechner.** Jeder Eintrag
-läuft zu Ende, auch nach einem Rot: Alle Einträge tragen `gleichzeitig`, und `KIT_CHECKS_GLEICHZEITIG=1`
-hält sie nacheinander. Die Config ändert nur Manne.
+`AGENTS.md`: Ein Doku-Paket, das eine von beiden ändert, fährt deshalb die ganze Paketstufe (Issue #2352). **Lokal laufen vor
+`push main` alle Prüfungen der Paket- und Push-Stufe (vierzehn); im Build-Dienst laufen nach einem roten Lauf nur
+die, deren grünes Ergebnis nicht mehr gilt (siehe „Ort der vollen Prüfung“). `merge production` wiederholt keine
+davon auf dem Arbeitsrechner.** Lokal läuft jeder Eintrag zu Ende, auch nach einem Rot: Alle Einträge tragen
+`gleichzeitig`, und `KIT_CHECKS_GLEICHZEITIG=1` hält sie nacheinander. Im Build-Dienst gilt das für jede neu
+laufende Prüfung. Die Config ändert nur Manne.
 
 **Ort der vollen Prüfung (Plan #2363).** Ist in `.claude/workflow.config.json` `pushCheck` gesetzt, läuft die
 Push-Stufe bei GitHub: Das Kit bringt den Stand auf einen Prüfzweig (`kit-pruefung` oder
-`kit-pruefung-<rechner>`), [`pruefung.yml`](.github/workflows/pruefung.yml) fährt dort dieselben vierzehn
-Prüfungen, und veröffentlicht wird genau der grün geprüfte Commit. Ohne `pushCheck` läuft sie lokal. Die
+`kit-pruefung-<rechner>`), [`pruefung.yml`](.github/workflows/pruefung.yml) prüft ihn dort, und
+veröffentlicht wird genau der grün geprüfte Commit. Für jede der vierzehn Prüfungen liegt dann ein grünes Ergebnis
+vor, aus diesem Lauf oder behalten aus einem früheren. Ohne `pushCheck` läuft sie lokal. Die
 Prüfungen je Paket bleiben in beiden Fällen lokal. Im Einzelnen:
 
 - **Warten:** Die Sitzung, in der `push main` getippt wurde, wartet auf das Ergebnis. In einer anderen Sitzung
   kann der Mensch weiterarbeiten.
+- **Nach einem roten Lauf (Plan #2414):** Der nächste Lauf behält grüne Ergebnisse, wenn sich der Bereich der
+  Prüfung und die Prüfung selbst seither nicht geändert haben. Alle übrigen Prüfungen laufen neu, im Zweifel alle.
+  Das entscheidet der Job `entscheidung` mit der Regel des Kits (`scripts/ci-behalten.mjs`). Die Frist von 7 Tagen
+  für Karten prüft der Job `board` in jedem Lauf, auch für behaltene Prüfungen. Wann alles läuft und wie man den
+  vollen Lauf verlangt, steht in [docs/betrieb.md](docs/betrieb.md#volle-prüfung-im-build-dienst).
 - **Ergebnisse abholen:** Quoten und Karten entstehen im Build-Dienst und fehlen lokal. Wie sie in den Bericht
   kommen, steht unten bei „Abschlussbericht von `push main`“.
 - **Board-Token (Issue #2384):** Nur der Job `board` bekommt es. Die Prüfjobs starten fremden Build- und
@@ -224,6 +234,9 @@ Kit-Kopie ist; nach „Verhältnis der Guides“ hat sie Vorrang vor W3. Im Einz
   3. `node scripts/ci-ergebnisse.mjs <ordner> <commit>` trägt sie in die lokalen Dateien ein und gibt den Block
      für den Bericht aus. Die Sitzung übernimmt ihn wortgetreu; er enthält auch die Testabdeckung.
 
+  Der Block nennt zuerst, was behalten wurde und was neu lief, je mit Grund. Quoten und Karten einer behaltenen
+  Prüfung stammen unverändert aus dem Lauf ihrer Messung; der Block nennt ihn („behalten, gemessen in Lauf …“).
+  Pflicht sind die Artefakte aller fünf Prüfjobs und das des Jobs `board`; fehlt eines, übernimmt das Skript nichts.
   Endet das Skript mit Exit 1, nennt der Bericht dessen Grund statt einer Quote.
 - **Handläufe mit Board-Zugriff** (`aenderung`, `vollauf backend`) laufen in Mannes Terminal oder über
   `checks.mjs`: Aus einer Claude-Code-Sitzung heraus fehlt `node scripts/mutationspruefung.mjs` das

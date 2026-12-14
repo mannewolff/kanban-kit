@@ -480,8 +480,53 @@ Vor dem Veröffentlichen läuft die volle Prüfung bei GitHub, sobald `pushCheck
 
 **Der Prüfzweig gehört dem Kit.** `kit-pruefung` und `kit-pruefung-<rechner>` legt das Kit bei
 `push main` an und löscht sie danach. Nie von Hand oder auf Vorrat anlegen: Ein Push dorthin startet
-alle vierzehn Prüfungen samt Karten am Board, und liegt dort ein fremder Stand, weist GitHub den Push
-des Kits ab.
+die volle Prüfung samt Karten am Board, und liegt dort ein fremder Stand, weist GitHub den Push des Kits
+ab.
+
+**Nach einem roten Lauf ist der nächste kürzer.** War der vorige Lauf auf demselben Prüfzweig rot oder
+abgebrochen, behält der nächste dessen grüne Ergebnisse. Neu läuft eine Prüfung, wenn sie rot war, nicht zu
+Ende lief oder wenn sich seit ihrem grünen Ergebnis ihr Bereich, ihre Einstellung oder ihr Skript geändert
+hat. Veröffentlicht wird weiter nur, wenn für jede der vierzehn Prüfungen ein grünes Ergebnis vorliegt. Die
+Frist von 7 Tagen für Karten prüft der Job `board` in jedem Lauf. Was behalten wird, was neu läuft, warum
+und wie lange es etwa dauert, steht im Protokoll des Jobs `entscheidung`.
+
+Alle Prüfungen laufen, wenn
+
+- es auf dem Prüfzweig keinen vorigen Lauf gibt,
+- der vorige Lauf ganz grün war oder noch nicht beendet ist,
+- seine Ergebnisse nicht abrufbar oder nicht lesbar sind,
+- sich der Ablauf geändert hat (`pruefung.yml`, `scripts/ci-pruefung.mjs`, `scripts/ci-behalten.mjs`),
+- die Korrektur eine Datei ohne Bereich berührt, etwa `Dockerfile` oder `RELEASING.md`,
+- sich der Hauptzweig seit dem vorigen Lauf bewegt hat,
+- sich eine Einstellung, die für alle Prüfungen gilt, oder die Hauptversion von Node geändert hat,
+- das Kit nicht abrufbar ist.
+
+Die Mutationsprüfung über das ganze Backend (`vollauf backend`) hat keinen Bereich und läuft nach jeder
+Korrektur neu.
+
+**Grenze bei zwei Rechnern.** `kit-pruefung` trägt keinen Rechnernamen. Veröffentlichen zwei Rechner darüber,
+kann ein Lauf Ergebnisse aus dem Lauf des anderen behalten. Das Kit nimmt sie nicht an, weil es nur Läufe
+kennt, die es selbst gestartet hat. Der nächste Durchgang prüft dann alles.
+
+**Den vollen Lauf verlangen.** Dieser Befehl prüft den jüngsten Stand noch einmal, ohne etwas zu behalten:
+
+```bash
+node .claude/kit/night.mjs --card-check --again --full
+```
+
+**Das Kit im Build-Dienst anheben.** Die Regel für das Behalten kommt aus dem Kit, geholt an einem festen
+Commit. Für eine neue Fassung:
+
+1. In `scripts/ci-behalten.mjs` bei `KIT_QUELLE` den vollen Commit der neuen Fassung eintragen, keinen Tag.
+2. Das Kit in einen leeren Ordner außerhalb des Projekts holen:
+   `node scripts/ci-behalten.mjs kit-holen <ordner>`.
+3. Die Testdaten unter `scripts/testdaten/kit-grundlage/` mit der neuen Fassung neu erzeugen:
+   `geruest.json` und `entscheidung.json` schreibt `<ordner>/kit/checks.mjs` mit `--baseline-out` und
+   `--decide-only`, `zeilen.json` gibt die Muster aus `<ordner>/kit/board/adapter.mjs` wieder.
+   Nur `dauerSekunden` darin stammt aus `.claude/kit/night/pruefanzeige.mjs` des installierten Kits; diese Datei
+   fehlt im geholten Ordner.
+4. Gegen das echte Kit testen: `KIT_PRUEFFASSUNG=<ordner> node --test scripts/ci-behalten.test.mjs`. Ohne die
+   Variable überspringt der Test diesen Teil.
 
 **Das Board-Token sieht nur der Job `board`.** Die Prüfungen starten Code fremder Abhängigkeiten, und der
 kann jede Umgebung seines Jobs lesen. Darum legen die Jobs `backend`, `mutation-backend` und
@@ -504,8 +549,8 @@ Auf `main` liegt kein Ruleset, dort sperrt nichts. Einen Pull Request nach `main
 **Die Schutz-Probe des Kits läuft hier nicht.** `node .claude/kit/board.mjs code protection setup` und
 `code protection verify` richten den Schutz des Hauptzweigs ein und erproben ihn. In kanban-kit bleibt
 `main` ungeschützt (siehe [Schutz des Branches `production`](#schutz-des-branches-production)), es gibt
-also nichts zu erproben. Der Aufruf pushte einen Zweig `kit-pruefung-probe` und startete damit alle
-Prüfungen samt Karten.
+also nichts zu erproben. Der Aufruf pushte einen Zweig `kit-pruefung-probe` und startete damit die
+volle Prüfung samt Karten.
 
 **Wenn der Build-Dienst gestört ist,** wartet das Veröffentlichen. Auf dem Arbeitsrechner geprüft wird
 nur, wenn der Mensch das ausdrücklich entscheidet:
