@@ -28,7 +28,7 @@ env:
 jobs:
   backend:
     name: Backend (mvn verify)
-    if: ${{ !startsWith(github.head_ref, 'transfer/') }}
+    if: ${{ !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -67,7 +67,7 @@ jobs:
   # zum verify-Job; das Board-Token braucht der Treiber für Liegezeit und Überlebenden-Karten.
   mutation:
     name: Backend (PIT Mutation, Sperrschwelle 80 %)
-    if: ${{ !startsWith(github.head_ref, 'transfer/') }}
+    if: ${{ !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -107,7 +107,7 @@ jobs:
 
   frontend:
     name: Frontend (npm build)
-    if: ${{ !startsWith(github.head_ref, 'transfer/') }}
+    if: ${{ !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -130,7 +130,7 @@ jobs:
   # Mutations- und Frontend-Job jede Woche mit, ohne dass sich Code geaendert hat.
   bezug:
     name: Bezugsquellen (anonym beziehbar)
-    if: ${{ !startsWith(github.head_ref, 'transfer/') }}
+    if: ${{ !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -154,7 +154,7 @@ jobs:
   # damit derselbe Bauweg geprueft wird (Issue #1321).
   abbilder:
     name: Abbild bauen (${{ matrix.name }})
-    if: ${{ !startsWith(github.head_ref, 'transfer/') }}
+    if: ${{ !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -187,7 +187,7 @@ jobs:
   # koppelte beide Jobs. Die Backend-Abhaengigkeiten kommen als CycloneDX-Stueckliste (E5, E6).
   sicherheit:
     name: Sicherheit
-    if: ${{ !startsWith(github.head_ref, 'transfer/') }}
+    if: ${{ !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
