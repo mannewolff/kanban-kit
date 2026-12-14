@@ -38,6 +38,8 @@ class KitNamenTest {
           new Zeile(Sache.WARTET_EREIGNIS, "kit:wartet", "kit:on-hold", Schutz.NUR_MENSCH_NIMMT_AB),
           new Zeile(Sache.REPARATUR, "kit:repair", null, Schutz.KEINER),
           new Zeile(Sache.REVIEW_BEFUND, "kit:review-finding", null, Schutz.KEINER),
+          new Zeile(Sache.SICHERHEITS_BEFUND, "kit:security-finding", null, Schutz.KEINER),
+          new Zeile(Sache.AUFTRAGSTREUE_BEFUND, "kit:fidelity-finding", null, Schutz.KEINER),
           new Zeile(Sache.HOTFIX, "kit:hotfix", null, Schutz.KEINER),
           new Zeile(Sache.MANUELL, "kit:manuell", "kit:manual", Schutz.NUR_MENSCH),
           new Zeile(Sache.ANBIETER, "kit:provider", null, Schutz.KEINER),
@@ -85,8 +87,8 @@ class KitNamenTest {
   }
 
   @Test
-  void standard_hatAchtundzwanzigSachen() {
-    assertThat(Sache.values()).hasSize(28);
+  void standard_hatDreissigSachen() {
+    assertThat(Sache.values()).hasSize(30);
   }
 
   @Test
@@ -144,6 +146,8 @@ class KitNamenTest {
             Sache.NIGHTISSUES,
             Sache.REPARATUR,
             Sache.REVIEW_BEFUND,
+            Sache.SICHERHEITS_BEFUND,
+            Sache.AUFTRAGSTREUE_BEFUND,
             Sache.HOTFIX,
             Sache.ANBIETER,
             Sache.FREIGABE,
@@ -185,6 +189,16 @@ class KitNamenTest {
   }
 
   @Test
+  void sicherheitsUndAuftragstreueBefund_loesenAufIhreSacheAufUndTragenKeinenSchutz() {
+    // Issue #2408: Karten aus der Sicherheitsprüfung und der Prüfung auf Auftragstreue.
+    assertThat(KitNamen.STANDARD.sache("kit:security-finding")).contains(Sache.SICHERHEITS_BEFUND);
+    assertThat(KitNamen.STANDARD.sache("kit:fidelity-finding"))
+        .contains(Sache.AUFTRAGSTREUE_BEFUND);
+    assertThat(Sache.SICHERHEITS_BEFUND.schutz()).isEqualTo(Schutz.KEINER);
+    assertThat(Sache.AUFTRAGSTREUE_BEFUND.schutz()).isEqualTo(Schutz.KEINER);
+  }
+
+  @Test
   void namen_liefertLeereListe_fuerSacheOhneEintrag() {
     // Given: ein Register, das nur eine Sache kennt.
     KitNamen register = KitNamen.aus(List.of(new Eintrag(Sache.KLAEREN, "kit:klaeren")));
@@ -198,7 +212,7 @@ class KitNamenTest {
     assertThat(KitNamen.STANDARD.alleNamen())
         .containsExactlyElementsOf(
             KitNamen.STANDARD.eintraege().stream().map(Eintrag::name).toList())
-        .hasSize(43)
+        .hasSize(45)
         .startsWith("kit:durchziehen", "kit:carry-through", "kit:geschuetzt")
         .endsWith("planreview:1", "planreview:2");
   }

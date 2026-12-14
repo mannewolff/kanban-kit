@@ -62,6 +62,16 @@ public final class KitNamen {
      * Karte aus einem wichtigen Fund des Code-Reviews je Karte; das Kit setzt es (Kit-Issue #2539).
      */
     REVIEW_BEFUND(Schutz.KEINER),
+    /**
+     * Karte aus einem Fund der Sicherheitsprüfung vor dem Veröffentlichen; das Kit setzt es (Issue
+     * #2408, Kit-Issue #3421).
+     */
+    SICHERHEITS_BEFUND(Schutz.KEINER),
+    /**
+     * Karte aus einem Fund der Prüfung auf Auftragstreue; das Kit setzt es (Issue #2408, Kit-Issue
+     * #3421).
+     */
+    AUFTRAGSTREUE_BEFUND(Schutz.KEINER),
     HOTFIX(Schutz.KEINER),
     MANUELL(Schutz.NUR_MENSCH),
     /** Die Karte steht beim Anbieter in Arbeit; das Rechenzentrum setzt und nimmt ab (#2208). */
@@ -139,6 +149,8 @@ public final class KitNamen {
               new Eintrag(Sache.WARTET_EREIGNIS, "kit:on-hold"),
               new Eintrag(Sache.REPARATUR, "kit:repair"),
               new Eintrag(Sache.REVIEW_BEFUND, "kit:review-finding"),
+              new Eintrag(Sache.SICHERHEITS_BEFUND, "kit:security-finding"),
+              new Eintrag(Sache.AUFTRAGSTREUE_BEFUND, "kit:fidelity-finding"),
               new Eintrag(Sache.HOTFIX, "kit:hotfix"),
               new Eintrag(Sache.MANUELL, "kit:manuell"),
               new Eintrag(Sache.MANUELL, "kit:manual"),

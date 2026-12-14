@@ -30,7 +30,7 @@ class StandardLabelServiceTest {
 
   private static final long ADMIN = 1L;
   private static final long NUTZER = 2L;
-  private static final int SATZ = 28;
+  private static final int SATZ = 30;
 
   private LabelRepository labels;
   private BoardService boardService;
@@ -77,6 +77,8 @@ class StandardLabelServiceTest {
     tabelle.put(Sache.LAUF_LAEUFT, hinweis);
     tabelle.put(Sache.REPARATUR, hinweis);
     tabelle.put(Sache.REVIEW_BEFUND, hinweis);
+    tabelle.put(Sache.SICHERHEITS_BEFUND, hinweis);
+    tabelle.put(Sache.AUFTRAGSTREUE_BEFUND, hinweis);
     tabelle.put(Sache.ANBIETER, hinweis);
     tabelle.put(Sache.REVIEW_OFFEN, hinweis);
     Darstellung fehler = new Darstellung(Bedeutung.FEHLER, "#dd2b0e");
@@ -215,6 +217,21 @@ class StandardLabelServiceTest {
     Ergebnis ergebnis = service.aufAlleBoardsAnlegen(ADMIN, false);
 
     assertThat(ergebnis).isEqualTo(new Ergebnis(1, SATZ - 2, 0, 2));
+    verify(labels, never()).setzeFarbe(anyLong(), anyString(), anyString());
+  }
+
+  /** Issue #2408: Die Labels der beiden Befunde fehlen auf Board 10, auf Board 11 sind sie da. */
+  @Test
+  void legtDieLabelsDerBefundeAnWoSieFehlenUndLaesstVorhandeneUnveraendert() {
+    when(boardService.listAllActiveBoards()).thenReturn(List.of(board(10L), board(11L)));
+    when(labels.insertIfAbsent(10L, "kit:security-finding", "#1f75cb")).thenReturn(true);
+    when(labels.insertIfAbsent(10L, "kit:fidelity-finding", "#1f75cb")).thenReturn(true);
+
+    Ergebnis ergebnis = service.aufAlleBoardsAnlegen(ADMIN, false);
+
+    assertThat(ergebnis).isEqualTo(new Ergebnis(2, 2, 0, 2 * SATZ - 2));
+    verify(labels).insertIfAbsent(11L, "kit:security-finding", "#1f75cb");
+    verify(labels).insertIfAbsent(11L, "kit:fidelity-finding", "#1f75cb");
     verify(labels, never()).setzeFarbe(anyLong(), anyString(), anyString());
   }
 

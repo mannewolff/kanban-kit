@@ -2457,6 +2457,18 @@ export const de = {
         verschwindet:
           'Gar nicht von selbst: Es bleibt als Kennzeichen an der Karte, auch in Done; abnehmen kann jeder mit Schreibrecht.',
       },
+      SICHERHEITS_BEFUND: {
+        bedeutung: 'Die Karte stammt aus einem Fund der Sicherheitsprüfung vor dem Veröffentlichen.',
+        setzt: 'Das Kit, wenn es die Karte aus dem Fund anlegt.',
+        verschwindet:
+          'Gar nicht von selbst: Es bleibt als Kennzeichen an der Karte, auch in Done; abnehmen kann jeder mit Schreibrecht.',
+      },
+      AUFTRAGSTREUE_BEFUND: {
+        bedeutung: 'Die Karte stammt aus einem Fund der Prüfung auf Auftragstreue.',
+        setzt: 'Das Kit, wenn es die Karte aus dem Fund anlegt.',
+        verschwindet:
+          'Gar nicht von selbst: Es bleibt als Kennzeichen an der Karte, auch in Done; abnehmen kann jeder mit Schreibrecht.',
+      },
       HOTFIX: {
         bedeutung: 'Die Karte gehört zu einem Hotfix, der noch nicht nachgeholt ist.',
         setzt: 'Der Session-Start beziehungsweise „push main“.',

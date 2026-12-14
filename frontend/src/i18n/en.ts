@@ -2309,6 +2309,18 @@ export const en: Woerterbuch = {
         verschwindet:
           'Not on its own: it stays on the card as a marker, even in Done; anyone with write access can remove it.',
       },
+      SICHERHEITS_BEFUND: {
+        bedeutung: 'The card comes from a finding of the security check before publishing.',
+        setzt: 'The kit, when it creates the card from the finding.',
+        verschwindet:
+          'Not on its own: it stays on the card as a marker, even in Done; anyone with write access can remove it.',
+      },
+      AUFTRAGSTREUE_BEFUND: {
+        bedeutung: 'The card comes from a finding of the check for fidelity to the assignment.',
+        setzt: 'The kit, when it creates the card from the finding.',
+        verschwindet:
+          'Not on its own: it stays on the card as a marker, even in Done; anyone with write access can remove it.',
+      },
       HOTFIX: {
         bedeutung: 'The card belongs to a hotfix that has not been caught up yet.',
         setzt: 'The session start or “push main”.',
