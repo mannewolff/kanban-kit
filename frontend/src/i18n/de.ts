@@ -2090,6 +2090,9 @@ export const de = {
       PRUEFUNG: 'Prüfung im Build-Dienst',
     },
     ZUGANGSART_ZEILE: (art: string) => `Art: ${art}`,
+    /** Letzte Nutzung, gleich in der Token-Liste und beim Zugang der App (Issue #2411). */
+    ZULETZT_BENUTZT: (datum: string) => `zuletzt benutzt am ${datum}`,
+    NIE_BENUTZT: 'noch nie benutzt',
     /** Der Zugang der Desktop-App je Board (Plan #2100). */
     APP_ZUGANG: {
       TITEL: 'Zugang der App',
@@ -2102,8 +2105,6 @@ export const de = {
       KEIN_ZUGANG: 'Kein Zugang',
       INHABER: (name: string) => `Inhaber: ${name}`,
       ANGELEGT_AM: (datum: string) => `angelegt am ${datum}`,
-      ZULETZT_BENUTZT: (datum: string) => `zuletzt benutzt am ${datum}`,
-      NIE_BENUTZT: 'noch nie benutzt',
       TRENNER: ' · ',
       ANLEGEN: 'Anlegen',
       ERNEUERN: 'Erneuern',

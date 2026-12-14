@@ -42,6 +42,7 @@ import { StandardLabelsSection } from '../components/StandardLabelsSection'
 import { VorschauGesperrt } from '../components/VorschauGesperrt'
 import { VorschauPersoenlichHinweis } from '../components/VorschauPersoenlichHinweis'
 import { ZugangsArtZeile } from '../components/ZugangBausteine'
+import { formatierer } from '../i18n/format'
 import { useSprache, useT } from '../i18n/SpracheContext'
 import { istSprache, woerterbuch, type Sprache } from '../i18n/woerterbuch'
 import { useEditMode } from '../lib/EditModeContext'
@@ -384,6 +385,8 @@ function ApiTokensSection() {
   const platformAdmin = isPlatformAdmin(user)
   const notify = useSnackbar()
   const ta = useT().ADMINISTRATION
+  const { sprache } = useSprache()
+  const datum = formatierer(sprache).datum
 
   const [tokens, setTokens] = useState<AccessToken[]>([])
   const [projects, setProjects] = useState<Project[]>([])
@@ -513,6 +516,9 @@ function ApiTokensSection() {
                     {binding(t)}
                   </Typography>
                   <ZugangsArtZeile art={t.art} />
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                    {t.lastUsedAt === null ? ta.NIE_BENUTZT : ta.ZULETZT_BENUTZT(datum(t.lastUsedAt))}
+                  </Typography>
                 </Box>
                 <Chip
                   size="small"

@@ -1963,6 +1963,8 @@ export const en: Woerterbuch = {
       PRUEFUNG: 'Build service check',
     },
     ZUGANGSART_ZEILE: (art) => `Type: ${art}`,
+    ZULETZT_BENUTZT: (datum) => `last used on ${datum}`,
+    NIE_BENUTZT: 'never used',
     APP_ZUGANG: {
       TITEL: 'App access',
       HINWEIS:
@@ -1974,8 +1976,6 @@ export const en: Woerterbuch = {
       KEIN_ZUGANG: 'No access',
       INHABER: (name) => `Owner: ${name}`,
       ANGELEGT_AM: (datum) => `created on ${datum}`,
-      ZULETZT_BENUTZT: (datum) => `last used on ${datum}`,
-      NIE_BENUTZT: 'never used',
       TRENNER: ' · ',
       ANLEGEN: 'Create',
       ERNEUERN: 'Renew',
