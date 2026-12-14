@@ -317,7 +317,7 @@ test('die Datei, die die Abdeckungsprüfung schreibt, ergibt denselben Block wie
     + '<package name="org/mwolff/manban/card"><sourcefile name="Card.java"><line nr="7" mi="1" ci="0" mb="0" cb="0"/>'
     + '</sourcefile></package><counter type="LINE" missed="1" covered="199"/></report>';
   let text = '';
-  const code = abdeckungLaufen({
+  const code = abdeckungLaufen([], {
     cwd: quelle,
     env: {},
     ausgabe: (stueck) => { text += stueck; },

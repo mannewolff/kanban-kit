@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,6 +60,8 @@ function gitAttrappe({ anker, commitSekunden, diffs, aufrufe }) {
 }
 
 function lauf({
+  argv = [],
+  durchlassVorher = null,
   xml = BEISPIEL,
   anker = 'anker1',
   commitSekunden = COMMIT_SEKUNDEN,
@@ -70,32 +72,34 @@ function lauf({
 } = {}) {
   const wurzel = mkdtempSync(join(tmpdir(), 'abdeckung-'));
   if (mitClaudeVerzeichnis) mkdirSync(join(wurzel, '.claude'));
+  const durchlassPfad = join(wurzel, '.claude', 'abdeckungsdurchlass.json');
+  if (durchlassVorher !== null) writeFileSync(durchlassPfad, durchlassVorher);
   const texte = [];
   const auftraege = [];
   const gitAufrufe = [];
+  const gelesen = [];
   const antwort = karten ?? ((auftrag) => (auftrag.auftrag === 'liegezeit'
     ? { ueberfaellig: [] }
     : { karten: jeDateiKarten(auftrag.stellen) }));
   try {
-    const code = laufen({
+    const code = laufen(argv, {
       cwd: wurzel,
       env,
       ausgabe: (text) => texte.push(text),
       jetzt: () => JETZT,
-      liesDatei: (pfad) => (pfad === BERICHT_PFAD ? xml : null),
+      liesDatei: (pfad) => {
+        gelesen.push(pfad);
+        return pfad === BERICHT_PFAD ? xml : null;
+      },
       git: gitAttrappe({ anker, commitSekunden, diffs, aufrufe: gitAufrufe }),
       karten: (auftrag) => {
         auftraege.push(auftrag);
         return antwort(auftrag);
       },
     });
-    let durchlass = null;
-    try {
-      durchlass = JSON.parse(readFileSync(join(wurzel, '.claude', 'abdeckungsdurchlass.json'), 'utf-8'));
-    } catch {
-      durchlass = null;
-    }
-    return { code, text: texte.join(''), auftraege, gitAufrufe, durchlass };
+    const durchlassRoh = existsSync(durchlassPfad) ? readFileSync(durchlassPfad, 'utf-8') : null;
+    const durchlass = durchlassRoh === null ? null : JSON.parse(durchlassRoh);
+    return { code, text: texte.join(''), auftraege, gitAufrufe, gelesen, durchlass, durchlassRoh };
   } finally {
     rmSync(wurzel, { recursive: true, force: true });
   }
@@ -327,7 +331,7 @@ test('Der gebildete Pfad stimmt mit dem Pfad aus git diff ueberein (echtes Repos
     const xml = BEISPIEL.replace('start="1700000100000"', `start="${Date.now() + 86400000}"`);
 
     const texte = [];
-    const code = laufen({
+    const code = laufen([], {
       cwd: wurzel,
       env: {},
       ausgabe: (text) => texte.push(text),
@@ -455,4 +459,108 @@ test('Uebergabe: eine nicht schreibbare Datei und ein Token in der Umgebung sind
   const mitToken = lauf({ env: { ...UEBERGABE, TBX_TOKEN: 'x' } });
   assert.equal(mitToken.code, 1);
   assert.deepEqual(mitToken.gitAufrufe, []);
+});
+
+// --- Unterkommando liegezeit (Issue #2415) ------------------------------------------------
+
+const ZWEI_UEBERFAELLIGE = [
+  { nummer: 7, titel: `Abdeckungslücken in ${KARTE}`, angelegt: '2026-10-01T08:00:00Z' },
+  { nummer: 9, titel: `Abdeckungslücken in ${BOARD}`, angelegt: '2026-10-02T08:00:00Z' },
+];
+
+test('liegezeit: ohne Bericht gruen, genau ein Auftrag liegezeit, der Durchlass bleibt unveraendert', () => {
+  const vorher = '{"stand":"alt"}\n';
+  for (const durchlassVorher of [vorher, null]) {
+    const ergebnis = lauf({ argv: ['liegezeit'], xml: null, durchlassVorher });
+    assert.equal(ergebnis.code, 0, ergebnis.text);
+    assert.deepEqual(ergebnis.auftraege, [{ auftrag: 'liegezeit', pruefung: 'abdeckung', tage: 7 }]);
+    assert.deepEqual(ergebnis.gelesen, []);
+    assert.deepEqual(ergebnis.gitAufrufe, []);
+    assert.equal(ergebnis.durchlassRoh, durchlassVorher);
+    assert.match(ergebnis.text, /Liegezeit: keine Karte zu Abdeckungslücken länger als 7 Tage offen/);
+  }
+});
+
+test('liegezeit: ueberfaellige Karte, Board-Fehler und fehlende Liste enden mit 1, ohne den Auftrag schreiben', () => {
+  const antworten = [
+    [{ ueberfaellig: ZWEI_UEBERFAELLIGE }, /^Überfällige Karten \(2\): #7, #9 — Regel/m],
+    [{ fehler: 'HTTP 503' }, /Liegezeit nicht prüfbar — Board-Fehler: HTTP 503/],
+    [{}, /Liegezeit nicht prüfbar — das Kartenmodul lieferte keine Liste/],
+  ];
+  for (const [antwort, meldung] of antworten) {
+    const ergebnis = lauf({ argv: ['liegezeit'], karten: () => antwort });
+    assert.equal(ergebnis.code, 1);
+    assert.deepEqual(ergebnis.auftraege.map((a) => a.auftrag), ['liegezeit']);
+    assert.equal(ergebnis.durchlass, null);
+    assert.match(ergebnis.text, meldung);
+  }
+});
+
+test('liegezeit: ohne Board-Zugang im Pull Request und bei der Uebergabe gruen mit Hinweis, sonst rot', () => {
+  for (const [env, hinweis] of [[OHNE_BOARD, /Liegezeit: nicht geprüft, Lauf ohne Board-Zugang/], [UEBERGABE, /Liegezeit: prüft der Job board/]]) {
+    const ergebnis = lauf({ argv: ['liegezeit'], env });
+    assert.equal(ergebnis.code, 0);
+    assert.deepEqual(ergebnis.auftraege, []);
+    assert.match(ergebnis.text, hinweis);
+    assert.doesNotMatch(ergebnis.text, /Karten:/);
+  }
+  const lokal = lauf({ argv: ['liegezeit'], env: { PRUEFUNG_OHNE_BOARD: '1' } });
+  assert.equal(lokal.code, 1);
+  assert.deepEqual(lokal.auftraege, []);
+});
+
+test('Unbekanntes oder ueberzaehliges Argument: Exit 2 mit dem richtigen Aufruf, ohne Pruefung', () => {
+  for (const argv of [['pruefe'], ['liegezeit', 'backend'], ['']]) {
+    const ergebnis = lauf({ argv });
+    assert.equal(ergebnis.code, 2, argv.join(' '));
+    assert.match(ergebnis.text, /Aufruf: node scripts\/abdeckungspruefung\.mjs \[liegezeit\]/);
+    assert.deepEqual(ergebnis.auftraege, []);
+    assert.deepEqual(ergebnis.gelesen, []);
+  }
+});
+
+test('Kopfzeile der vollen Pruefung nennt alle ueberfaelligen Karten, die Einzelzeilen bleiben', () => {
+  const ergebnis = lauf({ karten: () => ({ ueberfaellig: ZWEI_UEBERFAELLIGE }) });
+  assert.equal(ergebnis.code, 1);
+  assert.match(ergebnis.text, /^Überfällige Karten \(2\): #7, #9 — Regel/m);
+  assert.match(ergebnis.text, /^ {2}#9 Abdeckungslücken in .*BoardService\.java — angelegt am 2026-10-02$/m);
+});
+
+// --- Uebernommener Bericht: ABDECKUNG_BERICHT_ZEIT (Issue #2415) ----------------------------
+
+const BUILD_DIENST = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push' };
+/** Juenger als der Bericht des Beispiels (1700000100 s). */
+const HEAD_NACH_BERICHT = 1700009000;
+
+test('Berichtszeit: im Build-Dienst zaehlt der uebergebene Zeitpunkt statt HEAD', () => {
+  const mit = (zeit) => lauf({ commitSekunden: HEAD_NACH_BERICHT, env: { ...BUILD_DIENST, ABDECKUNG_BERICHT_ZEIT: zeit } });
+  for (const zeit of ['1700000050', '1700000100']) assert.equal(mit(zeit).code, 0, zeit);
+  const aelter = mit('1700000101');
+  assert.equal(aelter.code, 1);
+  assert.deepEqual(aelter.auftraege, []);
+  assert.match(aelter.text, /älter als ABDECKUNG_BERICHT_ZEIT=1700000101/);
+});
+
+test('Berichtszeit: lokal, im Pull Request und beim Start von Hand rot mit Grund, bevor geurteilt wird', () => {
+  const umgebungen = [{}, { GITHUB_EVENT_NAME: 'push' }, PULL_REQUEST, { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch' }];
+  for (const umgebung of umgebungen) {
+    const ergebnis = lauf({ env: { ...umgebung, ABDECKUNG_BERICHT_ZEIT: '1700000050' } });
+    assert.equal(ergebnis.code, 1);
+    assert.deepEqual(ergebnis.gelesen, []);
+    assert.deepEqual(ergebnis.auftraege, []);
+    assert.match(ergebnis.text, /ABDECKUNG_BERICHT_ZEIT gilt nur beim Push im Build-Dienst/);
+  }
+});
+
+test('Berichtszeit: nur eine positive ganze Zahl ist gueltig, leer heisst nicht gesetzt', () => {
+  for (const zeit of ['0', '-5', '1.5', '1e9', ' 1700000050', '2026-11-09', '9'.repeat(20)]) {
+    const ergebnis = lauf({ env: { ...BUILD_DIENST, ABDECKUNG_BERICHT_ZEIT: zeit } });
+    assert.equal(ergebnis.code, 1, zeit);
+    assert.ok(ergebnis.text.includes(`ABDECKUNG_BERICHT_ZEIT='${zeit}' ist ungültig`), ergebnis.text);
+    assert.deepEqual(ergebnis.auftraege, []);
+  }
+  assert.equal(lauf({ env: { ABDECKUNG_BERICHT_ZEIT: '' } }).code, 0);
+  const veraltet = lauf({ commitSekunden: HEAD_NACH_BERICHT, env: { ...BUILD_DIENST, ABDECKUNG_BERICHT_ZEIT: '' } });
+  assert.equal(veraltet.code, 1);
+  assert.match(veraltet.text, /ist älter als der geprüfte Stand — zuerst mvn verify fahren\./);
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -3429,4 +3429,87 @@ test('Gedaechtnis fehlt: Frontend und Vollauf bleiben im Build-Dienst wie bisher
   assert.equal(vollauf.code, 0);
   assert.ok(!OHNE_GEDAECHTNIS.test(vollauf.text));
   assert.match(vollauf.text, /5 getötet \(davon 1 mit Altlast-Vermerk\)/);
+});
+
+// --- Unterkommando liegezeit (Issue #2415) ------------------------------------------------
+
+const ZWEI_UEBERFAELLIGE = [
+  { nummer: 7, titel: `Mutations-Überlebende in ${CARD_SERVICE}`, angelegt: '2026-09-20T08:15:00.000Z' },
+  { nummer: 9, titel: 'Mutations-Überlebende in frontend/src/lib/a.ts', angelegt: '2026-09-21T08:15:00.000Z' },
+];
+
+/** Faehrt `liegezeit` und nennt dazu, was danach unter `.claude/` neu liegt. */
+function liegezeitLauf(extra = {}, argv = ['liegezeit']) {
+  return mitProjekt((wurzel) => {
+    const ordner = join(wurzel, '.claude');
+    const dateien = () => (existsSync(ordner) ? readdirSync(ordner).sort() : []);
+    const vorher = dateien();
+    const lauf = sammelLauf(argv, wurzel, {}, undefined, extra);
+    return { ...lauf, neueDateien: dateien().filter((d) => !vorher.includes(d)) };
+  });
+}
+
+test('KOMMANDOS: liegezeit ist das vierte Unterkommando', () => {
+  assert.deepEqual(KOMMANDOS, ['aenderung', 'vollauf', 'zuordnung', 'liegezeit']);
+});
+
+test('liegezeit: ohne ueberfaellige Karte gruen, genau ein Auftrag, kein Werkzeug und keine Datei', () => {
+  const { code, text, aufrufe, kartenAuftraege, neueDateien } = liegezeitLauf();
+  assert.equal(code, 0, text);
+  assert.deepEqual(kartenAuftraege, [{ auftrag: 'liegezeit', tage: 7 }]);
+  assert.deepEqual(aufrufe, []);
+  assert.deepEqual(neueDateien, []);
+  assert.match(text, /Liegezeit: keine Karte zu durchgelassenen Überlebenden länger als 7 Tage offen\./);
+});
+
+test('liegezeit: ueberfaellige Karte, Board-Fehler und fehlende Liste enden mit 1, ohne den Auftrag schreiben', () => {
+  const antworten = [
+    [{ ueberfaellig: ZWEI_UEBERFAELLIGE }, /^Überfällige Karten \(2\): #7, #9 — Regel/m],
+    [{ fehler: 'HTTP 503' }, /Liegezeit nicht prüfbar — Board-Fehler: HTTP 503/],
+    [{}, /Liegezeit nicht prüfbar — das Kartenmodul lieferte keine Liste/],
+  ];
+  for (const [antwort, meldung] of antworten) {
+    const auftraege = [];
+    const { code, text, aufrufe, neueDateien } = liegezeitLauf({
+      karten: (auftrag) => {
+        auftraege.push(auftrag.auftrag);
+        return antwort;
+      },
+    });
+    assert.equal(code, 1);
+    assert.deepEqual(auftraege, ['liegezeit']);
+    assert.deepEqual(aufrufe, []);
+    assert.deepEqual(neueDateien, []);
+    assert.match(text, meldung);
+  }
+});
+
+test('liegezeit: eine Seite oder ein weiteres Argument endet mit 2 und nennt den Aufruf', () => {
+  for (const argv of [['liegezeit', 'backend'], ['liegezeit', '--stufe', 'push'], ['liegezeit', '']]) {
+    const { code, text, kartenAuftraege } = liegezeitLauf({}, argv);
+    assert.equal(code, 2, argv.join(' '));
+    assert.match(text, /Aufruf: node scripts\/mutationspruefung\.mjs liegezeit$/m);
+    assert.deepEqual(kartenAuftraege, []);
+  }
+});
+
+test('liegezeit: ohne Board-Zugang im Pull Request und bei der Uebergabe gruen mit Hinweis, lokal rot', () => {
+  for (const [env, hinweis] of [[OHNE_BOARD, /Liegezeit: nicht geprüft, Lauf ohne Board-Zugang/], [UEBERGABE, /Liegezeit: prüft der Job board/]]) {
+    const { code, text, kartenAuftraege } = liegezeitLauf({ env });
+    assert.equal(code, 0);
+    assert.deepEqual(kartenAuftraege, []);
+    assert.match(text, hinweis);
+    assert.doesNotMatch(text, /Karten:/);
+  }
+  const lokal = liegezeitLauf({ env: { PRUEFUNG_OHNE_BOARD: '1' } });
+  assert.equal(lokal.code, 1);
+  assert.deepEqual(lokal.kartenAuftraege, []);
+});
+
+test('Kopfzeile des Backend-Vollaufs nennt alle ueberfaelligen Karten', () => {
+  const doppel = kartenDoppel({ ueberfaellig: ZWEI_UEBERFAELLIGE });
+  const { code, text } = mitProjekt((wurzel) =>
+    sammelLauf(['vollauf', 'backend'], wurzel, {}, pitDoppel(wurzel, pitBericht(20, 0)), { karten: doppel.karten }));
+  assert.equal(code, 1);
+  assert.match(text, /Überfällige Karten \(2\): #7, #9 — Regel/);
 });

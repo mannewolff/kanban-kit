@@ -7,6 +7,7 @@
  *   node scripts/mutationspruefung.mjs aenderung frontend|backend [--stufe paket|push]
  *   node scripts/mutationspruefung.mjs vollauf   frontend|backend
  *   node scripts/mutationspruefung.mjs zuordnung frontend|backend
+ *   node scripts/mutationspruefung.mjs liegezeit
  *
  * Die Aenderungspruefung steht fuer beide Seiten: Anker, Dateilisten, Pruefbereich,
  * Test-zu-Quelle-Zuordnung, der Lauf (Stryker bzw. PIT), die Auswertung seines Berichts und die
@@ -15,6 +16,8 @@
  * Datum und die Mutantenliste des letzten Vollaufs liest (Issue #1215). Die Zuordnungspruefung ist
  * die Paketpruefung beim Kartenabschluss (Issue #1522, Plan #1521): Sie misst gegen den Anker
  * `HEAD` nur, ob jeder geaenderte Test einer Quelle zuzuordnen ist, und startet kein Werkzeug.
+ * Die Liegezeitpruefung (Issue #2415, Plan #2414 E6) urteilt allein ueber die Frist der offenen
+ * Karten beider Seiten: Sie misst nichts, schreibt nichts und steht darum ohne Seite.
  *
  * Fuenf Festlegungen, die sich aus dem Bestand und aus Plan #1528 ergeben:
  *
@@ -53,8 +56,13 @@ import { spawn, spawnSync } from 'node:child_process';
 import { aufgenommene, kandidat as kandidatVon, mutateFuer } from '../frontend/mutationsbereich.mjs';
 import { kartenTitel } from './mutationskarten.mjs';
 
-export const KOMMANDOS = ['aenderung', 'vollauf', 'zuordnung'];
+const LIEGEZEIT_KOMMANDO = 'liegezeit';
+const SEITEN_KOMMANDOS = ['aenderung', 'vollauf', 'zuordnung'];
+export const KOMMANDOS = [...SEITEN_KOMMANDOS, LIEGEZEIT_KOMMANDO];
 export const SEITEN = ['frontend', 'backend'];
+
+const AUFRUF_LIEGEZEIT = `node scripts/mutationspruefung.mjs ${LIEGEZEIT_KOMMANDO}`;
+const AUFRUF_SEITE = `node scripts/mutationspruefung.mjs <${SEITEN_KOMMANDOS.join('|')}> <${SEITEN.join('|')}>`;
 
 /**
  * Die Schwelle des Frontend-Vollaufs je Ausschnitt (Kriterium 8) — an EINER Stelle, nicht
@@ -1406,9 +1414,12 @@ export function boardBetrieb(env) {
   return { ohneBoard: true, fehler: null };
 }
 
+/** Was ein Lauf, der selbst nicht ans Board geht, zur Liegezeit sagt. */
+const liegezeitOhneBoard = ({ uebergabe }) => `Liegezeit: ${uebergabe ? 'prüft der Job board' : OHNE_BOARD_TEXT}.`;
+
 /** Was ein Lauf ohne Board nicht prueft, samt der Stellen, die sonst auf Karten kaemen. */
 export function ohneBoardZeilen(stellen) {
-  const zeilen = [`Liegezeit: ${OHNE_BOARD_TEXT}.`, `Karten: ${OHNE_BOARD_TEXT}.`];
+  const zeilen = [liegezeitOhneBoard({}), `Karten: ${OHNE_BOARD_TEXT}.`];
   if (stellen.length > 0) {
     zeilen.push(`Durchgelassene Stellen ohne Karte (${stellen.length}):`);
     for (const s of stellen) zeilen.push(`  ${stellenText(s)}`);
@@ -1419,7 +1430,7 @@ export function ohneBoardZeilen(stellen) {
 /** Was ein Lauf mit Uebergabe dem Job `board` ueberlaesst, samt der Stellen, die auf Karten kommen. */
 function uebergabeZeilen(stellen) {
   return [
-    'Liegezeit: prüft der Job board.',
+    liegezeitOhneBoard({ uebergabe: true }),
     'Karten: schreibt der Job board.',
     ...(stellen.length > 0 ? [`An den Job board übergebene Stellen (${stellen.length}):`] : []),
     ...stellen.map((s) => `  ${stellenText(s)}`),
@@ -1519,6 +1530,14 @@ export function kartenSchreiben({ karten, herkunft, stellen }) {
 }
 
 /**
+ * Der Anfang der Kopfzeile ueberfaelliger Karten, fuer beide Treiber. Die Nummern stehen schon hier:
+ * Als Ursache eines Rots erreicht nur diese Zeile die Meldung an den Menschen (`ci-pruefung.mjs`).
+ */
+export function ueberfaelligKopf(ueberfaellig) {
+  return `Überfällige Karten (${ueberfaellig.length}): ${ueberfaellig.map((k) => `#${k.nummer}`).join(', ')}`;
+}
+
+/**
  * Die Liegezeit aller offenen Karten beider Seiten (Auftrag `liegezeit`, Plan #1528, E9). Eine
  * ueberfaellige Karte sperrt, und eine nicht pruefbare Liegezeit gilt nicht als erfuellt (E10).
  */
@@ -1542,11 +1561,21 @@ export function liegezeitPruefen(karten) {
   return {
     rot: true,
     zeilen: [
-      `Überfällige Karten (${antwort.ueberfaellig.length}) — Regel (CLAUDE.md, Mutationsprüfung): Eine Karte zu `
+      `${ueberfaelligKopf(antwort.ueberfaellig)} — Regel (CLAUDE.md, Mutationsprüfung): Eine Karte zu `
         + `durchgelassenen Überlebenden, die länger als ${LIEGEZEIT_TAGE} Tage offen liegt, sperrt die nächste Veröffentlichung.`,
       ...antwort.ueberfaellig.map((k) => `  #${k.nummer} ${k.titel} — angelegt am ${String(k.angelegt).slice(0, 10)}`),
     ],
   };
+}
+
+/**
+ * Das Unterkommando `liegezeit` beider Treiber (Plan #2414, E6): nur die Frist, ohne Messung und ohne
+ * eine Karte zu schreiben. `pruefen` ist das `liegezeitPruefen` des Treibers, `karten` sein Kartenmodul.
+ */
+export function nurLiegezeit({ betrieb, pruefen, karten }) {
+  if (betrieb.fehler) return { rot: true, zeilen: [betrieb.fehler] };
+  if (betrieb.ohneBoard || betrieb.uebergabe) return { rot: false, zeilen: [liegezeitOhneBoard(betrieb)] };
+  return pruefen(karten);
 }
 
 /** Der Durchlass je Unterkommando und Seite, unversioniert unter `.claude/` (Plan #1528, E11). */
@@ -2007,12 +2036,23 @@ export function laufen(argv, umgebung = {}) {
   const [kommando, seite, ...rest] = argv;
   if (!KOMMANDOS.includes(kommando)) {
     ausgabe(`Unbekanntes Unterkommando '${kommando ?? ''}'. Erlaubt: ${KOMMANDOS.join(', ')}.\n`
-      + `Aufruf: node scripts/mutationspruefung.mjs <${KOMMANDOS.join('|')}> <${SEITEN.join('|')}>\n`);
+      + `Aufruf: ${AUFRUF_SEITE}\n   oder: ${AUFRUF_LIEGEZEIT}\n`);
     return 2;
+  }
+  if (kommando === LIEGEZEIT_KOMMANDO) {
+    if (argv.length > 1) {
+      ausgabe(`Die Liegezeit gilt für beide Seiten und nimmt kein weiteres Argument.\nAufruf: ${AUFRUF_LIEGEZEIT}\n`);
+      return 2;
+    }
+    const { rot, zeilen } = nurLiegezeit({
+      betrieb: boardBetrieb(env), pruefen: liegezeitPruefen, karten: umgebung.karten ?? kartenProzess(wurzel),
+    });
+    ausgabe(`${zeilen.join('\n')}\n`);
+    return rot ? 1 : 0;
   }
   if (!SEITEN.includes(seite)) {
     ausgabe(`Unbekannte Seite '${seite ?? ''}'. Erlaubt: ${SEITEN.join(', ')}.\n`
-      + `Aufruf: node scripts/mutationspruefung.mjs <${KOMMANDOS.join('|')}> <${SEITEN.join('|')}>\n`);
+      + `Aufruf: ${AUFRUF_SEITE}\n`);
     return 2;
   }
   const stufenIndex = rest.indexOf('--stufe');
