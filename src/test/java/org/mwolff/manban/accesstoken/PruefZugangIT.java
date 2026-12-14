@@ -55,6 +55,7 @@ class PruefZugangIT extends AbstractIntegrationTest {
   private static final String TOKEN_HEADER = "X-Kanban-Token";
   private static final String ART = "PRUEFUNG";
   private static final String ITEMS = "/api/kanban/items";
+  private static final String PRUEFKARTE = "Mutations-Überlebende in src/A.java";
   private static final String NICHT_ERLAUBT = "pruefzugang-nicht-erlaubt";
 
   /** Die vier Aufrufe von {@code scripts/mutationskarten.mjs}. */
@@ -143,15 +144,15 @@ class PruefZugangIT extends AbstractIntegrationTest {
   @Test
   void lesenAnlegenUndErgaenzenGehen() throws Exception {
     MockHttpServletResponse anlage =
-        antwort(mitRumpf(post(ITEMS), karte("Überlebende", "eins", "BACKLOG")), pruefung);
+        antwort(mitRumpf(post(ITEMS), karte(PRUEFKARTE, "eins", "BACKLOG")), pruefung);
     assertThat(anlage.getStatus()).isEqualTo(201);
     long id = json.readTree(anlage.getContentAsString()).get("id").asLong();
 
     assertThat(status(get(ITEMS + "/" + id + "/activity"), pruefung)).isEqualTo(200);
-    assertThat(ergaenzen(id, "Überlebende", "eins\nzwei", pruefung)).isEqualTo(200);
+    assertThat(ergaenzen(id, PRUEFKARTE, "eins\nzwei", pruefung)).isEqualTo(200);
 
     JsonNode karte = karteAufBoard("BACKLOG", id);
-    assertThat(karte.get("title").asText()).isEqualTo("Überlebende");
+    assertThat(karte.get("title").asText()).isEqualTo(PRUEFKARTE);
     assertThat(karte.get("body").asText()).isEqualTo("eins\nzwei");
   }
 
@@ -208,17 +209,17 @@ class PruefZugangIT extends AbstractIntegrationTest {
 
   @Test
   void ergaenzenMitAnderemTitelOderOhneTextIstGesperrt() throws Exception {
-    long id = karteAnlegen(boardId, "Bestand");
+    long id = karteAnlegen(boardId, PRUEFKARTE);
     JsonNode vorher = karteAufBoard("BACKLOG", id);
 
     assertThat(ergaenzen(id, "Anderer Titel", "Text", pruefung)).isEqualTo(403);
-    assertThat(ergaenzen(id, "Bestand", "", pruefung)).isEqualTo(403);
-    assertThat(ergaenzen(id, "Bestand", "  \n", pruefung)).isEqualTo(403);
-    assertThat(ergaenzen(id, "Bestand", null, pruefung)).isEqualTo(403);
+    assertThat(ergaenzen(id, PRUEFKARTE, "", pruefung)).isEqualTo(403);
+    assertThat(ergaenzen(id, PRUEFKARTE, "  \n", pruefung)).isEqualTo(403);
+    assertThat(ergaenzen(id, PRUEFKARTE, null, pruefung)).isEqualTo(403);
 
     assertThat(karteAufBoard("BACKLOG", id)).isEqualTo(vorher);
     // Gegenprobe: Das gewöhnliche gebundene Token darf all das weiterhin.
-    assertThat(ergaenzen(id, "Bestand", null, gewoehnlich)).isEqualTo(200);
+    assertThat(ergaenzen(id, PRUEFKARTE, null, gewoehnlich)).isEqualTo(200);
     assertThat(ergaenzen(id, "Anderer Titel", "", gewoehnlich)).isEqualTo(200);
   }
 
@@ -229,14 +230,46 @@ class PruefZugangIT extends AbstractIntegrationTest {
                 "/api/boards/" + boardId + "/cards",
                 owner,
                 json.createObjectNode()
-                    .put("title", "Vorhaben")
+                    .put("title", PRUEFKARTE)
                     .put("type", "EPIC")
                     .put("shortcode", "VOR"))
             .get("id")
             .asLong();
 
-    assertThat(ergaenzen(vorhaben, "Vorhaben", "Text", pruefung)).isEqualTo(403);
-    assertThat(ergaenzen(vorhaben, "Vorhaben", "Text", gewoehnlich)).isEqualTo(200);
+    assertThat(ergaenzen(vorhaben, PRUEFKARTE, "Text", pruefung)).isEqualTo(403);
+    assertThat(ergaenzen(vorhaben, PRUEFKARTE, "Text", gewoehnlich)).isEqualTo(200);
+  }
+
+  /**
+   * Issue #2382: Der Angriff mit einem kompromittierten Zugang der Prüfung. Nach der Freigabe nach
+   * Ready bleibt der Auftrag, wie ihn der Mensch gesehen hat.
+   */
+  @Test
+  void eineFreigegebeneKarteBehaeltIhrenAuftrag() throws Exception {
+    long id = karteAnlegen(boardId, PRUEFKARTE);
+    assertThat(ergaenzen(id, PRUEFKARTE, "Geprüfter Auftrag", pruefung)).isEqualTo(200);
+    MockHttpServletResponse freigabe =
+        antwort(
+            mitRumpf(
+                put(ITEMS + "/" + id + "/move"),
+                json.createObjectNode().put("column", "READY").put("position", 0)),
+            gewoehnlich);
+    assertThat(freigabe.getStatus()).isEqualTo(200);
+
+    assertThat(ergaenzen(id, PRUEFKARTE, "Fremder Auftrag", pruefung)).isEqualTo(403);
+
+    assertThat(karteAufBoard("READY", id).get("body").asText()).isEqualTo("Geprüfter Auftrag");
+  }
+
+  /** Issue #2382: Eine Karte, die nicht aus der Prüfung stammt, ist auch im Backlog gesperrt. */
+  @Test
+  void eineKarteAusserhalbDerPruefungIstGesperrt() throws Exception {
+    long id = karteAnlegen(boardId, "[Plan] Export");
+    JsonNode vorher = karteAufBoard("BACKLOG", id);
+
+    assertThat(ergaenzen(id, "[Plan] Export", "Fremder Auftrag", pruefung)).isEqualTo(403);
+
+    assertThat(karteAufBoard("BACKLOG", id)).isEqualTo(vorher);
   }
 
   // --- Alles andere ist gesperrt ---------------------------------------------------------------
@@ -291,7 +324,7 @@ class PruefZugangIT extends AbstractIntegrationTest {
   /** Die Kopfzeilen des Kits ändern Einstellungen des Projekts; dieser Zugang darf das nicht. */
   @Test
   void dieKopfzeilenDesKitsBleibenOhneWirkung() throws Exception {
-    long id = karteAnlegen(boardId, "Bestand");
+    long id = karteAnlegen(boardId, PRUEFKARTE);
     JsonNode vorher = projekt();
 
     List<MockHttpServletRequestBuilder> aufrufe =
@@ -299,7 +332,7 @@ class PruefZugangIT extends AbstractIntegrationTest {
             get(ITEMS),
             get(ITEMS + "/" + id + "/activity"),
             mitRumpf(post(ITEMS), karte("Neu", "Text", "BACKLOG")),
-            mitRumpf(put(ITEMS + "/" + id), karte("Bestand", "Text", null)));
+            mitRumpf(put(ITEMS + "/" + id), karte(PRUEFKARTE, "Text", null)));
     for (MockHttpServletRequestBuilder aufruf : aufrufe) {
       assertThat(status(mitKopfzeilen(aufruf), pruefung)).isBetween(200, 201);
     }

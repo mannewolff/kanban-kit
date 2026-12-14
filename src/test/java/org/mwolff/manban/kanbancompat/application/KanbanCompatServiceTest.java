@@ -70,6 +70,7 @@ class KanbanCompatServiceTest {
   private static final long PROJECT = 5L;
   private static final Instant LAUF = Instant.parse("2026-10-05T08:58:22.123Z");
   private static final String BACKLOG_KEY = "BACKLOG";
+  private static final String PRUEFKARTE = "Mutations-Überlebende in src/A.java";
 
   private BoardService boardService;
   private CardService cardService;
@@ -1036,43 +1037,124 @@ class KanbanCompatServiceTest {
     return new KanbanPrincipal(1L, 3L, 5L, BOARD, "Build-Dienst", false, false, true);
   }
 
-  /** Issue #2366: Ergänzen heißt, die Beschreibung zu ersetzen und den Titel zu lassen. */
-  @Test
-  void update_mitPruefZugang_ersetztDieBeschreibungBeiGleichemTitel() {
-    when(boardService.listColumns(BOARD)).thenReturn(standardColumns());
-    when(ingest.itemOnBoard(1L, 7L, BOARD)).thenReturn(item(7L, 100L, 42));
-    when(ingest.updateContent(1L, 7L, "T", "neu")).thenReturn(item(7L, 100L, 42));
-
-    KanbanCompatService.Item updated = service.update(pruefung(), 7L, "T", "neu");
-
-    assertThat(updated.id()).isEqualTo(7L);
-    verify(ingest).updateContent(1L, 7L, "T", "neu");
+  private static BoardItemView bestandskarte(String titel, long columnId, @Nullable String status) {
+    return new BoardItemView(7L, 42, titel, "body", columnId, 0, false, null, null, status);
   }
 
-  @ParameterizedTest
-  @CsvSource(
-      value = {"Anderer Titel,neu", "t,neu", "'T ',neu", "T,NULL", "T,''", "T,'  '"},
-      nullValues = "NULL")
-  void update_mitPruefZugang_weistAbweichungAb(String title, @Nullable String body) {
-    when(ingest.itemOnBoard(1L, 7L, BOARD)).thenReturn(item(7L, 100L, 42));
+  private void erwarteAbgewiesen(String titel, @Nullable String body) {
     KanbanPrincipal principal = pruefung();
-
-    assertThatThrownBy(() -> service.update(principal, 7L, title, body))
+    assertThatThrownBy(() -> service.update(principal, 7L, titel, body))
         .isInstanceOf(PruefZugangRegelException.class)
         .extracting(e -> ((PruefZugangRegelException) e).schluessel())
         .isEqualTo("kanbancompat.pruefzugang.ergaenzen");
     verify(ingest, never()).updateContent(anyLong(), anyLong(), any(), any());
   }
 
+  /** Issue #2366: Ergänzen heißt, die Beschreibung zu ersetzen und den Titel zu lassen. */
+  @ParameterizedTest
+  @ValueSource(strings = {PRUEFKARTE, "Abdeckungslücken in src/A.java"})
+  void update_mitPruefZugang_ersetztDieBeschreibungEinerPruefkarteImBacklog(String titel) {
+    BoardItemView bestand = bestandskarte(titel, 100L, BACKLOG_KEY);
+    when(boardService.listColumns(BOARD)).thenReturn(standardColumns());
+    when(labelService.namesByCard(BOARD, List.of(7L)))
+        .thenReturn(Map.of(7L, List.of("bug", "kit:repair")));
+    when(ingest.itemOnBoard(1L, 7L, BOARD)).thenReturn(bestand);
+    when(ingest.updateContent(1L, 7L, titel, "neu")).thenReturn(bestand);
+
+    KanbanCompatService.Item updated = service.update(pruefung(), 7L, titel, "neu");
+
+    assertThat(updated.id()).isEqualTo(7L);
+    verify(ingest).updateContent(1L, 7L, titel, "neu");
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      value = {
+        "Mutations-Überlebende in src/B.java,neu",
+        "'Mutations-Überlebende in src/A.java ',neu",
+        "Mutations-Überlebende in src/A.java,NULL",
+        "Mutations-Überlebende in src/A.java,''",
+        "Mutations-Überlebende in src/A.java,'  '"
+      },
+      nullValues = "NULL")
+  void update_mitPruefZugang_weistAbweichungAb(String title, @Nullable String body) {
+    when(boardService.listColumns(BOARD)).thenReturn(standardColumns());
+    when(ingest.itemOnBoard(1L, 7L, BOARD))
+        .thenReturn(bestandskarte(PRUEFKARTE, 100L, BACKLOG_KEY));
+
+    erwarteAbgewiesen(title, body);
+  }
+
+  /**
+   * Issue #2382: Der Angriff mit einem kompromittierten Zugang der Prüfung — den Auftrag einer
+   * schon freigegebenen Karte ersetzen. Spalte oder Status außerhalb von Backlog sperrt, auch an
+   * einer Karte der Prüfung selbst.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      value = {
+        "101,READY",
+        "100,READY",
+        "101,NULL",
+        "102,IN_PROGRESS",
+        "103,IN_REVIEW",
+        "104,DONE"
+      },
+      nullValues = "NULL")
+  void update_mitPruefZugang_laesstFreigegebeneArbeitUnveraendert(
+      long columnId, @Nullable String status) {
+    when(boardService.listColumns(BOARD)).thenReturn(standardColumns());
+    when(ingest.itemOnBoard(1L, 7L, BOARD)).thenReturn(bestandskarte(PRUEFKARTE, columnId, status));
+
+    erwarteAbgewiesen(PRUEFKARTE, "Fremder Auftrag");
+  }
+
+  /** Issue #2382: Das Freigabe-Label gibt Arbeit schon im Backlog frei. */
+  @ParameterizedTest
+  @ValueSource(strings = {"kit:night", "kit:nightrun"})
+  void update_mitPruefZugang_laesstKarteMitFreigabeLabelUnveraendert(String label) {
+    when(boardService.listColumns(BOARD)).thenReturn(standardColumns());
+    when(labelService.namesByCard(BOARD, List.of(7L)))
+        .thenReturn(Map.of(7L, List.of("bug", label)));
+    when(ingest.itemOnBoard(1L, 7L, BOARD))
+        .thenReturn(bestandskarte(PRUEFKARTE, 100L, BACKLOG_KEY));
+
+    erwarteAbgewiesen(PRUEFKARTE, "Fremder Auftrag");
+  }
+
+  /** Issue #2382: Was die Prüfung nicht selbst anlegt, gehört ihr auch im Backlog nicht. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "[Plan] Export als CSV",
+        "Export als CSV",
+        "Zu Mutations-Überlebende in src/A.java",
+        "[Task] Abdeckungslücken in src/A.java"
+      })
+  void update_mitPruefZugang_laesstKarteOhnePrueftitelUnveraendert(String titel) {
+    when(boardService.listColumns(BOARD)).thenReturn(standardColumns());
+    when(ingest.itemOnBoard(1L, 7L, BOARD)).thenReturn(bestandskarte(titel, 100L, BACKLOG_KEY));
+
+    erwarteAbgewiesen(titel, "Fremder Auftrag");
+  }
+
   @Test
   void update_mitPruefZugang_weistEinVorhabenAb() {
-    when(ingest.itemOnBoard(1L, 8L, BOARD))
-        .thenReturn(new BoardItemView(8L, 43, "T", "body", 100L, 0, true, null, null, null));
-    KanbanPrincipal principal = pruefung();
+    when(boardService.listColumns(BOARD)).thenReturn(standardColumns());
+    when(ingest.itemOnBoard(1L, 7L, BOARD))
+        .thenReturn(new BoardItemView(7L, 43, PRUEFKARTE, "body", 100L, 0, true, null, null, null));
 
-    assertThatThrownBy(() -> service.update(principal, 8L, "T", "neu"))
-        .isInstanceOf(PruefZugangRegelException.class);
-    verify(ingest, never()).updateContent(anyLong(), anyLong(), any(), any());
+    erwarteAbgewiesen(PRUEFKARTE, "neu");
+  }
+
+  /** Gegenprobe zu #2382: Das gewöhnliche gebundene Token schreibt weiterhin an jeder Karte. */
+  @Test
+  void update_mitGewoehnlichemToken_schreibtAuchInReady() {
+    BoardItemView ready = paket(7L, 101L, 42, "READY");
+    when(boardService.listColumns(BOARD)).thenReturn(standardColumns());
+    when(ingest.updateContent(1L, 7L, "T", "neu")).thenReturn(ready);
+
+    assertThat(service.update(bound(), 7L, "T", "neu").column()).isEqualTo("READY");
   }
 
   /** Eine fremde Karte endet mit 404, bevor die Regel etwas über sie verrät. */

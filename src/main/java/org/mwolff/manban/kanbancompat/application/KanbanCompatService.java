@@ -24,6 +24,9 @@ import org.mwolff.manban.card.application.EpicService;
 import org.mwolff.manban.card.application.LabelService;
 import org.mwolff.manban.comment.application.CommentNotFoundException;
 import org.mwolff.manban.comment.application.CommentService;
+import org.mwolff.manban.common.KitNamen;
+import org.mwolff.manban.common.KitNamen.Sache;
+import org.mwolff.manban.common.KitNamen.Schutz;
 import org.mwolff.manban.project.application.BoardQuelle;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -66,6 +69,13 @@ public class KanbanCompatService {
   /** Feste Reihenfolge der Kanban-Spalten-Keys (spiegelt das tbx.mjs-Protokoll). */
   public static final List<String> COLUMNS =
       List.of(BACKLOG, "READY", "IN_PROGRESS", "IN_REVIEW", DONE);
+
+  /**
+   * Titelanfänge der Karten, die die Prüfung im Build-Dienst anlegt; dieselben Texte wie {@code
+   * titelPraefix} in {@code scripts/mutationskarten.mjs}.
+   */
+  private static final List<String> PRUEFKARTEN_TITEL =
+      List.of("Mutations-Überlebende in ", "Abdeckungslücken in ");
 
   private final BoardService boardService;
   private final CardService cardService;
@@ -374,11 +384,11 @@ public class KanbanCompatService {
    * gebundenen Boards. Karten anderer Boards sind über {@code requireOnBoard} ausgeschlossen und
    * antworten mit 404.
    *
-   * <p>Der Zugang der Prüfung darf nur ergänzen (Issue #2366, Plan #2363 E8) — siehe {@link
-   * #pruefeNurErgaenzt}.
+   * <p>Der Zugang der Prüfung darf nur ergänzen (Issue #2366, Plan #2363 E8), und das nur an nicht
+   * freigegebenen Prüfkarten im Backlog (Issue #2382) — siehe {@link #pruefeNurErgaenzt}.
    *
    * @throws PruefZugangRegelException der Zugang der Prüfung schreibt mehr als die Beschreibung
-   *     einer Karte (403)
+   *     einer nicht freigegebenen Prüfkarte (403)
    */
   @Transactional
   public Item update(KanbanPrincipal principal, long cardId, String title, @Nullable String body) {
@@ -386,7 +396,8 @@ public class KanbanCompatService {
     ingest.requireOnBoard(principal.userId(), cardId, boardId);
     pruefeSchreibbar(boardId);
     if (principal.pruefZugang()) {
-      pruefeNurErgaenzt(ingest.itemOnBoard(principal.userId(), cardId, boardId), title, body);
+      pruefeNurErgaenzt(
+          boardId, ingest.itemOnBoard(principal.userId(), cardId, boardId), title, body);
     }
     return item(boardId, ingest.updateContent(principal.userId(), cardId, title, body));
   }
@@ -395,12 +406,36 @@ public class KanbanCompatService {
    * Die Grenze des Zugangs der Prüfung beim Schreiben: Titel wie im Bestand, Text in {@code body},
    * kein Vorhaben. Sie steht hier und nicht im Controller, weil sie den Bestand braucht und in der
    * Transaktion des Schreibens laufen muss.
+   *
+   * <p>Die Beschreibung einer Karte ist der Auftrag, den ein Sprachmodell nach der Freigabe
+   * ausführt. Darum erreicht dieser Zugang nur Karten, die er mit demselben Inhalt auch selbst
+   * anlegen könnte: eine Prüfkarte im Backlog ohne Freigabe-Label (Issue #2382).
    */
-  private static void pruefeNurErgaenzt(
-      BoardItemView bestand, String title, @Nullable String body) {
-    if (bestand.epic() || !bestand.title().equals(title) || body == null || body.isBlank()) {
+  private void pruefeNurErgaenzt(
+      long boardId, BoardItemView bestand, String title, @Nullable String body) {
+    if (bestand.epic()
+        || !bestand.title().equals(title)
+        || body == null
+        || body.isBlank()
+        || PRUEFKARTEN_TITEL.stream().noneMatch(title::startsWith)
+        || istFreigegeben(boardId, bestand)) {
       throw PruefZugangRegelException.ergaenzen();
     }
+  }
+
+  /**
+   * Ob ein Mensch die Karte schon freigegeben hat: Sie liegt nicht mehr im Backlog, oder sie trägt
+   * ein Label, das nur ein Mensch setzt, weil es Arbeit freigibt ({@link Schutz#NUR_MENSCH_SETZT}).
+   */
+  private boolean istFreigegeben(long boardId, BoardItemView karte) {
+    return !BACKLOG.equals(key(karte, nameByColumn(boardId)))
+        || labelService
+            .namesByCard(boardId, List.of(karte.id()))
+            .getOrDefault(karte.id(), List.of())
+            .stream()
+            .flatMap(name -> KitNamen.STANDARD.sache(name).stream())
+            .map(Sache::schutz)
+            .anyMatch(Schutz.NUR_MENSCH_SETZT::equals);
   }
 
   /**

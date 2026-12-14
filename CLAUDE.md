@@ -202,8 +202,9 @@ Kit-Kopie ist; nach „Verhältnis der Guides“ hat sie Vorrang vor W3. Im Einz
   getrennt. Ab 80 % läuft die Veröffentlichung durch, darunter sperrt sie. Der Backend-Vollauf urteilt
   mit derselben Sperrschwelle; der Frontend-Vollauf bleibt ein Handlauf mit 80 % je Ausschnitt.
 - **Karten:** Lässt ein Lauf Überlebende durch, entsteht je Datei eine Karte
-  `Mutations-Überlebende in <Pfad>` im Backlog, die alle Stellen aufzählt; eine offene Karte derselben
-  Datei wird ergänzt, ihr Anlagedatum bleibt. Der Frontend-Vollauf legt keine Karten an. Das gilt für
+  `Mutations-Überlebende in <Pfad>` im Backlog, die alle Stellen aufzählt; eine noch nicht
+  freigegebene Karte derselben Datei wird ergänzt, ihr Anlagedatum bleibt. Ist sie freigegeben, kommen neue
+  Stellen auf eine neue Karte (Issue #2382). Der Frontend-Vollauf legt keine Karten an. Das gilt für
   jeden grünen Lauf des Treibers, auch für einen Handlauf.
 - **Liegezeit 7 Tage:** Liegt eine solche Karte länger als 7 Tage offen, sperrt sie die nächste
   Veröffentlichung; die Meldung nennt Karte und Regel.

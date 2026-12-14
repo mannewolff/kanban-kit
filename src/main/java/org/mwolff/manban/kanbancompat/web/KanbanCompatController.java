@@ -258,8 +258,9 @@ class KanbanCompatController {
               + " leerer body löscht sie. Alle übrigen Felder — Vorhaben, Fälligkeit, Labels,"
               + " Herkunft — bleiben unangetastet. Der Zugang der Prüfung im Build-Dienst"
               + " (art=PRUEFUNG) darf nur ergänzen: title muss dem bestehenden Titel gleichen,"
-              + " body muss Text enthalten, und ein Vorhaben ist ausgenommen; sonst antwortet der"
-              + " Aufruf mit 403. "
+              + " body muss Text enthalten, und ein Vorhaben ist ausgenommen. Er erreicht nur"
+              + " Karten der Prüfung („Mutations-Überlebende in …“, „Abdeckungslücken in …“) im"
+              + " Backlog ohne Freigabe-Label; sonst antwortet der Aufruf mit 403. "
               + TOKEN_BINDUNG)
   @ApiResponse(responseCode = "200", description = "Die Karte nach der Änderung.")
   @ApiResponse(
@@ -272,8 +273,9 @@ class KanbanCompatController {
   @ApiResponse(
       responseCode = "403",
       description =
-          "Der Zugang der Prüfung ändert den Titel, lässt body ohne Text oder trifft ein Vorhaben,"
-              + " oder die Rolle reicht nicht zum Bearbeiten.",
+          "Der Zugang der Prüfung ändert den Titel, lässt body ohne Text, trifft ein Vorhaben, eine"
+              + " schon freigegebene Karte oder eine, die nicht aus der Prüfung stammt, oder die"
+              + " Rolle reicht nicht zum Bearbeiten.",
       content =
           @Content(
               mediaType = ApiSchemas.PROBLEM_JSON,

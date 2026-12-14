@@ -196,8 +196,8 @@ wird erst unter der Sperrschwelle von 80 %. Die Änderungsprüfung zählt nur ih
 gegenüber dem Anker geänderten Zeilen und in Klassen, deren prüfender Test sich geändert hat — dort ohne
 die Stellen, die schon im letzten Vollauf überlebten. Überlebende außerhalb erscheinen nur als Zahl. Der
 Vollauf urteilt über alle Mutanten der Seite mit derselben Sperrschwelle. Lässt ein Lauf Überlebende
-durch, entsteht je Datei eine Karte `Mutations-Überlebende in <Pfad>` im Backlog (eine offene wird
-ergänzt); liegt eine solche Karte länger als 7 Tage offen, sperrt sie die nächste Veröffentlichung.
+durch, entsteht je Datei eine Karte `Mutations-Überlebende in <Pfad>` im Backlog (eine noch nicht
+freigegebene wird ergänzt); liegt eine solche Karte länger als 7 Tage offen, sperrt sie die nächste Veröffentlichung.
 Der Vollauf prüft diese Liegezeit bei jedem Lauf für beide Seiten. `--incremental` wird nirgends benutzt — der Vollauf darf nicht auf gespeicherten Urteilen ruhen.
 Findet die Änderungsprüfung für einen geänderten Test keine Quelle (Name, letzter Vollauf oder
 [`scripts/mutationszuordnung.json`](scripts/mutationszuordnung.json)), weicht sie im Backend auf die
