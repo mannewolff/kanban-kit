@@ -62,9 +62,9 @@ function schreiben(wurzel, pfad, inhalt) {
 /**
  * Fährt den Job über die drei Artefakte. `dateien` legt je Job Durchlassdateien hinein, `rot` nennt
  * rote Kommandos, `messungen` je Kommando abweichende Felder, `karten` antwortet für das Board,
- * `vorher(ordner, wurzel)` verändert den Aufbau.
+ * `vorher(ordner, wurzel)` verändert den Aufbau, `wort` beschränkt den Lauf auf eine Prüfung.
  */
-function fahren(t, { dateien = {}, rot = [], messungen = {}, karten = jedeKarte, vorher = () => {} } = {}) {
+function fahren(t, { dateien = {}, rot = [], messungen = {}, karten = jedeKarte, vorher = () => {}, wort } = {}) {
   const basis = mkdtempSync(join(tmpdir(), 'ci-board-'));
   t.after(() => rmSync(basis, { recursive: true, force: true }));
   const ordner = join(basis, 'artefakte');
@@ -85,7 +85,7 @@ function fahren(t, { dateien = {}, rot = [], messungen = {}, karten = jedeKarte,
   vorher(ordner, wurzel);
   const auftraege = [];
   let text = '';
-  const exit = laufen([ordner], {
+  const exit = laufen(wort === undefined ? [ordner] : [ordner, wort], {
     wurzel,
     ausgabe: (stueck) => { text += stueck; },
     jetzt: () => JETZT,
@@ -208,8 +208,62 @@ test('ist das Ergebnis nicht schreibbar, ist der Lauf rot', (t) => {
   assert.match(text, /nicht schreiben/);
 });
 
+// --- Eine einzelne Prüfung aus ci.yml (Issue #2424) ------------------------------------------------
+
+/** Wie in ci.yml: ein Artefakt ohne `pruefergebnis.json`, denn die grüne Messung hat der Job schon verlangt. */
+const einzeln = (t, wort, dateien, optionen = {}) => fahren(t, {
+  wort,
+  dateien,
+  vorher: (ordner) => {
+    for (const { job } of PRUEFUNGEN) {
+      if (dateien[job]) rmSync(join(ordner, `pruefergebnis-${job}`, dirname(ERGEBNIS_PFAD)), { recursive: true, force: true });
+      else rmSync(join(ordner, `pruefergebnis-${job}`), { recursive: true, force: true });
+    }
+  },
+  ...optionen,
+});
+
+test('einzeln: Liegezeit und Karten nur der genannten Prüfung', (t) => {
+  const faelle = [['abdeckung', ABDECKUNG, { backend: ALLES.backend }], ['vollauf', VOLLAUF, { 'mutation-backend': ALLES['mutation-backend'] }]];
+  for (const [wort, kommando, dateien] of faelle) {
+    const { exit, text, auftraege, block } = einzeln(t, wort, dateien);
+    assert.equal(exit, 0, text);
+    assert.deepEqual(auftraege.map((a) => a.auftrag), ['liegezeit', 'schreiben'], wort);
+    assert.deepEqual(block, [`gelaufen: ${kommando} → gruen`]);
+  }
+});
+
+test('einzeln: ohne Durchlass bleibt es bei der Liegezeit, eine überfällige Karte sperrt', (t) => {
+  for (const [wort, job] of [['abdeckung', 'backend'], ['vollauf', 'mutation-backend']]) {
+    const leer = { [job]: { 'target/bericht.xml': '<x/>' } };
+    const gruen = einzeln(t, wort, leer);
+    assert.equal(gruen.exit, 0, gruen.text);
+    assert.deepEqual(gruen.auftraege.map((a) => a.auftrag), ['liegezeit']);
+    const rot = einzeln(t, wort, leer, {
+      karten: () => ({ ueberfaellig: [{ nummer: 7, titel: 'alt', angelegt: '2026-12-01T00:00:00Z' }] }),
+    });
+    assert.equal(rot.exit, 1, wort);
+    assert.match(rot.text, /Überfällige Karten \(1\)/);
+  }
+});
+
+test('einzeln: ein fehlendes Artefakt ist rot und kein „nichts durchgelassen“', (t) => {
+  const { exit, text, geschrieben } = einzeln(t, 'vollauf', { backend: ALLES.backend });
+  assert.equal(exit, 1);
+  assert.match(text, /Ergebnis der Messung fehlt: pruefergebnis-mutation-backend/);
+  assert.deepEqual(geschrieben, []);
+});
+
+test('Angriff, einzeln: gefälschte Ergebnisdaten erreichen das Board nicht', (t) => {
+  const { exit, geschrieben } = einzeln(t, 'vollauf', {
+    'mutation-backend': { [MUTATION_PFAD]: { 'vollauf backend': mutation({ stellen: [{ ...STELLE, datei: '.github/workflows/ci.yml' }] }) } },
+  });
+  assert.equal(exit, 1);
+  assert.deepEqual(geschrieben, []);
+});
+
 test('ohne Ordner oder ohne lesbaren Stand: Exit 1, und das Board wird nicht gefragt', () => {
-  for (const [argv, status] of [[[], 0], [['a', 'b'], 0], [['a'], 128]]) {
+  for (const [argv, status] of [[[], 0], [['a', 'b'], 0], [['a', 'aenderung'], 0], [['a', 'vollauf', 'c'], 0], [['a'], 128]]) {
     let text = '';
     const exit = laufen(argv, {
       ausgabe: (s) => { text += s; }, git: () => ({ status, stdout: '' }), karten: () => assert.fail('kein Auftrag ans Board'),

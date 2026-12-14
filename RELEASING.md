@@ -177,10 +177,10 @@ startet [deploy.yml](.github/workflows/deploy.yml) — beides wie bei einem Rele
 Hotfix derselben Version bzw. gegen `vX.Y.Z` ab; ein reguläres Release übergeht die Hotfix-Tags.
 Ein späteres `patch`/`minor`/`major` legt den Zusatz ab.
 
-**Verkürzt geprüft.** Der Pull Request aus einem Zweig `hotfix/…` prüft in den Jobs „Backend (mvn
-verify)“ und „Backend (PIT Mutation, …)“ nicht voll, sondern mit
-`node .claude/kit/checks.mjs run --stage push --hotfix` — unter denselben Job-Namen, weil das
-Ruleset von `production` genau diese Namen verlangt (siehe [docs/betrieb.md](docs/betrieb.md)).
+**Verkürzt geprüft.** Der Pull Request aus einem Zweig `hotfix/…` prüft das Backend nicht voll, sondern im
+Job „Messung – Backend (mvn verify)“ mit `node .claude/kit/checks.mjs run --stage push --hotfix`. Das
+Ergebnis melden „Backend (mvn verify)“ und „Backend (PIT Mutation, …)“ unter denselben Namen wie sonst, weil
+das Ruleset von `production` genau diese verlangt (siehe [docs/betrieb.md](docs/betrieb.md)).
 Der Vermerk im Changelog hält fest, dass dieser Stand nicht die volle Prüfung gesehen hat; der Fix
 gehört danach regulär nach `main`.
 

@@ -2,14 +2,17 @@
 /**
  * ci-board.mjs — Liegezeit und Karten der vollen Pruefung im Build-Dienst (Issue #2384).
  *
- * Nutzung: node scripts/ci-board.mjs <ordner>
+ * Nutzung: node scripts/ci-board.mjs <ordner> [abdeckung|vollauf]
  *
  * `<ordner>` ist das Ziel von `actions/download-artifact`, darin je Artefakt ein Unterordner
- * `pruefergebnis-<job>`. Gestartet wird das Skript nur vom Job `board` in pruefung.yml.
+ * `pruefergebnis-<job>`. Ohne zweites Argument startet es der Job `board` in pruefung.yml fuer alle Pruefungen.
+ * Mit ihm starten es die Jobs `backend` und `mutation` in ci.yml fuer genau eine (Issue #2424): Sie laufen nur
+ * nach einer gruenen Messung weiter, darum gilt die Pruefung als gruen, und das Artefakt traegt kein
+ * `pruefergebnis.json`. Fehlt sein Ordner, ist der Lauf rot.
  *
  * Die Pruefungen starten Code fremder Abhaengigkeiten (Maven-Plugins, npm-Pakete, Tests), und der
  * liest jede Umgebung, die sein Lauf hat. Darum bekommt kein Job mit einer Pruefung das Board-Token.
- * Es gibt nur diesen einen Job damit, und fuer ihn gilt:
+ * Nur ein Job, der dieses Skript startet, hat es, und fuer ihn gilt:
  *
  * 1. Er fuehrt nur versionierte Skripte aus, die allein eingebaute Module von Node nutzen. Er
  *    installiert, baut und testet nichts.
@@ -29,7 +32,7 @@
  * Ergebnis eines Jobs, ist der Lauf rot, aber ohne Zeile `Verursacher`: Die Ursache liegt dort.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -48,6 +51,9 @@ import {
   kartenSchreiben as mutationSchreiben,
   liegezeitPruefen as mutationLiegezeit,
 } from './mutationspruefung.mjs';
+
+/** Die Pruefungen, die ci.yml einzeln uebergibt, unter dem Wort der Kommandozeile. */
+const EINZELN = new Map(PRUEFUNGEN.filter((p) => ['abdeckung', 'vollauf'].includes(p.art)).map((p) => [p.art, p]));
 
 const STELLEN_HOECHSTENS = 5000;
 const ERSETZUNG_LAENGE = 2000;
@@ -207,6 +213,13 @@ function quellenLesen(ordner, stand, melden) {
   }));
 }
 
+/** Wie `quellenLesen` fuer eine einzelne Pruefung, deren gruene Messung der Workflow schon verlangt hat. */
+function einzelneQuelle(ordner, { job, kommando }, melden) {
+  if (existsSync(join(ordner, `pruefergebnis-${job}`))) return new Map([[job, new Map([[kommando, { kommando, urteil: 'gruen' }]])]]);
+  melden(`Das Ergebnis der Messung fehlt: pruefergebnis-${job}.`);
+  return new Map([[job, null]]);
+}
+
 /** Die Durchlassdateien aus den Eintraegen, in der Form, in der auch die Treiber sie schreiben. */
 function durchlassdateien(ergebnisse) {
   const dateien = {};
@@ -265,11 +278,12 @@ export function laufen(argv, umgebung = {}) {
   const datum = new Date((umgebung.jetzt ?? Date.now)()).toISOString();
   const melden = (...zeilen) => { if (zeilen.length > 0) ausgabe(`${zeilen.join('\n')}\n`); };
 
-  if (argv.length !== 1) {
-    melden('Aufruf: node scripts/ci-board.mjs <ordner> — <ordner> enthält die Artefakte pruefergebnis-<job>.');
+  const [ordner, wort] = argv;
+  const einzelne = EINZELN.get(wort);
+  if (argv.length < 1 || argv.length > 2 || (wort !== undefined && !einzelne)) {
+    melden(`Aufruf: node scripts/ci-board.mjs <ordner> [${[...EINZELN.keys()].join('|')}] — <ordner> enthält die Artefakte pruefergebnis-<job>.`);
     return 1;
   }
-  const [ordner] = argv;
   let grundlage;
   try {
     grundlage = standUndBestand(git);
@@ -278,10 +292,10 @@ export function laufen(argv, umgebung = {}) {
     return 1;
   }
 
-  const quellen = quellenLesen(ordner, grundlage.stand, melden);
+  const quellen = einzelne ? einzelneQuelle(ordner, einzelne, melden) : quellenLesen(ordner, grundlage.stand, melden);
   const liegezeit = { abdeckung: einmal(() => abdeckungLiegezeit(karten)), mutation: einmal(() => mutationLiegezeit(karten)) };
   // Nacheinander: Aenderungspruefung und Vollauf schreiben Karten zu denselben Dateien.
-  const ergebnisse = PRUEFUNGEN.map((pruefung) => pruefungFahren(
+  const ergebnisse = (einzelne ? [einzelne] : PRUEFUNGEN).map((pruefung) => pruefungFahren(
     pruefung, quellen.get(pruefung.job)?.get(pruefung.kommando), { ...grundlage, ordner, karten, datum, liegezeit, melden },
   ));
   const lauf = (umgebung.env ?? process.env).GITHUB_RUN_ID ?? null;

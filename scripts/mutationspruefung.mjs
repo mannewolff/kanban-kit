@@ -39,7 +39,7 @@
  *    ueberfaellige Karte faerben den Lauf rot. Bei Durchlass endet die Ausgabe mit dem Block fuer
  *    den Abschlussbericht von `push main`, derselbe Inhalt steht in `.claude/mutationsdurchlass.json`.
  *    Ausnahmen regelt `boardBetrieb`: ohne Board in Pull Requests (Issue #2365) und die Uebergabe an
- *    den Job `board` auf dem Pruefzweig (Issue #2384).
+ *    den Job mit dem Board-Token (Issue #2384, #2424).
  * 5. Fehlt im Build-Dienst bei `aenderung backend` die Gedaechtnisdatei, traegt kein
  *    Altlast-Vermerk (`vermerkeGelten`, Issue #2365).
  *
@@ -1368,11 +1368,19 @@ const OHNE_BOARD_TEXT = 'nicht geprüft, Lauf ohne Board-Zugang';
 /** Der Pruefzweig des Kits, mit und ohne Rechnernamen; dieselben Muster stehen in pruefung.yml. */
 const PRUEFZWEIG = /^kit-pruefung(?:-[^/]*)?$/;
 
+/** Ob der Workflow nach diesem Lauf einen Job mit dem Board-Token startet. */
+function mitBoardJob({ GITHUB_ACTIONS, GITHUB_EVENT_NAME, GITHUB_REF_NAME, GITHUB_HEAD_REF, GITHUB_BASE_REF }) {
+  if (GITHUB_ACTIONS !== 'true') return false;
+  if (GITHUB_EVENT_NAME === 'push') return GITHUB_REF_NAME === 'main' || PRUEFZWEIG.test(GITHUB_REF_NAME ?? '');
+  return GITHUB_EVENT_NAME === 'pull_request' && GITHUB_HEAD_REF === 'main' && GITHUB_BASE_REF === 'production';
+}
+
 /**
  * `PRUEFUNG_BOARD_UEBERGABE=1` (Issue #2384): Der Lauf misst und urteilt an den Schwellen, ans Board
  * geht er nicht. Er startet fremden Build- und Testcode und bekommt darum kein Token; Liegezeit und
- * Karten uebernimmt der Job `board` (`scripts/ci-board.mjs`) aus der Durchlassdatei. Das gilt nur auf
- * dem Pruefzweig, denn nur dort gibt es diesen Job. Ein Token in der Umgebung ist ein Fehler.
+ * Karten uebernimmt ein eigener Job mit `scripts/ci-board.mjs` aus der Durchlassdatei. Das gilt nur, wo es
+ * diesen Job gibt: auf dem Pruefzweig (pruefung.yml), auf `main` und im Release-PR `main` -> `production`
+ * (ci.yml, Issue #2424). Ein Token in der Umgebung ist ein Fehler.
  */
 function uebergabeBetrieb(env) {
   const fehler = (grund) => ({ ohneBoard: false, fehler: `${grund} Geprüft wurde deshalb nichts.` });
@@ -1380,10 +1388,12 @@ function uebergabeBetrieb(env) {
     return fehler(`PRUEFUNG_BOARD_UEBERGABE='${env.PRUEFUNG_BOARD_UEBERGABE}' ist ungültig — erlaubt ist nur 1.`);
   }
   if (env.PRUEFUNG_OHNE_BOARD) return fehler('PRUEFUNG_BOARD_UEBERGABE und PRUEFUNG_OHNE_BOARD schließen sich aus.');
-  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_EVENT_NAME !== 'push' || !PRUEFZWEIG.test(env.GITHUB_REF_NAME ?? '')) {
-    return fehler('PRUEFUNG_BOARD_UEBERGABE=1 gilt nur beim Push auf den Prüfzweig bei GitHub, hier: '
+  if (!mitBoardJob(env)) {
+    return fehler('PRUEFUNG_BOARD_UEBERGABE=1 gilt nur bei GitHub beim Push auf den Prüfzweig oder main und im '
+      + 'Pull Request von main nach production, hier: '
       + `GITHUB_ACTIONS='${env.GITHUB_ACTIONS ?? ''}', GITHUB_EVENT_NAME='${env.GITHUB_EVENT_NAME ?? ''}', `
-      + `GITHUB_REF_NAME='${env.GITHUB_REF_NAME ?? ''}'.`);
+      + `GITHUB_REF_NAME='${env.GITHUB_REF_NAME ?? ''}', GITHUB_HEAD_REF='${env.GITHUB_HEAD_REF ?? ''}', `
+      + `GITHUB_BASE_REF='${env.GITHUB_BASE_REF ?? ''}'.`);
   }
   if (env.TBX_TOKEN) return fehler('TBX_TOKEN ist gesetzt, obwohl dieser Lauf fremden Code startet und das Board dem Job board überlässt.');
   return { ohneBoard: false, uebergabe: true, fehler: null };

@@ -29,10 +29,10 @@ function schritte(jobzeilen) {
 }
 
 const TREIBER = /run:\s*node scripts\/abdeckungspruefung\.mjs\s*$/m;
-// Das Token nur beim Push auf main und im Release-PR main → production aus diesem Repository
-// (Issue #2367, E5). Welche Läufe die Bedingung wirklich trifft, rechnet ci-ausloeser.test.mjs nach.
-const TOKEN_ZEILE = "          TBX_TOKEN: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && secrets.KANBAN_KIT_TOKEN || '' }}";
-const OHNE_BEDINGUNG = '          TBX_TOKEN: ${{ secrets.KANBAN_KIT_TOKEN }}';
+// Der Treiber startet fremden Code und bekommt darum kein Token (Issue #2424). Die Übergabe gilt beim Push
+// auf main und im Release-PR main → production aus diesem Repository (Issue #2367, E5). Welche Läufe die Bedingung wirklich trifft, rechnet ci-ausloeser.test.mjs nach.
+const UEBERGABE_ZEILE = "          PRUEFUNG_BOARD_UEBERGABE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}";
+const OHNE_BEDINGUNG = "          PRUEFUNG_BOARD_UEBERGABE: '1'";
 const VERIFY = /run:\s*mvn -B verify\s*$/m;
 const NUR_AUSSERHALB_HOTFIX = /^\s+if:\s*env\.HOTFIX != 'true'\s*$/m;
 const NODE = /uses:\s*actions\/setup-node@/;
@@ -40,13 +40,14 @@ const BEDINGT = /^\s+if:/m;
 
 /** Befunde zum Job `backend`; leer, wenn er der Regel folgt. */
 function befunde(yaml) {
-  const job = jobZeilen(yaml, 'backend');
-  if (!job.length) return ['Job backend fehlt'];
+  const job = jobZeilen(yaml, 'backend-messung');
+  if (!job.length) return ['Job backend-messung fehlt'];
   const liste = schritte(job);
   const treiber = liste.findIndex((s) => TREIBER.test(s));
   if (treiber < 0) return ['kein Schritt startet den Treiber'];
   const out = [];
-  if (!liste[treiber].split('\n').includes(TOKEN_ZEILE)) out.push('Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN mit der Bedingung aus E5');
+  if (!liste[treiber].split('\n').includes(UEBERGABE_ZEILE)) out.push('Treiber-Schritt übergibt nicht unter der Bedingung aus E5 an den Job mit dem Board-Token');
+  if (job.some((z) => /TBX_TOKEN|secrets/.test(z))) out.push('Job backend-messung bekommt ein Secret');
   if (!NUR_AUSSERHALB_HOTFIX.test(liste[treiber])) out.push('Treiber-Schritt läuft nicht nur außerhalb des Hotfix');
   const verify = liste.findIndex((s) => VERIFY.test(s));
   if (verify < 0 || verify > treiber) out.push('Treiber läuft nicht nach mvn -B verify');
@@ -63,15 +64,15 @@ const TREIBER_SCHRITT = [
   '      - name: Abdeckungsprüfung',
   "        if: env.HOTFIX != 'true'",
   '        env:',
-  TOKEN_ZEILE,
+  UEBERGABE_ZEILE,
   '        run: node scripts/abdeckungspruefung.mjs',
 ].join('\n');
 
 function jobMit(...liste) {
-  return `jobs:\n  backend:\n    name: Backend (mvn verify)\n    steps:\n${liste.join('\n')}\n`;
+  return `jobs:\n  backend-messung:\n    name: Messung – Backend (mvn verify)\n    steps:\n${liste.join('\n')}\n`;
 }
 
-test('Job backend fährt den Treiber nach mvn -B verify, mit Token und außerhalb des Hotfix', () => {
+test('Job backend-messung fährt den Treiber nach mvn -B verify, mit Übergabe, ohne Secret und außerhalb des Hotfix', () => {
   assert.deepEqual(befunde(yaml), []);
 });
 
@@ -95,27 +96,27 @@ test('rot, wenn der Treiber vor mvn -B verify läuft', () => {
   );
 });
 
-test('rot, wenn der Treiber-Schritt kein TBX_TOKEN bekommt', () => {
-  const ohne = TREIBER_SCHRITT.replace(TOKEN_ZEILE, '          FOO: bar');
+test('rot, wenn der Treiber-Schritt nicht übergibt', () => {
+  const ohne = TREIBER_SCHRITT.replace(UEBERGABE_ZEILE, '          FOO: bar');
   assert.deepEqual(
     befunde(jobMit(MVN_SCHRITT, NODE_SCHRITT, ohne)),
-    ['Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN mit der Bedingung aus E5'],
+    ['Treiber-Schritt übergibt nicht unter der Bedingung aus E5 an den Job mit dem Board-Token'],
   );
 });
 
-test('rot, wenn das Token aus einem anderen Secret kommt', () => {
-  const fremd = TREIBER_SCHRITT.replace('KANBAN_KIT_TOKEN', 'KANBAN_SONAR_TOKEN');
+test('rot, wenn der Job ein Secret bekommt', () => {
+  const fremd = TREIBER_SCHRITT.replace(UEBERGABE_ZEILE, (z) => `${z}\n          TBX_TOKEN: \${{ secrets.KANBAN_KIT_TOKEN }}`);
   assert.deepEqual(
     befunde(jobMit(MVN_SCHRITT, NODE_SCHRITT, fremd)),
-    ['Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN mit der Bedingung aus E5'],
+    ['Job backend-messung bekommt ein Secret'],
   );
 });
 
-test('rot, wenn das Token ohne Bedingung dasteht', () => {
-  const offen = TREIBER_SCHRITT.replace(TOKEN_ZEILE, () => OHNE_BEDINGUNG);
+test('rot, wenn die Übergabe ohne Bedingung dasteht', () => {
+  const offen = TREIBER_SCHRITT.replace(UEBERGABE_ZEILE, () => OHNE_BEDINGUNG);
   assert.deepEqual(
     befunde(jobMit(MVN_SCHRITT, NODE_SCHRITT, offen)),
-    ['Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN mit der Bedingung aus E5'],
+    ['Treiber-Schritt übergibt nicht unter der Bedingung aus E5 an den Job mit dem Board-Token'],
   );
 });
 
@@ -135,8 +136,8 @@ test('rot, wenn Node weiter nur für den Hotfix eingerichtet wird', () => {
   );
 });
 
-test('rot, wenn der Job backend fehlt', () => {
-  assert.deepEqual(befunde('jobs:\n  frontend:\n    steps: []\n'), ['Job backend fehlt']);
+test('rot, wenn der Job backend-messung fehlt', () => {
+  assert.deepEqual(befunde('jobs:\n  frontend:\n    steps: []\n'), ['Job backend-messung fehlt']);
 });
 
 test('die pom.xml trägt die harte Grenze nicht mehr, den Bericht weiterhin', () => {

@@ -12,6 +12,15 @@ on:
 # am Schritt und nicht in `env:` des Workflows, weil jeder fruehere Schritt ueber GITHUB_ENV eine
 # Umgebungsvariable umsetzen kann, auch Code aus dem Pull Request.
 #
+# Kein Job mit dem Board-Token startet fremden Code (Issue #2424): Maven-Plugins und Tests erben die Umgebung
+# ihres Schritts, und was sie im Arbeitsordner aendern, gilt fuer jeden spaeteren Schritt desselben Jobs. Darum
+# misst ein eigener Job (`backend-messung`, `mutation-messung`) ohne Token und uebergibt seine Ergebnisse als
+# Artefakt (`PRUEFUNG_BOARD_UEBERGABE`). Der Job danach (`backend`, `mutation`) verlangt die gruene Messung, prueft
+# die Liegezeit und schreibt die Karten mit `scripts/ci-board.mjs`: keine Installation, kein Bau, kein Test, kein
+# Cache. Er traegt den Namen, den das Ruleset von `production` verlangt; so sperren Messung und Liegezeit beide.
+# `always()` gehoert dazu: Ohne es wuerde er nach einer roten oder abgebrochenen Messung uebersprungen, und das
+# wertet GitHub als bestanden. Das Protokoll der Messung nennt ihn wie in pruefung.yml „Job board“.
+#
 # Uebertragungszweige (E14): Auf `transfer/…` legt das Kit fertige, ungepruefte Karten ab, und es
 # uebertraegt nur, wenn kein Workflow darauf anspringt. Darum schliesst jeder Job sie als Quellzweig
 # aus, als reine Und-Bedingung, denn nur die liest das Kit. scripts/ci-ausloeser.test.mjs haelt
@@ -23,8 +32,8 @@ on:
 # Pull Request bleibt gesperrt (Issue #2383). Die Bedingung im Namen und die in `if` gehoeren
 # zusammen; laesst ein Job einen weiteren Zweig aus, muss auch sein Name ihn nennen.
 #
-# Hotfix (Issue #1975): Ein Pull Request aus einem Zweig `hotfix/…` prueft in `backend` und
-# `mutation` verkuerzt mit `node .claude/kit/checks.mjs run --stage push --hotfix` statt voll. Die
+# Hotfix (Issue #1975): Ein Pull Request aus einem Zweig `hotfix/…` prueft in `backend-messung` und
+# `mutation-messung` verkuerzt mit `node .claude/kit/checks.mjs run --stage push --hotfix` statt voll. Die
 # Job-Namen bleiben, weil das Ruleset von `production` genau diese Namen verlangt
 # (docs/betrieb.md). Die uebrigen Jobs laufen fuer einen Hotfix unveraendert. Siehe RELEASING.md,
 # Abschnitt `hotfix production`.
@@ -32,8 +41,8 @@ env:
   HOTFIX: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'hotfix/') }}
 
 jobs:
-  backend:
-    name: ${{ (startsWith(github.head_ref, 'sicherung/') || startsWith(github.head_ref, 'transfer/')) && 'Ungeprüft – ' || '' }}Backend (mvn verify)
+  backend-messung:
+    name: Messung – Backend (mvn verify)
     if: ${{ !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     steps:
@@ -52,27 +61,71 @@ jobs:
         with:
           node-version: '22'
       # Abdeckungspruefung (Issue #2066, Plan #2062, E8): Derselbe Treiber wie bei `push main` urteilt
-      # ueber den Bericht aus `mvn -B verify` — darum im selben Job — mit denselben Schwellen fuer
-      # Gesamtstand und Liegezeit. Die Bedingung ueber geaenderte Zeilen greift hier nicht: Auf `main`
-      # ist der Anker `HEAD`, und im Pull Request ist `origin/main` im flachen Checkout nicht
-      # aufloesbar. Ein Hotfix faehrt den Treiber ueber `buildChecks` mit.
-      - name: Abdeckungsprüfung (Gesamtstand, Liegezeit 7 Tage)
+      # ueber den Bericht aus `mvn -B verify` — darum im selben Job — mit denselben Schwellen fuer den
+      # Gesamtstand. Die Liegezeit prueft danach der Job `backend`. Die Bedingung ueber geaenderte Zeilen
+      # greift hier nicht: Auf `main` ist der Anker `HEAD`, und im Pull Request ist `origin/main` im
+      # flachen Checkout nicht aufloesbar. Ein Hotfix faehrt den Treiber ueber `buildChecks` mit.
+      - name: Abdeckungsprüfung (Gesamtstand)
         if: env.HOTFIX != 'true'
         env:
-          TBX_TOKEN: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && secrets.KANBAN_KIT_TOKEN || '' }}
+          PRUEFUNG_BOARD_UEBERGABE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}
           PRUEFUNG_OHNE_BOARD: ${{ github.event_name == 'pull_request' && !(github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}
         run: node scripts/abdeckungspruefung.mjs
+      # Zwei Pfade in verschiedenen Ordnern, damit das Artefakt die Ordner behaelt. Der zweite entsteht bei jeder
+      # gruenen Messung, der erste nur, wenn sie Stellen durchlaesst.
+      - name: Ergebnis der Messung ablegen
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-messung-backend
+          path: |
+            .claude/abdeckungsdurchlass.json
+            target/site/jacoco/jacoco.xml
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
       - name: Verkürzte Prüfung (Hotfix)
         if: env.HOTFIX == 'true'
         run: node .claude/kit/checks.mjs run --stage push --hotfix
+
+  # Abdeckung: Messung gruen, keine Karte aelter als 7 Tage, Luecken auf Karten.
+  backend:
+    name: ${{ (startsWith(github.head_ref, 'sicherung/') || startsWith(github.head_ref, 'transfer/')) && 'Ungeprüft – ' || '' }}Backend (mvn verify)
+    needs: backend-messung
+    if: ${{ always() && !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Grüne Messung verlangen
+        env:
+          MESSUNG: ${{ needs.backend-messung.result }}
+        run: test "$MESSUNG" = success
+      - uses: actions/checkout@v4
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Ausserhalb des Projekts: Was aus dem Artefakt kommt, liegt nie neben dem Code, der laeuft.
+      - name: Ergebnis der Messung holen
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-messung-backend
+          path: ${{ runner.temp }}/messung/pruefergebnis-backend
+      - name: Liegezeit und Karten (Abdeckung)
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        env:
+          TBX_TOKEN: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && secrets.KANBAN_KIT_TOKEN || '' }}
+        run: node scripts/ci-board.mjs "$RUNNER_TEMP/messung" abdeckung
 
   # Mutationsprüfung (CLAUDE-java.md §5, Issue #1567): Der Treiber fährt den Backend-Vollauf mit PIT
   # gegen die Surefire-Unit-Tests (kein Docker/Testcontainers nötig) und urteilt wie `push main` —
   # Sperrschwelle 80 %, Altlast-Vermerk, keine Überlebenden-Karte älter als 7 Tage (Ausnahme von W3
   # in CLAUDE.md). Die Vorgabe pit.marke=100 aus der pom.xml gilt hier nicht. Eigener Job parallel
-  # zum verify-Job; das Board-Token braucht der Treiber für Liegezeit und Überlebenden-Karten.
-  mutation:
-    name: ${{ (startsWith(github.head_ref, 'sicherung/') || startsWith(github.head_ref, 'transfer/')) && 'Ungeprüft – ' || '' }}Backend (PIT Mutation, Sperrschwelle 80 %)
+  # zum verify-Job; Liegezeit und Überlebenden-Karten übernimmt danach der Job `mutation`.
+  mutation-messung:
+    name: Messung – Backend (PIT Mutation)
     if: ${{ !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     steps:
@@ -87,12 +140,26 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Mutationsprüfung (Sperrschwelle 80 %, Liegezeit 7 Tage)
+      - name: Mutationsprüfung (Sperrschwelle 80 %)
         if: env.HOTFIX != 'true'
         env:
-          TBX_TOKEN: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && secrets.KANBAN_KIT_TOKEN || '' }}
+          PRUEFUNG_BOARD_UEBERGABE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}
           PRUEFUNG_OHNE_BOARD: ${{ github.event_name == 'pull_request' && !(github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}
         run: node scripts/mutationspruefung.mjs vollauf backend
+      # Zwei Pfade in verschiedenen Ordnern, damit das Artefakt die Ordner behaelt. Der zweite entsteht bei jeder
+      # gruenen Messung, der erste nur, wenn sie Stellen durchlaesst.
+      - name: Ergebnis der Messung ablegen
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-messung-mutation
+          path: |
+            .claude/mutationsdurchlass.json
+            target/pit-reports-vollauf/mutations.xml
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
       # Das Gedaechtnis des Vollaufs (E11) nennt der Aenderungspruefung auf dem Pruefzweig die alten
       # Luecken. Auch ein roter Vollauf schreibt es. Der Ordner ist versteckt, ohne
       # `include-hidden-files` faende der Schritt nichts.
@@ -105,11 +172,41 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 90
-      # Fuer einen Hotfix entscheidet die verkuerzte Pruefung im Job `backend`, ob und was mutiert
+      # Fuer einen Hotfix entscheidet die verkuerzte Pruefung im Job `backend-messung`, ob und was mutiert
       # wird; derselbe Aufruf hier liefe ein zweites Mal ueber denselben Stand.
-      - name: Verkürzte Prüfung (Hotfix, im Job Backend)
+      - name: Verkürzte Prüfung (Hotfix, im Job Messung – Backend)
         if: env.HOTFIX == 'true'
-        run: echo "Hotfix-Zweig — die verkürzte Prüfung läuft im Job 'Backend (mvn verify)'."
+        run: echo "Hotfix-Zweig — die verkürzte Prüfung läuft im Job 'Messung – Backend (mvn verify)'."
+
+  # Mutation: Messung gruen, keine Karte aelter als 7 Tage, Ueberlebende auf Karten.
+  mutation:
+    name: ${{ (startsWith(github.head_ref, 'sicherung/') || startsWith(github.head_ref, 'transfer/')) && 'Ungeprüft – ' || '' }}Backend (PIT Mutation, Sperrschwelle 80 %)
+    needs: mutation-messung
+    if: ${{ always() && !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Grüne Messung verlangen
+        env:
+          MESSUNG: ${{ needs.mutation-messung.result }}
+        run: test "$MESSUNG" = success
+      - uses: actions/checkout@v4
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Ausserhalb des Projekts: Was aus dem Artefakt kommt, liegt nie neben dem Code, der laeuft.
+      - name: Ergebnis der Messung holen
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-messung-mutation
+          path: ${{ runner.temp }}/messung/pruefergebnis-mutation-backend
+      - name: Liegezeit und Karten (Mutation)
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        env:
+          TBX_TOKEN: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && secrets.KANBAN_KIT_TOKEN || '' }}
+        run: node scripts/ci-board.mjs "$RUNNER_TEMP/messung" vollauf
 
   frontend:
     name: ${{ (startsWith(github.head_ref, 'sicherung/') || startsWith(github.head_ref, 'transfer/')) && 'Ungeprüft – ' || '' }}Frontend (npm build)

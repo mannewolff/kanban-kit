@@ -23,6 +23,7 @@
  * In Pull Requests ohne Board-Zugang entfallen Liegezeit und Karten, die Schwellen urteilen
  * unveraendert (`boardBetrieb` in der Mutationspruefung, Issue #2365). Auf dem Pruefzweig uebernimmt
  * beides der Job `board`; der Treiber uebergibt ihm die Luecken in der Durchlassdatei (Issue #2384).
+ * Auf `main` und im Release-PR ist es der Job `backend` in ci.yml (Issue #2424).
  *
  * Uebernimmt der Build-Dienst den Bericht aus einem frueheren Lauf, uebergibt er in
  * `ABDECKUNG_BERICHT_ZEIT` die Commit-Zeit des Stands, auf dem der Bericht entstand (Unix-Sekunden);

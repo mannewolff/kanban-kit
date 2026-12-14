@@ -3284,13 +3284,22 @@ const UEBERGABE_LAEUFE = {
     sammelLauf(['aenderung', 'backend'], wurzel, SERVICE_GANZ_GEAENDERT, pitDoppel(wurzel, bericht), { env: UEBERGABE, ...extra }),
 };
 
-test('boardBetrieb: die Uebergabe gilt nur beim Push auf den Pruefzweig und ohne Token', () => {
-  for (const zweig of ['kit-pruefung', 'kit-pruefung-manne']) {
+test('boardBetrieb: die Uebergabe gilt nur, wo ein Job mit dem Board-Token folgt, und ohne Token', () => {
+  for (const zweig of ['kit-pruefung', 'kit-pruefung-manne', 'main']) {
     assert.deepEqual(boardBetrieb({ ...UEBERGABE, GITHUB_REF_NAME: zweig }), { ohneBoard: false, uebergabe: true, fehler: null });
   }
+  const releasePr = {
+    ...PULL_REQUEST, GITHUB_REF_NAME: '7/merge', GITHUB_HEAD_REF: 'main', GITHUB_BASE_REF: 'production', PRUEFUNG_BOARD_UEBERGABE: '1',
+  };
+  assert.deepEqual(boardBetrieb(releasePr), { ohneBoard: false, uebergabe: true, fehler: null });
   const faelle = {
     lokal: { PRUEFUNG_BOARD_UEBERGABE: '1' },
-    'Push auf main': { ...UEBERGABE, GITHUB_REF_NAME: 'main' },
+    'Push auf einen anderen Zweig': { ...UEBERGABE, GITHUB_REF_NAME: 'irgendwas' },
+    'Push auf production': { ...UEBERGABE, GITHUB_REF_NAME: 'production' },
+    'Start von Hand auf main': { ...UEBERGABE, GITHUB_REF_NAME: 'main', GITHUB_EVENT_NAME: 'workflow_dispatch' },
+    'Pull Request eines anderen Zweigs': { ...releasePr, GITHUB_HEAD_REF: 'hotfix/1' },
+    'Pull Request von main anderswohin': { ...releasePr, GITHUB_BASE_REF: 'main' },
+    'Release-PR mit Token': { ...releasePr, TBX_TOKEN: 'streng-geheim' },
     'aehnlicher Zweig': { ...UEBERGABE, GITHUB_REF_NAME: 'kit-pruefungen' },
     'Pull Request': { ...UEBERGABE, GITHUB_EVENT_NAME: 'pull_request' },
     'anderer Wert': { ...UEBERGABE, PRUEFUNG_BOARD_UEBERGABE: 'true' },

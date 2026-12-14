@@ -122,7 +122,7 @@ node --test scripts/*.test.mjs          # Projektskripte, darunter scripts/mutat
 # Volle Prüfung im Build-Dienst (keine eigenen Pflichtprüfungen, siehe „Ort der vollen Prüfung“)
 node scripts/ci-pruefung.mjs <job>      # nur von pruefung.yml aufgerufen: fährt von den Einträgen aus buildChecks, die zu <job> gehören, die neu laufenden
 node scripts/ci-behalten.mjs kit-holen <ordner>   # holt das Kit am festen Commit in einen leeren Ordner; das Modul entscheidet, welche grünen Ergebnisse gelten
-node scripts/ci-board.mjs <ordner>       # nur vom Job board in pruefung.yml aufgerufen: Liegezeit und Karten aus den Ergebnissen der Prüfjobs
+node scripts/ci-board.mjs <ordner>       # nur vom Job board in pruefung.yml aufgerufen: Liegezeit und Karten aus den Ergebnissen der Prüfjobs; mit abdeckung|vollauf aus ci.yml für eine Prüfung
 node scripts/abdeckungspruefung.mjs liegezeit   # nur die Frist der Karten zu Abdeckungslücken, ohne Messung und ohne neue Karte
 node scripts/mutationspruefung.mjs liegezeit    # dasselbe für die Karten zu Mutations-Überlebenden
 node scripts/ci-ergebnisse.mjs <ordner> <commit>   # nach `push main`: Ergebnisse des Build-Diensts für den Abschlussbericht
@@ -241,9 +241,11 @@ Kit-Kopie ist; nach „Verhältnis der Guides“ hat sie Vorrang vor W3. Im Einz
 - **Handläufe mit Board-Zugriff** (`aenderung`, `vollauf backend`) laufen in Mannes Terminal oder über
   `checks.mjs`: Aus einer Claude-Code-Sitzung heraus fehlt `node scripts/mutationspruefung.mjs` das
   Netz, und ein Lauf mit Überlebenden endet dann rot.
-- **CI (Issue #1567):** Der CI-Job „Backend (PIT Mutation)“ ruft PIT nicht direkt auf, sondern fährt
-  `node scripts/mutationspruefung.mjs vollauf backend` und urteilt damit mit derselben Sperrschwelle von
-  80 % und derselben Liegezeit von 7 Tagen; das Board-Token kommt aus dem Secret `KANBAN_KIT_TOKEN`.
+- **CI (Issue #1567, #2424):** Der CI-Job „Messung – Backend (PIT Mutation)“ ruft PIT nicht direkt auf, sondern
+  fährt `node scripts/mutationspruefung.mjs vollauf backend` mit derselben Sperrschwelle von 80 %, ohne
+  Board-Token. Der Pflicht-Job „Backend (PIT Mutation, Sperrschwelle 80 %)“ verlangt diese Messung grün, prüft
+  dieselbe Liegezeit von 7 Tagen und schreibt die Karten (`scripts/ci-board.mjs`); nur er bekommt das
+  Board-Token aus dem Secret `KANBAN_KIT_TOKEN`. Für die Testabdeckung gilt dieselbe Trennung.
   `merge production` ist darum nicht strenger als `push main` — ein dort durchgelassener Überlebender
   sperrt das nächste Release nicht.
 

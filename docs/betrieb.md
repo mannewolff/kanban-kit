@@ -414,7 +414,9 @@ Die Namen sind die angezeigten Namen der Jobs (`name:` in `ci.yml`); die beiden 
 entstehen aus der Matrix von `abbilder`. Der Ausdruck vor dem Namen ist bei einem geprüften Pull
 Request leer (siehe [Volle Prüfung im Build-Dienst](#volle-prüfung-im-build-dienst)). **Kommt in
 `ci.yml` ein neuer Job hinzu, gehört sein Name in diese Liste** — und das Ruleset wird mit dem Aufruf
-unten aktualisiert. Ein umbenannter
+unten aktualisiert. Ausgenommen sind die beiden Jobs „Messung – …“: Ihr Ergebnis verlangt der Job danach,
+der den Namen aus der Liste trägt. Er wird auch dann rot, wenn die Messung rot war, abgebrochen oder
+ausgelassen wurde. Ein umbenannter
 Job, der hier noch unter altem Namen steht, meldet sich nie: Der PR wartet dann auf eine
 Prüfung, die es nicht mehr gibt. Ob die Liste bei GitHub dieselben Namen trägt, zeigt der Aufruf
 „Kurz geprüft“ am Ende dieses Abschnitts.
@@ -534,6 +536,11 @@ kann jede Umgebung seines Jobs lesen. Darum legen die Jobs `backend`, `mutation-
 Liegezeit und schreibt die Karten (`scripts/ci-board.mjs`). In diesen Job gehört nie eine Installation, ein
 Bau oder ein Test. Ist nur er rot, liegt es an einer überfälligen Karte, am Board oder an abgewiesenen
 Ergebnisdaten; sein Protokoll nennt den Grund.
+
+In `ci.yml` gilt dieselbe Trennung. „Messung – Backend (mvn verify)“ und „Messung – Backend (PIT Mutation)“
+messen ohne Token. Danach prüfen „Backend (mvn verify)“ und „Backend (PIT Mutation, Sperrschwelle 80 %)“ die
+Liegezeit und schreiben die Karten. Ist nur einer dieser beiden rot und seine Messung grün, gelten dieselben
+drei Ursachen.
 
 **Keine Pull Requests von `transfer/…` oder `sicherung/…`.** Auf `transfer/kit-pruefung-<rechner>` legt
 das Kit fertige Karten ab, die noch nicht voll geprüft sind, und auf `sicherung/<rechner>` Sicherungen.
