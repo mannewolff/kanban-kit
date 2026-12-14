@@ -1,5 +1,7 @@
 import { grey } from '@mui/material/colors'
 import { describe, expect, it } from 'vitest'
+import { kontrast } from '../lib/kontrast'
+import { STANDARD_FARBEN } from '../test/standardFarben'
 import { theme } from '../theme'
 import { labelChipSx } from './labelChipSx'
 
@@ -47,4 +49,13 @@ describe('labelChipSx', () => {
     // `bgcolor` loest Theme-Pfade weiterhin auf — genau das Verhalten vor #649.
     expect(labelChipSx('primary.main').bgcolor).toBe('primary.main')
   })
+
+  // `getContrastText` waehlt Weiss schon ab 3:1 — darum muss jede Standardfarbe selbst dunkel genug
+  // sein (Issue #2381, WCAG AA fuer Text).
+  it.each(Object.entries(STANDARD_FARBEN))(
+    'haelt auf der Standardfarbe %s (%s) mindestens 4,5:1 zur Schrift',
+    (_bedeutung, farbe) => {
+      expect(kontrast(farbe, labelChipSx(farbe).color)).toBeGreaterThanOrEqual(4.5)
+    },
+  )
 })

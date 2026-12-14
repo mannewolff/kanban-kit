@@ -26,6 +26,23 @@
     },
     "abgekuendigtSeit" : null
   }, {
+    "pfad" : "/api/kanban/access",
+    "methode" : "GET",
+    "parameter" : [ ],
+    "rumpf" : null,
+    "erfolg" : {
+      "200" : {
+        "content" : {
+          "application/json" : {
+            "schema" : {
+              "$ref" : "#/components/schemas/ZugangAuskunft"
+            }
+          }
+        }
+      }
+    },
+    "abgekuendigtSeit" : null
+  }, {
     "pfad" : "/api/kanban/deployments/latest",
     "methode" : "GET",
     "parameter" : [ ],
@@ -283,6 +300,30 @@
                 "$ref" : "#/components/schemas/KanbanLabel"
               },
               "type" : "array"
+            }
+          }
+        }
+      }
+    },
+    "abgekuendigtSeit" : null
+  }, {
+    "pfad" : "/api/kanban/publish-orders/{runId}",
+    "methode" : "GET",
+    "parameter" : [ {
+      "in" : "path",
+      "name" : "runId",
+      "required" : true,
+      "schema" : {
+        "type" : "string"
+      }
+    } ],
+    "rumpf" : null,
+    "erfolg" : {
+      "200" : {
+        "content" : {
+          "application/json" : {
+            "schema" : {
+              "$ref" : "#/components/schemas/PublishOrderView"
             }
           }
         }
@@ -669,6 +710,75 @@
     },
     "abgekuendigtSeit" : null
   }, {
+    "pfad" : "/api/kanban/publish-orders",
+    "methode" : "POST",
+    "parameter" : [ ],
+    "rumpf" : {
+      "content" : {
+        "application/json" : {
+          "schema" : {
+            "$ref" : "#/components/schemas/PublishOrderRequest"
+          }
+        }
+      },
+      "required" : true
+    },
+    "erfolg" : {
+      "201" : {
+        "content" : {
+          "application/json" : {
+            "schema" : {
+              "$ref" : "#/components/schemas/PublishOrderCreated"
+            }
+          }
+        }
+      }
+    },
+    "abgekuendigtSeit" : null
+  }, {
+    "pfad" : "/api/kanban/publish-orders/{id}/confirmation",
+    "methode" : "POST",
+    "parameter" : [ {
+      "in" : "path",
+      "name" : "id",
+      "required" : true,
+      "schema" : {
+        "format" : "int64",
+        "type" : "integer"
+      }
+    } ],
+    "rumpf" : null,
+    "erfolg" : {
+      "204" : { }
+    },
+    "abgekuendigtSeit" : null
+  }, {
+    "pfad" : "/api/kanban/publish-orders/{id}/state",
+    "methode" : "POST",
+    "parameter" : [ {
+      "in" : "path",
+      "name" : "id",
+      "required" : true,
+      "schema" : {
+        "format" : "int64",
+        "type" : "integer"
+      }
+    } ],
+    "rumpf" : {
+      "content" : {
+        "application/json" : {
+          "schema" : {
+            "$ref" : "#/components/schemas/PublishOrderStateRequest"
+          }
+        }
+      },
+      "required" : true
+    },
+    "erfolg" : {
+      "204" : { }
+    },
+    "abgekuendigtSeit" : null
+  }, {
     "pfad" : "/api/kanban/items/{id}",
     "methode" : "PUT",
     "parameter" : [ {
@@ -755,6 +865,9 @@
         "id" : {
           "format" : "int64",
           "type" : "integer"
+        },
+        "kitZugang" : {
+          "type" : "boolean"
         },
         "origin" : {
           "type" : "string"
@@ -1002,6 +1115,32 @@
         },
         "zugangArt" : {
           "type" : "string"
+        }
+      },
+      "type" : "object"
+    },
+    "ConfirmationView" : {
+      "properties" : {
+        "access" : {
+          "enum" : [ "SESSION", "APP" ],
+          "type" : "string"
+        },
+        "at" : {
+          "format" : "date-time",
+          "type" : "string"
+        },
+        "eligible" : {
+          "type" : "boolean"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "typed" : {
+          "type" : "boolean"
+        },
+        "userId" : {
+          "format" : "int64",
+          "type" : "integer"
         }
       },
       "type" : "object"
@@ -1787,6 +1926,105 @@
       },
       "type" : "object"
     },
+    "PublishOrderCreated" : {
+      "properties" : {
+        "id" : {
+          "type" : "string"
+        }
+      },
+      "type" : "object"
+    },
+    "PublishOrderRequest" : {
+      "properties" : {
+        "commit" : {
+          "maxLength" : 100,
+          "minLength" : 1,
+          "type" : "string"
+        },
+        "expiresAt" : {
+          "type" : "string"
+        },
+        "mergeProduction" : {
+          "type" : "boolean"
+        },
+        "requestedAt" : {
+          "type" : "string"
+        },
+        "requestedOn" : {
+          "maxLength" : 200,
+          "minLength" : 0,
+          "type" : "string"
+        },
+        "runId" : {
+          "maxLength" : 100,
+          "minLength" : 1,
+          "pattern" : "[^/\\\\;\\s]*",
+          "type" : "string"
+        }
+      },
+      "required" : [ "commit", "expiresAt", "mergeProduction", "requestedAt", "requestedOn", "runId" ],
+      "type" : "object"
+    },
+    "PublishOrderStateRequest" : {
+      "properties" : {
+        "reason" : {
+          "enum" : [ "confirmation-missing", "confirmation-mismatch", "confirmer-not-eligible", "no-approvers", "shared-login", "expired" ],
+          "pattern" : "confirmation-missing|confirmation-mismatch|confirmer-not-eligible|no-approvers|shared-login|expired",
+          "type" : "string"
+        },
+        "state" : {
+          "enum" : [ "open", "started", "rejected", "expired" ],
+          "pattern" : "open|started|rejected|expired",
+          "type" : "string"
+        },
+        "text" : {
+          "maxLength" : 500,
+          "minLength" : 0,
+          "type" : "string"
+        }
+      },
+      "required" : [ "state" ],
+      "type" : "object"
+    },
+    "PublishOrderView" : {
+      "properties" : {
+        "approversDefined" : {
+          "type" : "boolean"
+        },
+        "approversUrl" : {
+          "type" : "string"
+        },
+        "commit" : {
+          "type" : "string"
+        },
+        "confirmation" : {
+          "$ref" : "#/components/schemas/ConfirmationView"
+        },
+        "expiresAt" : {
+          "type" : "string"
+        },
+        "id" : {
+          "type" : "string"
+        },
+        "mergeProduction" : {
+          "type" : "boolean"
+        },
+        "requestedAt" : {
+          "type" : "string"
+        },
+        "requestedOn" : {
+          "type" : "string"
+        },
+        "runId" : {
+          "type" : "string"
+        },
+        "state" : {
+          "enum" : [ "open", "confirmed", "started", "rejected", "expired" ],
+          "type" : "string"
+        }
+      },
+      "type" : "object"
+    },
     "SearchHit" : {
       "properties" : {
         "archived" : {
@@ -1851,6 +2089,15 @@
         }
       },
       "required" : [ "title" ],
+      "type" : "object"
+    },
+    "ZugangAuskunft" : {
+      "properties" : {
+        "kind" : {
+          "enum" : [ "KIT", "STANDARD", "APP" ],
+          "type" : "string"
+        }
+      },
       "type" : "object"
     }
   }

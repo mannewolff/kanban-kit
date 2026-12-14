@@ -1,10 +1,7 @@
 package org.mwolff.manban.card.application;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
 import org.mwolff.manban.auth.application.AdminAccessDeniedException;
 import org.mwolff.manban.auth.application.PlatformAdminChecker;
 import org.mwolff.manban.board.application.BoardService;
@@ -23,7 +20,11 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Das Anlegen ist idempotent: Ein Label, das ein Board schon trägt, bleibt mit Farbe und
  * Zuordnungen unverändert und zählt als übersprungen — auch, wenn ein gleichzeitiger zweiter Aufruf
- * es gerade angelegt hat ({@link LabelRepository#insertIfAbsent}).
+ * es gerade angelegt hat ({@link LabelRepository#insertIfAbsent}). Nur auf ausdrücklichen Wunsch
+ * („Defaultfarben setzen", Issue #2381) bekommen vorhandene Labels des Satzes ihre Standardfarbe.
+ *
+ * <p>Die Farbe sagt, was ein Label für die Karte bedeutet ({@link Bedeutung}), nicht, woher es
+ * kommt. Das claude-workflow-kit übernimmt diese Werte; einen selbsttätigen Abgleich gibt es nicht.
  *
  * <p>Die Namen kommen aus dem Register {@link KitNamen}: Je Sache entsteht genau ein Label, ihr
  * englischer Name — seit Kit 5.0 kennt das Kit nur noch englische Labels (Issue #1636). Die
@@ -33,26 +34,50 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class StandardLabelService {
 
-  private static final String KIT = "Kit";
-  private static final String LAUF = "Lauf";
-  private static final String REVIEW = "Review";
-  private static final String STUFENLEISTE = "Stufenleiste";
-
-  private static final String FARBE_KIT = "#6a1b9a";
-  private static final String FARBE_LAUF = "#1565c0";
-  private static final String FARBE_REVIEW = "#2e7d32";
-  private static final String FARBE_STUFENLEISTE = "#ef6c00";
-
   private final LabelRepository labels;
   private final BoardService boardService;
   private final PlatformAdminChecker platformAdminChecker;
   private final BoardQuelle boardQuelle;
 
   /**
-   * Gruppe und Farbe je Sache — Anzeigedaten, gleich unter jedem Namen der Sache (A3). Eine Sache
-   * ohne Eintrag fehlte im Satz; der Test über alle Sachen fängt das.
+   * Die Sachen je Bedeutung, in der Reihenfolge der Anzeige. Eine Sache ohne Eintrag fehlte im
+   * Satz; der Test über alle Sachen fängt das.
    */
-  private static final Map<Sache, Darstellung> DARSTELLUNG = darstellungAufbauen();
+  private static final List<Zuordnung> ZUORDNUNGEN =
+      List.of(
+          new Zuordnung(
+              Bedeutung.HINWEIS,
+              List.of(
+                  Sache.LAUF_LAEUFT,
+                  Sache.REPARATUR,
+                  Sache.REVIEW_BEFUND,
+                  Sache.ANBIETER,
+                  Sache.REVIEW_OFFEN)),
+          new Zuordnung(Bedeutung.FEHLER, List.of(Sache.LAUF_ABGEBROCHEN, Sache.HOTFIX)),
+          new Zuordnung(Bedeutung.ERLEDIGT, List.of(Sache.REVIEW_FERTIG, Sache.GEKLAERT)),
+          new Zuordnung(
+              Bedeutung.WARTET,
+              List.of(Sache.KLAEREN, Sache.FREIGABE, Sache.WARTET_EREIGNIS, Sache.LAUF_WARTET)),
+          new Zuordnung(
+              Bedeutung.FREIGABE,
+              List.of(
+                  Sache.NIGHT,
+                  Sache.NIGHTRUN,
+                  Sache.DURCHZIEHEN,
+                  Sache.PRUEFEN,
+                  Sache.NIGHTPLAN,
+                  Sache.NIGHTREVIEW,
+                  Sache.NIGHTISSUES)),
+          new Zuordnung(
+              Bedeutung.EINSTELLUNG,
+              List.of(
+                  Sache.ZIEL_PLAN,
+                  Sache.ZIEL_PAKETE,
+                  Sache.ZIEL_UMSETZUNG,
+                  Sache.ZIEL_PUSH_VORBEREITET,
+                  Sache.PLANREVIEW_1,
+                  Sache.PLANREVIEW_2)),
+          new Zuordnung(Bedeutung.SPERRE, List.of(Sache.GESCHUETZT, Sache.MANUELL)));
 
   /** Der Standardsatz in der Reihenfolge, in der die Oberfläche ihn zeigt. */
   private final List<StandardLabel> satz;
@@ -99,24 +124,30 @@ public class StandardLabelService {
    * von Projekten mit fremdem Board bleiben unberührt und zählen nicht mit (Issue #2161, Plan #2152
    * A10): Ihre Labels pflegt das fremde System.
    *
-   * @return Zahl der Boards, der neu angelegten und der übersprungenen Labels
+   * @param defaultfarben {@code true} gibt auch jedem vorhandenen Label des Satzes seine
+   *     Standardfarbe, selbst einem von Hand umgefärbten; Zuordnungen und Zähl-Eigenschaft bleiben
+   * @return Zahl der Boards, der neu angelegten, der umgefärbten und der übersprungenen Labels
    */
   @Transactional
-  public Ergebnis aufAlleBoardsAnlegen(long actorUserId) {
+  public Ergebnis aufAlleBoardsAnlegen(long actorUserId, boolean defaultfarben) {
     requireAdmin(actorUserId);
     List<BoardSummary> boards =
         boardService.listAllActiveBoards().stream()
             .filter(board -> !boardQuelle.istFremd(boardService.requireProjectId(board.id())))
             .toList();
     int angelegt = 0;
+    int umgefaerbt = 0;
     for (BoardSummary board : boards) {
       for (StandardLabel label : satz) {
         if (labels.insertIfAbsent(board.id(), label.name(), label.farbe())) {
           angelegt++;
+        } else if (defaultfarben && labels.setzeFarbe(board.id(), label.name(), label.farbe())) {
+          umgefaerbt++;
         }
       }
     }
-    return new Ergebnis(boards.size(), angelegt, boards.size() * satz.size() - angelegt);
+    int uebersprungen = boards.size() * satz.size() - angelegt - umgefaerbt;
+    return new Ergebnis(boards.size(), angelegt, umgefaerbt, uebersprungen);
   }
 
   /**
@@ -126,63 +157,15 @@ public class StandardLabelService {
    */
   private static List<StandardLabel> satzAus(KitNamen register) {
     List<StandardLabel> eintraege = new ArrayList<>();
-    // Die EnumMap liefert die Sachen in ihrer Deklarationsreihenfolge.
-    DARSTELLUNG.forEach(
-        (sache, darstellung) -> {
-          List<String> namen = register.namen(sache);
-          String name = namen.get(namen.size() - 1);
-          eintraege.add(new StandardLabel(name, darstellung.gruppe(), darstellung.farbe()));
-        });
-    return List.copyOf(eintraege);
-  }
-
-  private static Map<Sache, Darstellung> darstellungAufbauen() {
-    Map<Sache, Darstellung> tabelle = new EnumMap<>(Sache.class);
-    zuordnen(
-        tabelle,
-        new Darstellung(KIT, FARBE_KIT),
-        Sache.DURCHZIEHEN,
-        Sache.GESCHUETZT,
-        Sache.KLAEREN,
-        Sache.GEKLAERT,
-        Sache.NIGHT,
-        Sache.NIGHTRUN,
-        Sache.PRUEFEN,
-        Sache.NIGHTPLAN,
-        Sache.NIGHTREVIEW,
-        Sache.NIGHTISSUES,
-        Sache.WARTET_EREIGNIS,
-        Sache.REPARATUR,
-        Sache.REVIEW_BEFUND,
-        Sache.HOTFIX,
-        Sache.MANUELL,
-        Sache.ANBIETER,
-        Sache.FREIGABE);
-    zuordnen(
-        tabelle,
-        new Darstellung(LAUF, FARBE_LAUF),
-        Sache.LAUF_ABGEBROCHEN,
-        Sache.LAUF_LAEUFT,
-        Sache.LAUF_WARTET);
-    zuordnen(
-        tabelle, new Darstellung(REVIEW, FARBE_REVIEW), Sache.REVIEW_OFFEN, Sache.REVIEW_FERTIG);
-    zuordnen(
-        tabelle,
-        new Darstellung(STUFENLEISTE, FARBE_STUFENLEISTE),
-        Sache.ZIEL_PLAN,
-        Sache.ZIEL_PAKETE,
-        Sache.ZIEL_UMSETZUNG,
-        Sache.ZIEL_PUSH_VORBEREITET,
-        Sache.PLANREVIEW_1,
-        Sache.PLANREVIEW_2);
-    return Collections.unmodifiableMap(tabelle);
-  }
-
-  private static void zuordnen(
-      Map<Sache, Darstellung> tabelle, Darstellung darstellung, Sache... sachen) {
-    for (Sache sache : sachen) {
-      tabelle.put(sache, darstellung);
+    for (Zuordnung zuordnung : ZUORDNUNGEN) {
+      Bedeutung bedeutung = zuordnung.bedeutung();
+      for (Sache sache : zuordnung.sachen()) {
+        List<String> namen = register.namen(sache);
+        String name = namen.get(namen.size() - 1);
+        eintraege.add(new StandardLabel(name, bedeutung, bedeutung.farbe()));
+      }
     }
+    return List.copyOf(eintraege);
   }
 
   private void requireAdmin(long actorUserId) {
@@ -192,22 +175,59 @@ public class StandardLabelService {
   }
 
   /**
+   * Was ein Standard-Label für die Karte bedeutet, mit seiner Farbe (Issue #2381). Der Name ist der
+   * feste Schlüssel nach außen; die Überschrift dazu übersetzt die Oberfläche.
+   *
+   * <p>Jede Farbe hält zur Schrift des Labels einen Kontrast von mindestens 4,5:1. Das rechnet ein
+   * Test im Frontend nach, weil dort die Schriftfarbe entsteht ({@code
+   * frontend/src/test/standardFarben.ts}) — beide Stellen gemeinsam ändern.
+   */
+  public enum Bedeutung {
+    /** So ist die Karte entstanden, oder das passiert gerade. */
+    HINWEIS("#1f75cb"),
+    /** Fehler oder Störung. */
+    FEHLER("#dd2b0e"),
+    /** Erledigter Schritt. */
+    ERLEDIGT("#108548"),
+    /** Wartet auf einen Menschen. */
+    WARTET("#ab6100"),
+    /** Freigabe für den unbeaufsichtigten Lauf. */
+    FREIGABE("#6e49cb"),
+    /** Einstellung des Laufs. */
+    EINSTELLUNG("#0b7285"),
+    /** Der Automat fasst die Karte nicht an. */
+    SPERRE("#737278");
+
+    private final String farbwert;
+
+    Bedeutung(String farbwert) {
+      this.farbwert = farbwert;
+    }
+
+    /** CSS-Farbwert der Standard-Labels dieser Bedeutung. */
+    public String farbe() {
+      return farbwert;
+    }
+  }
+
+  /**
    * Ein Label des Standardsatzes.
    *
-   * @param gruppe Kit, Lauf, Review oder Stufenleiste — für die Anzeige nach Gruppen
-   * @param farbe CSS-Farbwert, mit dem es neu angelegt wird
+   * @param gruppe Bedeutung des Labels — für die Anzeige nach Gruppen
+   * @param farbe CSS-Farbwert seiner Bedeutung
    */
-  public record StandardLabel(String name, String gruppe, String farbe) {}
+  public record StandardLabel(String name, Bedeutung gruppe, String farbe) {}
 
-  /** Gruppe und Farbe einer Sache. */
-  private record Darstellung(String gruppe, String farbe) {}
+  /** Die Sachen einer Bedeutung. */
+  private record Zuordnung(Bedeutung bedeutung, List<Sache> sachen) {}
 
   /**
    * Ergebnis eines Anlegens.
    *
    * @param boards Zahl der aktiven Boards, auf denen angelegt wurde
    * @param angelegt Zahl der neu angelegten Labels über alle Boards
-   * @param uebersprungen Zahl der Labels, die ein Board schon trug
+   * @param umgefaerbt Zahl der vorhandenen Labels, deren Farbe sich geändert hat
+   * @param uebersprungen Zahl der vorhandenen Labels, die unverändert blieben
    */
-  public record Ergebnis(int boards, int angelegt, int uebersprungen) {}
+  public record Ergebnis(int boards, int angelegt, int umgefaerbt, int uebersprungen) {}
 }

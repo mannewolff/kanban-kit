@@ -18,6 +18,9 @@ on:
 jobs:
   bezug:
     name: Bezugsquellen (anonym beziehbar)
+    # Nur main, auch von Hand: Sonst gilt der Workflow als Ausloeser auf den Uebertragungszweigen des
+    # Kits, und das uebertraegt dann keine fertigen Karten (Issue #2367, Plan #2363, E14).
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

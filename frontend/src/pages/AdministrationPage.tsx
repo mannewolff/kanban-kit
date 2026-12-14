@@ -1,6 +1,7 @@
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import Checkbox from '@mui/material/Checkbox'
 import Chip from '@mui/material/Chip'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
@@ -35,10 +36,12 @@ import { projectsApi, type Project } from '../api/projects'
 import { useAuth } from '../auth/AuthContext'
 import { AppZugangSection } from '../components/AppZugangSection'
 import { FremdBoardEinstellung } from '../components/FremdBoardEinstellung'
+import { KitZugangSection } from '../components/KitZugangSection'
 import { useSnackbar } from '../components/SnackbarProvider'
 import { StandardLabelsSection } from '../components/StandardLabelsSection'
 import { VorschauGesperrt } from '../components/VorschauGesperrt'
 import { VorschauPersoenlichHinweis } from '../components/VorschauPersoenlichHinweis'
+import { ZugangsArtZeile } from '../components/ZugangBausteine'
 import { useSprache, useT } from '../i18n/SpracheContext'
 import { istSprache, woerterbuch, type Sprache } from '../i18n/woerterbuch'
 import { useEditMode } from '../lib/EditModeContext'
@@ -99,6 +102,8 @@ export function AdministrationPage() {
         <Persoenlich titel={t.APP_ZUGANG.TITEL}>
           <AppZugangSection />
         </Persoenlich>
+
+        <KitZugangSection />
 
         <FremdBoardEinstellung />
 
@@ -507,6 +512,7 @@ function ApiTokensSection() {
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                     {binding(t)}
                   </Typography>
+                  <ZugangsArtZeile art={t.art} />
                 </Box>
                 <Chip
                   size="small"
@@ -599,6 +605,7 @@ function CreateTokenDialog({
   const [projectId, setProjectId] = useState<number | ''>('')
   const [boards, setBoards] = useState<Board[]>([])
   const [boardId, setBoardId] = useState<number | ''>('')
+  const [nurPruefung, setNurPruefung] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const tg = useT()
@@ -610,6 +617,7 @@ function CreateTokenDialog({
     setProjectId('')
     setBoards([])
     setBoardId('')
+    setNurPruefung(false)
     setError(null)
     setSaving(false)
   }, [open])
@@ -630,7 +638,12 @@ function CreateTokenDialog({
     try {
       // projectId/boardId sind hier Zahlen (der Erzeugen-Button ist bei !canSubmit disabled);
       // Number(...) verengt number|'' ohne toten Guard-Zweig.
-      const res = await accessTokensApi.create(name.trim(), Number(projectId), Number(boardId))
+      const res = await accessTokensApi.create(
+        name.trim(),
+        Number(projectId),
+        Number(boardId),
+        nurPruefung ? 'PRUEFUNG' : undefined,
+      )
       onCreated(res)
     } catch (e) {
       setError(apiErrorMessage(e, t.ERZEUGEN_FEHLGESCHLAGEN))
@@ -695,6 +708,10 @@ function CreateTokenDialog({
               </option>
             ))}
           </TextField>
+          <FormControlLabel
+            control={<Checkbox checked={nurPruefung} onChange={(e) => setNurPruefung(e.target.checked)} />}
+            label={t.NUR_PRUEFUNG}
+          />
         </Stack>
       </DialogContent>
       <DialogActions>

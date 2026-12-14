@@ -1,0 +1,247 @@
+#!/usr/bin/env node
+/**
+ * ci-ergebnisse.mjs — holt die Ergebnisse der vollen Pruefung im Build-Dienst in die lokalen Dateien
+ * und in den Abschlussbericht von `push main` (Issue #2371, Plan #2363, E12).
+ *
+ * Nutzung: node scripts/ci-ergebnisse.mjs <ordner> <commit>
+ *
+ * `<ordner>` ist das Ziel von `gh run download`, darin je Artefakt ein Unterordner
+ * `pruefergebnis-<job>`; `<commit>` ist der volle veroeffentlichte Commit. GitHub ruft das Skript nicht
+ * selbst auf: Die Abschirmung der Sitzung laesst `gh` nur als eigenen Aufruf durch.
+ *
+ * 1. Pflicht ist das Artefakt jedes Jobs mit Board samt `pruefergebnis.json` zu genau diesem Commit.
+ *    Fehlt etwas oder ist eine Datei nicht lesbar, ist der Exit-Code 1, geschrieben wird nichts und
+ *    eine Quote erscheint nicht.
+ * 2. Eine fehlende Durchlassdatei heisst „nichts durchgelassen“: Die Treiber schreiben sie nur, wenn
+ *    sie Stellen durchlassen.
+ * 3. Eintraege zu einem anderen Stand werden ausgelassen und genannt. Das gilt auch fuer das
+ *    Gedaechtnis: Bricht der Vollauf ab, liegt im Artefakt noch das geladene vom letzten Mal.
+ * 4. Die Schreibziele stehen fest hier, nie kommt eines aus einem Artefakt.
+ */
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { durchlassZeilen as abdeckungsZeilen } from './abdeckungspruefung.mjs';
+import { ERGEBNIS_PFAD, GEDAECHTNIS_PFAD, JOBS } from './ci-pruefung.mjs';
+import { DURCHLASS_KOPF, durchlassZeilen as mutationsZeilen, pruefungsName } from './mutationspruefung.mjs';
+
+const AUFRUF = 'Aufruf: node scripts/ci-ergebnisse.mjs <ordner> <commit> — <ordner> ist das Ziel von '
+  + '`gh run download`, <commit> der volle veröffentlichte Commit (40 Zeichen).';
+const MUTATION_PFAD = '.claude/mutationsdurchlass.json';
+const ABDECKUNG_PFAD = '.claude/abdeckungsdurchlass.json';
+
+// --- Form der Dateien -----------------------------------------------------------
+
+const istObjekt = (wert) => typeof wert === 'object' && wert !== null && !Array.isArray(wert);
+const istListe = (wert) => Array.isArray(wert) && wert.every(istObjekt);
+const istZaehlung = (wert) => istObjekt(wert) && Number.isFinite(wert.gedeckt) && Number.isFinite(wert.gesamt);
+
+const istMutationsEintrag = (e) => Number.isFinite(e.quote) && Number.isFinite(e.sperrschwelle)
+  && istListe(e.stellen) && istListe(e.karten);
+const istAbdeckungsEintrag = (e) => istObjekt(e.zaehlung)
+  && ['zeilen', 'zweige', 'geaendert'].every((name) => istZaehlung(e.zaehlung[name]))
+  && Number.isFinite(e.stellen) && istListe(e.karten);
+
+// --- Pruefungen -----------------------------------------------------------------
+
+function mutation(kommando, seite) {
+  return {
+    job: `mutation-${seite}`,
+    kommando: `node scripts/mutationspruefung.mjs ${kommando} ${seite}`,
+    name: pruefungsName(kommando, seite),
+    pfad: MUTATION_PFAD,
+    schluessel: `${kommando} ${seite}`,
+    passt: istMutationsEintrag,
+    zeilen: (eintrag) => mutationsZeilen({ ...eintrag, kommando, seite }),
+  };
+}
+
+/** Die Pruefungen, die Luecken durchlassen koennen, in der Reihenfolge des Berichts. */
+const PRUEFUNGEN = [
+  {
+    job: 'backend',
+    kommando: 'node scripts/abdeckungspruefung.mjs',
+    name: 'Abdeckungsprüfung backend',
+    pfad: ABDECKUNG_PFAD,
+    schluessel: null,
+    passt: istAbdeckungsEintrag,
+    zeilen: abdeckungsZeilen,
+  },
+  mutation('aenderung', 'backend'),
+  mutation('vollauf', 'backend'),
+  mutation('aenderung', 'frontend'),
+];
+
+const PFLICHTJOBS = Object.keys(JOBS).filter((job) => JOBS[job].board);
+
+// --- Lesen ----------------------------------------------------------------------
+
+/**
+ * Der Inhalt einer Datei aus einem Artefakt; `undefined`, wenn sie fehlt. Wirft, wenn sie nicht
+ * lesbar oder kein Objekt ist.
+ */
+function artefaktLesen(ordner, job, pfad) {
+  const name = `pruefergebnis-${job}/${pfad}`;
+  let inhalt;
+  try {
+    inhalt = JSON.parse(readFileSync(join(ordner, name), 'utf-8'));
+  } catch (err) {
+    if (err.code === 'ENOENT') return undefined;
+    throw new Error(`${name} ist nicht lesbar: ${err.message}`);
+  }
+  if (!istObjekt(inhalt)) throw new Error(`${name} ist nicht lesbar: kein JSON-Objekt`);
+  return inhalt;
+}
+
+/** Je Kommando das Urteil eines Pflichtjobs; wirft, wenn sein Ergebnis fehlt oder nicht passt. */
+function urteileLesen(ordner, job, commit) {
+  const name = `pruefergebnis-${job}/${ERGEBNIS_PFAD}`;
+  const ergebnis = artefaktLesen(ordner, job, ERGEBNIS_PFAD);
+  if (ergebnis === undefined) {
+    throw new Error(`Das Pflicht-Artefakt pruefergebnis-${job} fehlt oder ist unvollständig: ${name} fehlt.`);
+  }
+  if (ergebnis.stand !== commit) {
+    throw new Error(`${name} gehört zu einem anderen Stand: ${ergebnis.stand ?? 'ohne Stand'} statt ${commit}.`);
+  }
+  const pruefungen = istListe(ergebnis.pruefungen) ? ergebnis.pruefungen : [];
+  const urteile = new Map(pruefungen.map((p) => [p.kommando, p.urteil]));
+  const fehlend = PRUEFUNGEN.filter((p) => p.job === job && !['gruen', 'rot'].includes(urteile.get(p.kommando)));
+  if (ergebnis.job !== job || fehlend.length > 0) {
+    throw new Error(`${name} hat nicht die erwartete Form: ${ergebnis.job === job
+      ? `kein Urteil zu ${fehlend.map((p) => p.kommando).join(', ')}`
+      : `Job '${ergebnis.job}'`}.`);
+  }
+  return urteile;
+}
+
+const standText = (inhalt) => (inhalt?.stand ? `gehört zu Stand ${inhalt.stand}` : 'ohne Stand');
+
+/** Der Durchlass einer Pruefung zum Commit, sonst `eintrag: null` und bei einem fremden Stand ein Hinweis. */
+function durchlassLesen(ordner, pruefung, commit) {
+  const datei = artefaktLesen(ordner, pruefung.job, pruefung.pfad);
+  const eintrag = pruefung.schluessel === null ? datei : datei?.[pruefung.schluessel];
+  if (eintrag === undefined) return { eintrag: null, hinweise: [] };
+  if (eintrag?.stand !== commit) {
+    return { eintrag: null, hinweise: [`Ausgelassen: ${pruefung.name} — der Eintrag ${standText(eintrag)}.`] };
+  }
+  if (!pruefung.passt(eintrag)) {
+    throw new Error(`pruefergebnis-${pruefung.job}/${pruefung.pfad} hat nicht die erwartete Form (${pruefung.name}).`);
+  }
+  return { eintrag, hinweise: [] };
+}
+
+/** Das Gedaechtnis des Backend-Vollaufs zum Commit; ohne ein passendes bleibt das lokale. */
+function gedaechtnisLesen(ordner, commit) {
+  const job = 'mutation-backend';
+  const inhalt = artefaktLesen(ordner, job, GEDAECHTNIS_PFAD);
+  if (inhalt === undefined) return { inhalt: null, hinweise: ['Gedächtnis des Vollaufs: fehlt im Artefakt, das lokale bleibt.'] };
+  if (inhalt.stand !== commit) {
+    return { inhalt: null, hinweise: [`Ausgelassen: Gedächtnis des Vollaufs — es ${standText(inhalt)}, das lokale bleibt.`] };
+  }
+  if (!istListe(inhalt.mutanten)) {
+    throw new Error(`pruefergebnis-${job}/${GEDAECHTNIS_PFAD} hat nicht die erwartete Form.`);
+  }
+  return { inhalt, hinweise: [] };
+}
+
+/** Liest alles und sammelt jeden Mangel, damit ein Aufruf sie alle nennt. */
+function allesLesen(ordner, commit) {
+  const maengel = [];
+  const versuche = (lies) => {
+    try {
+      return lies();
+    } catch (err) {
+      maengel.push(err.message);
+      return null;
+    }
+  };
+  const urteile = new Map(PFLICHTJOBS.map((job) => [job, versuche(() => urteileLesen(ordner, job, commit))]));
+  const ergebnisse = PRUEFUNGEN.map((pruefung) => ({
+    pruefung,
+    urteil: urteile.get(pruefung.job)?.get(pruefung.kommando),
+    ...versuche(() => durchlassLesen(ordner, pruefung, commit)),
+  }));
+  const gedaechtnis = versuche(() => gedaechtnisLesen(ordner, commit));
+  return { maengel: [...new Set(maengel)], ergebnisse, gedaechtnis };
+}
+
+// --- Schreiben ------------------------------------------------------------------
+
+/** Die lokale Datei; wie im Mutationstreiber gilt eine fehlende oder unlesbare als leer. */
+function lokalLesen(wurzel, pfad) {
+  try {
+    const inhalt = JSON.parse(readFileSync(join(wurzel, pfad), 'utf-8'));
+    return istObjekt(inhalt) ? inhalt : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Was wohin geschrieben wird: Pfad und Inhalt je Ziel, zu dem es etwas Neues gibt. */
+function schreibauftraege(wurzel, ergebnisse, gedaechtnis) {
+  const neu = ergebnisse.filter((e) => e.eintrag !== null);
+  const mutationen = neu.filter((e) => e.pruefung.pfad === MUTATION_PFAD).map((e) => [e.pruefung.schluessel, e.eintrag]);
+  const abdeckung = neu.find((e) => e.pruefung.pfad === ABDECKUNG_PFAD);
+  return [
+    ...(mutationen.length > 0
+      ? [[MUTATION_PFAD, { ...lokalLesen(wurzel, MUTATION_PFAD), ...Object.fromEntries(mutationen) }]]
+      : []),
+    ...(abdeckung ? [[ABDECKUNG_PFAD, abdeckung.eintrag]] : []),
+    ...(gedaechtnis.inhalt ? [[GEDAECHTNIS_PFAD, gedaechtnis.inhalt]] : []),
+  ];
+}
+
+function schreiben(wurzel, auftraege) {
+  for (const [pfad, inhalt] of auftraege) {
+    try {
+      mkdirSync(join(wurzel, dirname(pfad)), { recursive: true });
+      writeFileSync(join(wurzel, pfad), `${JSON.stringify(inhalt, null, 2)}\n`);
+    } catch (err) {
+      throw new Error(`${pfad} ließ sich nicht schreiben: ${err.message}`);
+    }
+  }
+}
+
+// --- Ablauf ---------------------------------------------------------------------
+
+function berichtsZeilen({ pruefung, urteil, eintrag }) {
+  if (eintrag !== null) return pruefung.zeilen(eintrag);
+  return [`- ${pruefung.name}: ${urteil === 'rot' ? 'rot im Build-Dienst, kein Durchlass' : 'nichts durchgelassen'}`];
+}
+
+/** Liefert den Exit-Code. `umgebung` speist in Tests `wurzel` (Projekt) und `ausgabe` (Schreiben) ein. */
+export function laufen(argv, umgebung = {}) {
+  const wurzel = umgebung.wurzel ?? process.cwd();
+  const ausgabe = umgebung.ausgabe ?? ((text) => process.stdout.write(text));
+  const ende = (code, zeilen) => {
+    ausgabe(`${zeilen.join('\n')}\n`);
+    return code;
+  };
+
+  const [ordner, commit] = argv;
+  if (argv.length !== 2 || !/^[0-9a-f]{40}$/.test(commit)) return ende(1, [AUFRUF]);
+
+  const { maengel, ergebnisse, gedaechtnis } = allesLesen(ordner, commit);
+  if (maengel.length > 0) return ende(1, [...maengel, 'Übernommen wurde deshalb nichts.']);
+
+  const auftraege = schreibauftraege(wurzel, ergebnisse, gedaechtnis);
+  try {
+    schreiben(wurzel, auftraege);
+  } catch (err) {
+    return ende(1, [err.message]);
+  }
+  return ende(0, [
+    ...auftraege.map(([pfad]) => `Übernommen: ${pfad}`),
+    ...ergebnisse.flatMap((e) => e.hinweise),
+    ...gedaechtnis.hinweise,
+    DURCHLASS_KOPF,
+    ...ergebnisse.flatMap(berichtsZeilen),
+  ]);
+}
+
+const direktAufgerufen = process.argv[1]
+  && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+if (direktAufgerufen) {
+  process.exitCode = laufen(process.argv.slice(2));
+}

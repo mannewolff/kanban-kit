@@ -15,6 +15,9 @@
  *    die Ausgabe endet mit dem Block fuer den Abschlussbericht von `push main`; derselbe Inhalt
  *    steht in `.claude/abdeckungsdurchlass.json` (E10).
  *
+ * In Pull Requests ohne Board-Zugang entfallen Liegezeit und Karten, die Schwellen urteilen
+ * unveraendert (`boardBetrieb` in der Mutationspruefung, Issue #2365).
+ *
  * Geaendert heisst wie in der Mutationspruefung: seit `git merge-base HEAD origin/<main>`. Laesst
  * sich der Anker nicht aufloesen, gilt jede Zeile als geaendert — "mehr pruefen, nie weniger".
  */
@@ -25,10 +28,13 @@ import { fileURLToPath } from 'node:url';
 
 import { kartenTitel } from './mutationskarten.mjs';
 import {
+  DURCHLASS_KOPF,
   ankerBestimmen,
+  boardBetrieb,
   geaenderteDateien,
   kartenAuftrag,
   kartenProzess,
+  ohneBoardZeilen,
   prozentText,
   standLesen,
   zeileGeaendertLeser,
@@ -206,23 +212,35 @@ function kartenSchreiben(karten, stellen) {
   return { karten: ergebnis, fehler, zeilen };
 }
 
+/**
+ * Die Zeilen eines Durchlasses fuer den Abschlussbericht; auch `scripts/ci-ergebnisse.mjs` nutzt sie.
+ * `zaehlung` traegt `zeilen`, `zweige` und `geaendert`, `stellen` ist die Anzahl.
+ */
+export function durchlassZeilen({ zaehlung: { zeilen, zweige, geaendert }, stellen, karten }) {
+  return [
+    `- Gesamtstand: Zeilen ${quoteText(zeilen)}, Zweige ${zweige.gesamt === 0 ? 'keine' : quoteText(zweige)} `
+      + `(Ziel ${ZIEL} %, Sperrschwelle ${SPERRSCHWELLE_GESAMT} %)`,
+    `- Geänderte Zeilen: ${geaendert.gesamt === 0 ? 'keine' : quoteText(geaendert)} (Sperrschwelle ${SPERRSCHWELLE_GEAENDERT} %)`,
+    `- Durchgelassene Stellen: ${stellen}`,
+    ...karten.map((k) => `- ${kartenText(k)}`),
+  ];
+}
+
 /** Wie in der Mutationspruefung aendert eine nicht schreibbare Datei das Urteil nicht. */
 function durchlassMelden({ wurzel, git, jetzt, bericht, geaendert, stellen, karten }) {
   const pfad = join(wurzel, '.claude', 'abdeckungsdurchlass.json');
-  const block = [
-    'Für den Abschlussbericht von push main:',
-    `- Gesamtstand: Zeilen ${quoteText(bericht.zeilen)}, Zweige ${bericht.zweige.gesamt === 0 ? 'keine' : quoteText(bericht.zweige)} `
-      + `(Ziel ${ZIEL} %, Sperrschwelle ${SPERRSCHWELLE_GESAMT} %)`,
-    `- Geänderte Zeilen: ${geaendert.gesamt === 0 ? 'keine' : quoteText(geaendert)} (Sperrschwelle ${SPERRSCHWELLE_GEAENDERT} %)`,
-    `- Durchgelassene Stellen: ${stellen.length}`,
-    ...karten.map((k) => `- ${kartenText(k)}`),
-  ];
+  const durchlass = {
+    zaehlung: { zeilen: bericht.zeilen, zweige: bericht.zweige, geaendert },
+    stellen: stellen.length,
+    karten,
+  };
+  const block = [DURCHLASS_KOPF, ...durchlassZeilen(durchlass)];
   const inhalt = {
     stand: standLesen(git),
     datum: new Date(jetzt()).toISOString(),
     gesamt: { zeilen: quote(bericht.zeilen), zweige: quote(bericht.zweige) },
     geaendert: quote(geaendert),
-    karten,
+    ...durchlass,
   };
   try {
     writeFileSync(pfad, `${JSON.stringify(inhalt, null, 2)}\n`);
@@ -253,7 +271,7 @@ function berichtVeraltet(git, sitzungStart) {
 
 /**
  * Das Urteil; Rueckgabe ist der Exitcode. `umgebung` speist wie in der Mutationspruefung Git, das
- * Lesen von Dateien, das Kartenmodul, die Uhr und die Ausgabe ein.
+ * Lesen von Dateien, das Kartenmodul, die Uhr, die Umgebungsvariablen (`env`) und die Ausgabe ein.
  */
 export function laufen(umgebung = {}) {
   const wurzel = umgebung.cwd ?? process.cwd();
@@ -267,12 +285,14 @@ export function laufen(umgebung = {}) {
     }
   });
   const git = umgebung.git ?? ((...args) => spawnSync('git', args, { cwd: wurzel, encoding: 'utf-8' }));
-  const karten = umgebung.karten ?? kartenProzess(wurzel);
   const zeilen = ['Abdeckungsprüfung Backend'];
   const ende = (code, ...schluss) => {
     ausgabe(`${[...zeilen, ...schluss, `Ergebnis: ${code === 0 ? 'grün' : 'rot'}`].join('\n')}\n`);
     return code;
   };
+
+  const betrieb = boardBetrieb(umgebung.env ?? process.env);
+  if (betrieb.fehler) return ende(1, betrieb.fehler);
 
   const roh = liesDatei(BERICHT_PFAD);
   const bericht = roh === null ? null : berichtLesen(roh);
@@ -297,6 +317,9 @@ export function laufen(umgebung = {}) {
   const schwellenRot = !erreicht(bericht.zeilen, SPERRSCHWELLE_GESAMT)
     || !erreicht(bericht.zweige, SPERRSCHWELLE_GESAMT)
     || !erreicht(geaendert, SPERRSCHWELLE_GEAENDERT);
+  if (betrieb.ohneBoard) return ende(schwellenRot ? 1 : 0, ...ohneBoardZeilen(schwellenRot ? [] : stellen));
+
+  const karten = umgebung.karten ?? kartenProzess(wurzel);
   const liegezeit = liegezeitPruefen(karten);
   zeilen.push(...liegezeit.zeilen);
   if (schwellenRot || liegezeit.rot) return ende(1);

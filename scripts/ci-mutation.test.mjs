@@ -28,7 +28,10 @@ function schritte(jobzeilen) {
 }
 
 const TREIBER = /run:\s*node scripts\/mutationspruefung\.mjs vollauf backend\s*$/m;
-const TOKEN = /^\s+TBX_TOKEN:\s*\$\{\{\s*secrets\.KANBAN_KIT_TOKEN\s*\}\}\s*$/m;
+// Das Token nur beim Push auf main und im Release-PR main → production aus diesem Repository
+// (Issue #2367, E5). Welche Läufe die Bedingung wirklich trifft, rechnet ci-ausloeser.test.mjs nach.
+const TOKEN_ZEILE = "          TBX_TOKEN: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && secrets.KANBAN_KIT_TOKEN || '' }}";
+const OHNE_BEDINGUNG = '          TBX_TOKEN: ${{ secrets.KANBAN_KIT_TOKEN }}';
 const PIT_DIREKT = /\bmvn\b[^\n]*-Ppit/;
 
 /** Befunde zum Job `mutation`; leer, wenn er der Regel folgt. */
@@ -39,7 +42,7 @@ function befunde(yaml) {
   const out = [];
   const treiber = liste.filter((s) => TREIBER.test(s));
   if (!treiber.length) out.push('kein Schritt startet den Treiber im Vollauf der Backend-Seite');
-  else if (!treiber.every((s) => TOKEN.test(s))) out.push('Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN');
+  else if (!treiber.every((s) => s.split('\n').includes(TOKEN_ZEILE))) out.push('Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN mit der Bedingung aus E5');
   if (liste.some((s) => PIT_DIREKT.test(s))) out.push('ein Schritt ruft -Ppit direkt mit Maven auf');
   return out;
 }
@@ -47,14 +50,13 @@ function befunde(yaml) {
 const yaml = readFileSync(CI_YML, 'utf8');
 
 /**
- * Ersetzt das Token erst ab dem Job `mutation`: Der Job `backend` traegt fuer die verkuerzte
- * Pruefung eines Hotfix-Zweigs ein eigenes (Issue #1975), und ein `replace` ueber die ganze Datei
- * traefe zuerst dieses.
+ * Ersetzt das Token erst ab dem Job `mutation`: Der Job `backend` traegt fuer die
+ * Abdeckungspruefung dieselbe Zeile, und ein `replace` ueber die ganze Datei traefe zuerst diese.
  */
 function imJobMutation(text, ersatz) {
   const start = text.indexOf('\n  mutation:\n');
   assert.ok(start >= 0, 'Job mutation nicht gefunden');
-  return text.slice(0, start) + text.slice(start).replace(TOKEN, ersatz);
+  return text.slice(0, start) + text.slice(start).replace(TOKEN_ZEILE, () => ersatz);
 }
 
 test('Job mutation urteilt über den Treiber mit Board-Token, ohne PIT direkt', () => {
@@ -76,12 +78,32 @@ test('rot, wenn neben dem Treiber ein zusätzlicher Schritt PIT direkt fährt', 
 
 test('rot, wenn der Treiber-Schritt kein TBX_TOKEN bekommt', () => {
   const ohne = imJobMutation(yaml, '');
-  assert.deepEqual(befunde(ohne), ['Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN']);
+  assert.deepEqual(befunde(ohne), ['Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN mit der Bedingung aus E5']);
 });
 
 test('rot, wenn das Token aus einem anderen Secret kommt', () => {
   const fremd = imJobMutation(yaml, '          TBX_TOKEN: ${{ secrets.KANBAN_SONAR_TOKEN }}');
-  assert.deepEqual(befunde(fremd), ['Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN']);
+  assert.deepEqual(befunde(fremd), ['Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN mit der Bedingung aus E5']);
+});
+
+test('rot, wenn das Token ohne Bedingung dasteht', () => {
+  const offen = imJobMutation(yaml, OHNE_BEDINGUNG);
+  assert.deepEqual(befunde(offen), ['Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN mit der Bedingung aus E5']);
+});
+
+test('der Vollauf auf main legt sein Gedächtnis als Artefakt ab, auch nach Rot', () => {
+  const liste = schritte(jobZeilen(yaml, 'mutation'));
+  const ablage = liste.findIndex((s) => /uses:\s*actions\/upload-artifact@/.test(s));
+  assert.ok(ablage > liste.findIndex((s) => TREIBER.test(s)), 'Ablage fehlt oder steht vor dem Vollauf');
+  const zeilen = liste[ablage].split('\n').map((z) => z.trim());
+  for (const zeile of [
+    "if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}",
+    'name: mutationsvollauf-backend',
+    'path: .claude/mutationsvollauf-backend.json',
+    'include-hidden-files: true',
+    'if-no-files-found: warn',
+    'retention-days: 90',
+  ]) assert.ok(zeilen.includes(zeile), `Zeile fehlt: ${zeile}`);
 });
 
 test('rot, wenn der Job mutation fehlt', () => {

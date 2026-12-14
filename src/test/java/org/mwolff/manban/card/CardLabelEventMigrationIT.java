@@ -21,7 +21,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 class CardLabelEventMigrationIT {
 
   private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.15");
+      new PostgreSQLContainer<>("postgres:16.16");
 
   private static JdbcTemplate jdbc;
 

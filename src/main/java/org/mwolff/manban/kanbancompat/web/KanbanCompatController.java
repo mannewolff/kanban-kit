@@ -26,6 +26,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
+import org.mwolff.manban.accesstoken.application.KanbanPrincipal;
 import org.mwolff.manban.card.application.CardNumbers;
 import org.mwolff.manban.common.Laufkennung;
 import org.mwolff.manban.common.TextLimits;
@@ -43,6 +44,7 @@ import org.mwolff.manban.kanbancompat.application.KanbanCompatService.Created;
 import org.mwolff.manban.kanbancompat.application.KanbanCompatService.Epic;
 import org.mwolff.manban.kanbancompat.application.KanbanCompatService.Item;
 import org.mwolff.manban.kanbancompat.application.KanbanCompatService.KanbanLabel;
+import org.mwolff.manban.kanbancompat.application.PruefZugangRegelException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -164,7 +166,12 @@ class KanbanCompatController {
               + "derivedFrom hält die Herkunft fest: die projektweite Nummer der Karte, aus der"
               + " diese abgeleitet ist, etwa ein Arbeitspaket aus seinem Plan. number gibt die"
               + " Nummer für einen Import aus einem anderen Tracker vor und verlangt einen"
-              + " externalKey.")
+              + " externalKey.\n\n"
+              + "Der Zugang der Prüfung im Build-Dienst (art=PRUEFUNG) legt nur im Backlog an:"
+              + " column muss BACKLOG sein, und direct, number, externalKey und derivedFrom"
+              + " müssen fehlen; sonst antwortet der Aufruf mit 403. Hat das Board keine"
+              + " Backlog-Spalte, ist das für ihn ein Fehler (400), kein Rückfall auf die erste"
+              + " Spalte.")
   @ApiResponse(
       responseCode = "201",
       description = "Die Karte ist angelegt oder lag mit diesem externalKey schon vor.")
@@ -174,6 +181,15 @@ class KanbanCompatController {
           UNGUELTIGE_EINGABE
               + " Ebenso: unbekannte oder fehlende Spalte bei direct=true, Spalte DONE, oder"
               + " number ohne externalKey.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "403",
+      description =
+          "Der Zugang der Prüfung legt außerhalb des Backlogs oder mit einem Zusatzfeld an, oder"
+              + " die Rolle reicht nicht zum Anlegen von Karten.",
       content =
           @Content(
               mediaType = ApiSchemas.PROBLEM_JSON,
@@ -199,17 +215,39 @@ class KanbanCompatController {
           @Nullable
           @Size(max = MAX_IDEMPOTENCY_KEY)
           String idempotencyKey) {
+    KanbanPrincipal principal = principal(authentication);
+    if (principal.pruefZugang()) {
+      pruefeNurBacklog(request);
+    }
+    // Für den Zugang der Prüfung gilt die Spalte streng wie mit direct=true: Ohne Backlog-Spalte
+    // fiele die Anlage sonst auf die erste Spalte zurück, und das kann Ready sein (Issue #2366).
+    boolean strengeSpalte = principal.pruefZugang() || Boolean.TRUE.equals(request.direct());
     // request.ideaStored() wird bewusst nicht weitergereicht — siehe CreateItemRequest.
     return service.create(
-        principal(authentication),
+        principal,
         request.title(),
         request.body(),
         request.column(),
         request.externalKey(),
-        Boolean.TRUE.equals(request.direct()),
+        strengeSpalte,
         request.number(),
         request.derivedFrom(),
         idempotencyKey);
+  }
+
+  /**
+   * Die Grenze des Zugangs der Prüfung beim Anlegen (Issue #2366, Plan #2363 E8): {@code column}
+   * wörtlich BACKLOG und keines der Felder, mit denen ein Aufrufer Nummer, Schlüssel oder Herkunft
+   * bestimmt. Ein gesetztes Feld zählt auch dann, wenn sein Wert nichts bewirkte.
+   */
+  private static void pruefeNurBacklog(CreateItemRequest request) {
+    if (!KanbanCompatService.BACKLOG.equals(request.column())
+        || request.direct() != null
+        || request.number() != null
+        || request.externalKey() != null
+        || request.derivedFrom() != null) {
+      throw PruefZugangRegelException.anlegen();
+    }
   }
 
   @Operation(
@@ -218,12 +256,24 @@ class KanbanCompatController {
           "Ersetzt Titel und Beschreibung einer Karte oder eines Vorhabens des gebundenen"
               + " Boards. Fehlt body (oder ist null), bleibt die Beschreibung unverändert; ein"
               + " leerer body löscht sie. Alle übrigen Felder — Vorhaben, Fälligkeit, Labels,"
-              + " Herkunft — bleiben unangetastet. "
+              + " Herkunft — bleiben unangetastet. Der Zugang der Prüfung im Build-Dienst"
+              + " (art=PRUEFUNG) darf nur ergänzen: title muss dem bestehenden Titel gleichen,"
+              + " body muss Text enthalten, und ein Vorhaben ist ausgenommen; sonst antwortet der"
+              + " Aufruf mit 403. "
               + TOKEN_BINDUNG)
   @ApiResponse(responseCode = "200", description = "Die Karte nach der Änderung.")
   @ApiResponse(
       responseCode = "400",
       description = UNGUELTIGE_EINGABE,
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "403",
+      description =
+          "Der Zugang der Prüfung ändert den Titel, lässt body ohne Text oder trifft ein Vorhaben,"
+              + " oder die Rolle reicht nicht zum Bearbeiten.",
       content =
           @Content(
               mediaType = ApiSchemas.PROBLEM_JSON,

@@ -29,7 +29,10 @@ function schritte(jobzeilen) {
 }
 
 const TREIBER = /run:\s*node scripts\/abdeckungspruefung\.mjs\s*$/m;
-const TOKEN = /^\s+TBX_TOKEN:\s*\$\{\{\s*secrets\.KANBAN_KIT_TOKEN\s*\}\}\s*$/m;
+// Das Token nur beim Push auf main und im Release-PR main → production aus diesem Repository
+// (Issue #2367, E5). Welche Läufe die Bedingung wirklich trifft, rechnet ci-ausloeser.test.mjs nach.
+const TOKEN_ZEILE = "          TBX_TOKEN: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && secrets.KANBAN_KIT_TOKEN || '' }}";
+const OHNE_BEDINGUNG = '          TBX_TOKEN: ${{ secrets.KANBAN_KIT_TOKEN }}';
 const VERIFY = /run:\s*mvn -B verify\s*$/m;
 const NUR_AUSSERHALB_HOTFIX = /^\s+if:\s*env\.HOTFIX != 'true'\s*$/m;
 const NODE = /uses:\s*actions\/setup-node@/;
@@ -43,7 +46,7 @@ function befunde(yaml) {
   const treiber = liste.findIndex((s) => TREIBER.test(s));
   if (treiber < 0) return ['kein Schritt startet den Treiber'];
   const out = [];
-  if (!TOKEN.test(liste[treiber])) out.push('Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN');
+  if (!liste[treiber].split('\n').includes(TOKEN_ZEILE)) out.push('Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN mit der Bedingung aus E5');
   if (!NUR_AUSSERHALB_HOTFIX.test(liste[treiber])) out.push('Treiber-Schritt läuft nicht nur außerhalb des Hotfix');
   const verify = liste.findIndex((s) => VERIFY.test(s));
   if (verify < 0 || verify > treiber) out.push('Treiber läuft nicht nach mvn -B verify');
@@ -60,7 +63,7 @@ const TREIBER_SCHRITT = [
   '      - name: Abdeckungsprüfung',
   "        if: env.HOTFIX != 'true'",
   '        env:',
-  '          TBX_TOKEN: ${{ secrets.KANBAN_KIT_TOKEN }}',
+  TOKEN_ZEILE,
   '        run: node scripts/abdeckungspruefung.mjs',
 ].join('\n');
 
@@ -92,10 +95,10 @@ test('rot, wenn der Treiber vor mvn -B verify läuft', () => {
 });
 
 test('rot, wenn der Treiber-Schritt kein TBX_TOKEN bekommt', () => {
-  const ohne = TREIBER_SCHRITT.replace(TOKEN, '          FOO: bar');
+  const ohne = TREIBER_SCHRITT.replace(TOKEN_ZEILE, '          FOO: bar');
   assert.deepEqual(
     befunde(jobMit(MVN_SCHRITT, NODE_SCHRITT, ohne)),
-    ['Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN'],
+    ['Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN mit der Bedingung aus E5'],
   );
 });
 
@@ -103,7 +106,15 @@ test('rot, wenn das Token aus einem anderen Secret kommt', () => {
   const fremd = TREIBER_SCHRITT.replace('KANBAN_KIT_TOKEN', 'KANBAN_SONAR_TOKEN');
   assert.deepEqual(
     befunde(jobMit(MVN_SCHRITT, NODE_SCHRITT, fremd)),
-    ['Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN'],
+    ['Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN mit der Bedingung aus E5'],
+  );
+});
+
+test('rot, wenn das Token ohne Bedingung dasteht', () => {
+  const offen = TREIBER_SCHRITT.replace(TOKEN_ZEILE, () => OHNE_BEDINGUNG);
+  assert.deepEqual(
+    befunde(jobMit(MVN_SCHRITT, NODE_SCHRITT, offen)),
+    ['Treiber-Schritt bekommt kein TBX_TOKEN aus secrets.KANBAN_KIT_TOKEN mit der Bedingung aus E5'],
   );
 });
 

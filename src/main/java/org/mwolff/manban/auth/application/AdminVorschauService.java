@@ -67,7 +67,7 @@ public class AdminVorschauService {
    * @throws AdminAccessDeniedException wenn der Aufrufer kein aktiver Plattform-Admin ist
    * @throws VorschauLaeuftBereitsException wenn ein Vorschau-Cookie mitkommt
    * @throws VorschauZielUnzulaessigException als das eigene Konto oder als ein Plattform-Admin
-   * @throws UserNotFoundException wenn es das Zielkonto nicht gibt
+   * @throws UserNotFoundException wenn es das Zielkonto nicht gibt oder es das Kit-Konto ist
    */
   @Transactional
   public VorschauStart starte(long adminId, long zielId, boolean vorschauCookieVorhanden) {
@@ -83,7 +83,12 @@ public class AdminVorschauService {
     if (adminId == zielId) {
       throw new VorschauZielUnzulaessigException();
     }
-    AppUser ziel = users.findById(zielId).orElseThrow(UserNotFoundException::new);
+    // Das technische Konto „Kit“ ist keine Person, als die sich die App zeigen ließe (Issue #2312).
+    AppUser ziel =
+        users
+            .findById(zielId)
+            .filter(user -> !user.systemAccount())
+            .orElseThrow(UserNotFoundException::new);
     if (ziel.platformRole() == PlatformRole.ADMIN) {
       throw new VorschauZielUnzulaessigException();
     }

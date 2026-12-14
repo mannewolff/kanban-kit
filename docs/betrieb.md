@@ -395,7 +395,7 @@ mit Schreibrechten, und der kann seinen eigenen PR nicht freigeben.
         "strict_required_status_checks_policy": false,
         "required_status_checks": [
           { "context": "Backend (mvn verify)" },
-          { "context": "Backend (PIT Mutation -Ppit)" },
+          { "context": "Backend (PIT Mutation, Sperrschwelle 80 %)" },
           { "context": "Frontend (npm build)" },
           { "context": "Bezugsquellen (anonym beziehbar)" },
           { "context": "Abbild bauen (Anwendungs-Abbild)" },
@@ -414,7 +414,8 @@ Die Namen sind die angezeigten Namen der Jobs (`name:` in `ci.yml`); die beiden 
 entstehen aus der Matrix von `abbilder`. **Kommt in `ci.yml` ein neuer Job hinzu, gehört sein
 Name in diese Liste** — und das Ruleset wird mit dem Aufruf unten aktualisiert. Ein umbenannter
 Job, der hier noch unter altem Namen steht, meldet sich nie: Der PR wartet dann auf eine
-Prüfung, die es nicht mehr gibt.
+Prüfung, die es nicht mehr gibt. Ob die Liste bei GitHub dieselben Namen trägt, zeigt der Aufruf
+„Kurz geprüft“ am Ende dieses Abschnitts.
 
 **Warum keine Ausnahme eingetragen ist.** `bypass_actors` bleibt leer, auch für den
 Repo-Inhaber. Ein Bypass für den einzigen Menschen mit Schreibrechten hebt den Schutz
@@ -467,6 +468,41 @@ Kurz geprüft:
 ```bash
 gh api repos/mannewolff/kanban-kit/rulesets/<id> --jq '{bypass: .bypass_actors, ziel: .conditions.ref_name.include, pruefungen: [.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context]}'
 ```
+
+## Volle Prüfung im Build-Dienst
+
+Vor dem Veröffentlichen läuft die volle Prüfung bei GitHub, sobald `pushCheck` in
+`.claude/workflow.config.json` gesetzt ist
+([`.github/workflows/pruefung.yml`](../.github/workflows/pruefung.yml)). Die Einrichtung steht in der
+`RELEASING.md` im Repo-Wurzelverzeichnis, Abschnitt „Volle Prüfung im Build-Dienst einrichten“.
+
+**Der Prüfzweig gehört dem Kit.** `kit-pruefung` und `kit-pruefung-<rechner>` legt das Kit bei
+`push main` an und löscht sie danach. Nie von Hand oder auf Vorrat anlegen: Ein Push dorthin startet
+alle vierzehn Prüfungen samt Karten am Board, und liegt dort ein fremder Stand, weist GitHub den Push
+des Kits ab.
+
+**Keine Pull Requests von `transfer/…` nach `production`.** Auf `transfer/kit-pruefung-<rechner>` legt
+das Kit fertige Karten ab, die noch nicht voll geprüft sind. Damit dort nichts anspringt, überspringen
+alle Jobs in `ci.yml` Pull Requests von solchen Zweigen, und einen übersprungenen Pflicht-Job wertet
+GitHub als bestanden. Ein solcher Pull Request könnte also grün aussehen, ohne dass etwas geprüft
+wurde. Nach `production` führt nur der Release-PR von `main` und im Notfall der Hotfix.
+
+**Die Schutz-Probe des Kits läuft hier nicht.** `node .claude/kit/board.mjs code protection setup` und
+`code protection verify` richten den Schutz des Hauptzweigs ein und erproben ihn. In kanban-kit bleibt
+`main` ungeschützt (siehe [Schutz des Branches `production`](#schutz-des-branches-production)), es gibt
+also nichts zu erproben. Der Aufruf pushte einen Zweig `kit-pruefung-probe` und startete damit alle
+Prüfungen samt Karten.
+
+**Wenn der Build-Dienst gestört ist,** wartet das Veröffentlichen. Auf dem Arbeitsrechner geprüft wird
+nur, wenn der Mensch das ausdrücklich entscheidet:
+
+1. `pushCheck` aus `.claude/workflow.config.json` nehmen und das committen.
+2. `push main` tippen. Die volle Prüfung läuft jetzt lokal, mit denselben Prüfungen und Schwellen.
+3. Danach `pushCheck` wieder eintragen und committen.
+
+`release.commands` bleibt dabei stehen. Den Notfallweg `/push-main emergency`, den das Kit in dieser Lage
+nennt, hier nicht benutzen: Er setzt ein Ruleset auf `main` aus, das es nicht gibt, und bricht erst nach
+dem vollen lokalen Lauf ab.
 
 ## Stückliste eines Release-Abbilds
 
@@ -995,7 +1031,7 @@ sie begrenzen und **wie**:
 | | Zählbremse gegen Massenversuche | Durchsatzbremse für Zugriffstoken |
 | --- | --- | --- |
 | Greift auf | Registrierung, Code-Anforderung, Code-Eingabe | jeden Aufruf mit Zugriffstoken (CLI, Nachtlauf) |
-| Zählt je | Herkunft (IP) und Vorgang | Person, über alle ihre Token hinweg |
+| Zählt je | Herkunft (IP) und Vorgang | Person, über alle ihre Token hinweg; ein Zugang des Kits für sich |
 | Regel | N Versuche je Fenster, dann feste Sperre | kontinuierlich nachgefüllt, nur der Überschuss wird abgewiesen |
 | `type` im Problem-Detail | `about:blank` | `urn:manban:overload` |
 
@@ -1006,17 +1042,23 @@ Minutenfenster ließe dagegen 120 Befehle in zwei Sekunden über die Fenstergren
 Aufruf führt nichts aus und zählt nicht auf das Kontingent; `Retry-After` nennt die Wartezeit in
 Sekunden. Das mitgelieferte Werkzeug wiederholt daran selbst.
 
+**Zugang des Kits:** Ein Zugang der Art „Kit“ zählt für sich, nicht je Person. Alle Zugänge des
+Kits gehören demselben technischen Konto; zählten sie gemeinsam, bremste ein Projekt alle anderen.
+Jeder Kit-Zugang hat deshalb sein eigenes Kontingent in der Höhe der Werte unten, gewöhnliche
+Zugänge einer Person teilen sich weiter eines.
+
 | Variable | Bedeutung | Default |
 |----------|-----------|---------|
 | `MANBAN_THROUGHPUT_ENABLED` | Durchsatzbremse einschalten | `true` |
-| `MANBAN_THROUGHPUT_PER_MINUTE` | Befehle je Person und Minute | `60` |
+| `MANBAN_THROUGHPUT_PER_MINUTE` | Befehle je Person und Minute, bei einem Zugang des Kits je Zugang | `60` |
 | `MANBAN_THROUGHPUT_CONCURRENT` | davon gleichzeitig laufend | `10` |
-| `MANBAN_THROUGHPUT_MAX_TRACKED_PERSONS` | Obergrenze der verfolgten Personen (Speicherschutz) | `100000` |
+| `MANBAN_THROUGHPUT_MAX_TRACKED_PERSONS` | Obergrenze der verfolgten Personen und Kit-Zugänge (Speicherschutz) | `100000` |
 
 **Im Protokoll** steht bei anhaltender Überschreitung höchstens eine `WARN`-Zeile je Person und
-Minute. Jede Abweisung wird außerdem je Person und Stunde aufsummiert abgelegt und nach 90 Tagen
-aufgeräumt. Für mehrere Instanzen gilt dieselbe Einschränkung wie bei der Zählbremse: Jede zählt
-für sich.
+Minute; bei einem Zugang des Kits nennt sie statt der Person die negative Kennung des Zugangs
+(`Person -12` ist der Kit-Zugang 12). Jede Abweisung wird außerdem je Person und Stunde aufsummiert
+abgelegt, die eines Kit-Zugangs unter dem Konto des Kits, und nach 90 Tagen aufgeräumt. Für
+mehrere Instanzen gilt dieselbe Einschränkung wie bei der Zählbremse: Jede zählt für sich.
 
 ## Anmeldecode und Mails (ohne Mailserver)
 

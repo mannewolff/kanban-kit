@@ -40,7 +40,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 class IdeenPoolRueckbauMigrationIT {
 
   private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.15");
+      new PostgreSQLContainer<>("postgres:16.16");
 
   /** Der Kern der Abbruchmeldung aus E5 — kurz genug, um Formulierungen offen zu lassen. */
   private static final String RIEGEL_MELDUNG = "board-los oder als Idee gekennzeichnet";

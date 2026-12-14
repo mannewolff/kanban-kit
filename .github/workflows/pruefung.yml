@@ -1,0 +1,196 @@
+name: Volle Prüfung
+
+# Die volle Pruefung vor dem Veroeffentlichen (Issue #2370, Plan #2363). Das Kit legt bei `push main`
+# den Pruefzweig `kit-pruefung` oder `kit-pruefung-<rechner>` an, wartet auf diesen Lauf und loescht
+# den Zweig danach (E10). Veroeffentlicht wird nur der Stand, der hier gruen geprueft wurde.
+#
+# Ein eigener Workflow neben ci.yml (E1): Jener prueft auch Bezugsquellen, Abbilder und Sicherheit,
+# und das bleibt nach dem Veroeffentlichen.
+#
+# Board-Zugang (E5): `TBX_TOKEN` steht ohne Bedingung an den drei Schritten, die Karten schreiben.
+# Begrenzt ist er ueber den Ausloeser: Auf den Pruefzweig pusht nur, wer Schreibrecht hat. Ein
+# weiterer Ausloeser braucht darum eine Bedingung am Token; scripts/ci-ausloeser.test.mjs haelt das
+# fest.
+#
+# Welche Pruefung in welchem Job laeuft, steht in scripts/ci-pruefung.mjs (E4), die Kommandos in
+# .claude/workflow.config.json. Die Jobs tragen keinen `name`: Das Kit nennt sie beim Schluessel und
+# liest die erwartete Dauer nur aus einem Job, der `entscheidung` heisst (E15). Nach 120 Minuten
+# erwartet es ein Ergebnis, darum endet jeder Job vorher. Der volle Verlauf ist noetig, damit
+# `git merge-base HEAD origin/main` denselben Vergleichsstand liefert wie lokal.
+on:
+  push:
+    branches:
+      - kit-pruefung
+      - 'kit-pruefung-*'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # Nennt nur die Laufzeit des letzten gruenen Laufs. Kein anderer Job wartet darauf.
+  entscheidung:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Erwartete Dauer
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci-pruefung.mjs entscheidung
+
+  paket:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prüfungen
+        run: node scripts/ci-pruefung.mjs paket
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Pakete des Frontends
+        run: npm --prefix frontend ci --no-audit --no-fund
+      - name: Prüfungen
+        run: node scripts/ci-pruefung.mjs frontend
+
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prüfungen
+        env:
+          TBX_TOKEN: ${{ secrets.KANBAN_KIT_TOKEN }}
+        run: node scripts/ci-pruefung.mjs backend
+      # In allen drei Jobs mit Board dieselbe Liste (E12): Was ein Job nicht schreibt, fehlt im
+      # Artefakt. Die Ordner darin bleiben so in jedem Artefakt gleich. `.claude` ist versteckt, ohne
+      # `include-hidden-files` faende der Schritt dort nichts. `overwrite`, weil ein Neustart der
+      # roten Jobs dasselbe Artefakt im selben Lauf noch einmal schreibt.
+      - name: Ergebnis ablegen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pruefergebnis-backend
+          path: |
+            pruefergebnis/pruefergebnis.json
+            .claude/mutationsdurchlass.json
+            .claude/abdeckungsdurchlass.json
+            .claude/mutationsvollauf-backend.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
+
+  mutation-backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Die alten Luecken aus dem letzten Vollauf auf `main` (E11), abgelegt von ci.yml. Fehlt das
+      # Artefakt, prueft der Treiber strenger und sagt das.
+      - name: Gedächtnis des Vollaufs laden
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci-pruefung.mjs gedaechtnis
+      - name: Prüfungen
+        env:
+          TBX_TOKEN: ${{ secrets.KANBAN_KIT_TOKEN }}
+        run: node scripts/ci-pruefung.mjs mutation-backend
+      - name: Ergebnis ablegen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pruefergebnis-mutation-backend
+          path: |
+            pruefergebnis/pruefergebnis.json
+            .claude/mutationsdurchlass.json
+            .claude/abdeckungsdurchlass.json
+            .claude/mutationsvollauf-backend.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
+
+  mutation-frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Pakete des Frontends
+        run: npm --prefix frontend ci --no-audit --no-fund
+      - name: Prüfungen
+        env:
+          TBX_TOKEN: ${{ secrets.KANBAN_KIT_TOKEN }}
+        run: node scripts/ci-pruefung.mjs mutation-frontend
+      - name: Ergebnis ablegen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pruefergebnis-mutation-frontend
+          path: |
+            pruefergebnis/pruefergebnis.json
+            .claude/mutationsdurchlass.json
+            .claude/abdeckungsdurchlass.json
+            .claude/mutationsvollauf-backend.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14

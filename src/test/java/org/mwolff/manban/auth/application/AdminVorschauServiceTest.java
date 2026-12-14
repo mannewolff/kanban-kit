@@ -22,6 +22,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mwolff.manban.auth.domain.AdminVorschau;
 import org.mwolff.manban.auth.domain.AppUser;
+import org.mwolff.manban.auth.domain.ColorScheme;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.mwolff.manban.auth.domain.VorschauEndgrund;
 import org.mwolff.manban.common.SecureTokens;
@@ -556,5 +557,31 @@ class AdminVorschauServiceTest {
         .isInstanceOf(AdminAccessDeniedException.class);
 
     verify(vorschauen, never()).findByZiel(anyLong());
+  }
+
+  // ---------------------------------------------------------------- Kit-Konto (Issue #2312, E5)
+
+  @Test
+  void starte_weistDasKitKontoAb() {
+    // Given
+    when(users.findById(ZIEL))
+        .thenReturn(
+            Optional.of(
+                new AppUser(
+                    ZIEL,
+                    "kit-abc@kit.invalid",
+                    "Kit",
+                    false,
+                    PlatformRole.USER,
+                    NOW,
+                    null,
+                    null,
+                    ColorScheme.SYSTEM,
+                    true)));
+
+    // When / Then
+    assertThatThrownBy(() -> service.starte(ADMIN, ZIEL, false))
+        .isInstanceOf(UserNotFoundException.class);
+    verify(vorschauen, never()).save(any());
   }
 }

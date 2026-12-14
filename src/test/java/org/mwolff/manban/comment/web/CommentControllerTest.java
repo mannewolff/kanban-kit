@@ -56,6 +56,36 @@ class CommentControllerTest {
   }
 
   @Test
+  void list_reichtDasKennzeichenDesKitZugangsDurch() {
+    // Given (Issue #2316, Plan #2310 E3): zugangArt bleibt STANDARD, kitZugang steht daneben.
+    CommentView vomKit =
+        new CommentView(
+            2L,
+            5L,
+            9L,
+            "Kit",
+            "Bericht",
+            Instant.EPOCH,
+            Instant.EPOCH,
+            "TOKEN",
+            "Rechner im Keller",
+            null,
+            "STANDARD",
+            true,
+            true);
+    when(service.list(3L, 5L)).thenReturn(List.of(vomKit));
+
+    // When
+    CommentView result = controller.list(3L, 5L).getFirst();
+
+    // Then
+    assertThat(result.kitZugang()).isTrue();
+    assertThat(result.authorName()).isEqualTo("Kit");
+    assertThat(result.tokenName()).isEqualTo("Rechner im Keller");
+    assertThat(result.zugangArt()).isEqualTo("STANDARD");
+  }
+
+  @Test
   void update_delegatesToService() {
     // Given
     CommentView view = comment();

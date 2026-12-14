@@ -56,6 +56,13 @@ class AccessTokenRepositoryAdapter implements AccessTokenRepository {
         .toList();
   }
 
+  @Override
+  public List<AccessToken> findKitZugaenge(long projectId) {
+    return jpa.findByProjectIdAndArtOrderByIdAsc(projectId, AccessTokenArt.KIT).stream()
+        .map(AccessTokenRepositoryAdapter::toDomain)
+        .toList();
+  }
+
   /**
    * {@inheritDoc}
    *
@@ -131,6 +138,7 @@ class AccessTokenRepositoryAdapter implements AccessTokenRepository {
         e.getCreatedAt(),
         e.getLastUsedAt(),
         e.isRevoked(),
-        e.getArt());
+        e.getArt(),
+        e.getCreatedBy());
   }
 }

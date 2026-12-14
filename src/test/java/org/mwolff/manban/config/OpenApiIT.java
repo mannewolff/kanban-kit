@@ -74,12 +74,14 @@ class OpenApiIT extends AbstractIntegrationTest {
    * Nummer, die Herkunftskette und die Suche (Plan #1574, E14) sowie Liste und Download der Anhänge
    * einer Karte (Plan #1694, Issue #1699) und das Melden der Auslieferungen samt letztem Stand
    * (Plan #1831 E2, Issue #1834), die Labelliste des Boards (Issue #1855), der Anstoß des fremden
-   * Boards (Issue #2167, Plan #2152 A16) und das Melden der Messungen der Codeanalyse (Issue #2277,
-   * Plan #2272 V1).
+   * Boards (Issue #2167, Plan #2152 A16), das Melden der Messungen der Codeanalyse (Issue #2277,
+   * Plan #2272 V1) sowie Anlegen, Lesen, Melden und Bestätigen des Veröffentlichungsauftrags
+   * (Issues #2319, #2320 und #2322, Plan #2310 V2 bis V5).
    */
   private static final List<String> VERLAESSLICH_ZUM_START =
       List.of(
           "DELETE /api/kanban/items/{id}/labels",
+          "GET /api/kanban/access",
           "GET /api/kanban/deployments/latest",
           "GET /api/kanban/epics",
           "GET /api/kanban/items",
@@ -90,6 +92,7 @@ class OpenApiIT extends AbstractIntegrationTest {
           "GET /api/kanban/items/{id}/attachments/{attachmentId}",
           "GET /api/kanban/items/{id}/comments",
           "GET /api/kanban/labels",
+          "GET /api/kanban/publish-orders/{runId}",
           "GET /api/kanban/search",
           "PATCH /api/kanban/items/{id}/comments/{commentId}",
           "POST /api/kanban/code-analysis-measurements",
@@ -100,6 +103,9 @@ class OpenApiIT extends AbstractIntegrationTest {
           "POST /api/kanban/items/{id}/labels",
           "POST /api/kanban/night-runs",
           "POST /api/kanban/night-runs/ready-assessment",
+          "POST /api/kanban/publish-orders",
+          "POST /api/kanban/publish-orders/{id}/confirmation",
+          "POST /api/kanban/publish-orders/{id}/state",
           "PUT /api/kanban/items/{id}",
           "PUT /api/kanban/items/{id}/move");
 

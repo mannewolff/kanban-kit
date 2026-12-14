@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mwolff.manban.auth.domain.AppUser;
+import org.mwolff.manban.auth.domain.ColorScheme;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.springframework.context.ApplicationEventPublisher;
 
@@ -649,5 +650,77 @@ class AdminServiceTest {
 
     assertThatThrownBy(() -> service.changeDisplayName(9L, 2L, "X"))
         .isInstanceOf(AdminAccessDeniedException.class);
+  }
+
+  // ---------------------------------------------------------------- Kit-Konto (Issue #2312, E5)
+
+  private static final long KIT = 42L;
+
+  private static AppUser kitKonto() {
+    return new AppUser(
+        KIT,
+        "kit-abc@kit.invalid",
+        "Kit",
+        false,
+        PlatformRole.USER,
+        NOW,
+        null,
+        null,
+        ColorScheme.SYSTEM,
+        true);
+  }
+
+  private void kitUndAdminLiegenVor() {
+    when(users.findById(1L)).thenReturn(Optional.of(user(1, PlatformRole.ADMIN)));
+    when(users.findById(KIT)).thenReturn(Optional.of(kitKonto()));
+    when(users.lockActivePlatformAdminIds()).thenReturn(List.of(1L));
+  }
+
+  @Test
+  void listUsers_omitsSystemAccount() {
+    // Given
+    when(users.findById(1L)).thenReturn(Optional.of(user(1, PlatformRole.ADMIN)));
+    when(users.findAll()).thenReturn(List.of(user(1, PlatformRole.ADMIN), kitKonto()));
+
+    // When / Then
+    assertThat(service.listUsers(1L)).extracting(AdminService.UserView::id).containsExactly(1L);
+  }
+
+  @Test
+  void approve_rejectsSystemAccount() {
+    kitUndAdminLiegenVor();
+    assertThatThrownBy(() -> service.approve(1L, KIT)).isInstanceOf(UserNotFoundException.class);
+    verify(users, never()).save(any());
+  }
+
+  @Test
+  void disable_rejectsSystemAccount() {
+    kitUndAdminLiegenVor();
+    assertThatThrownBy(() -> service.disable(1L, KIT)).isInstanceOf(UserNotFoundException.class);
+    verify(users, never()).save(any());
+    verify(events, never()).publishEvent(any());
+  }
+
+  @Test
+  void enable_rejectsSystemAccount() {
+    kitUndAdminLiegenVor();
+    assertThatThrownBy(() -> service.enable(1L, KIT)).isInstanceOf(UserNotFoundException.class);
+    verify(users, never()).save(any());
+  }
+
+  @Test
+  void changePlatformRole_rejectsSystemAccount() {
+    kitUndAdminLiegenVor();
+    assertThatThrownBy(() -> service.changePlatformRole(1L, KIT, PlatformRole.ADMIN))
+        .isInstanceOf(UserNotFoundException.class);
+    verify(users, never()).save(any());
+  }
+
+  @Test
+  void changeDisplayName_rejectsSystemAccount() {
+    kitUndAdminLiegenVor();
+    assertThatThrownBy(() -> service.changeDisplayName(1L, KIT, "Mensch"))
+        .isInstanceOf(UserNotFoundException.class);
+    verify(users, never()).save(any());
   }
 }

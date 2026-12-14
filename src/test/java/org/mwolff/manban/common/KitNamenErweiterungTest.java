@@ -17,6 +17,7 @@ import org.mwolff.manban.card.application.FreigabeLabels;
 import org.mwolff.manban.card.application.FreigabeLabels.Richtung;
 import org.mwolff.manban.card.application.LabelRepository;
 import org.mwolff.manban.card.application.StandardLabelService;
+import org.mwolff.manban.card.application.StandardLabelService.Bedeutung;
 import org.mwolff.manban.card.application.StandardLabelService.StandardLabel;
 import org.mwolff.manban.card.domain.CardActivityOrigin;
 import org.mwolff.manban.common.KitNamen.Eintrag;
@@ -87,7 +88,7 @@ class KitNamenErweiterungTest {
   }
 
   @Test
-  void standardLabelService_fuehrtDenZusatznamenMitGruppeUndFarbeDerSache() {
+  void standardLabelService_fuehrtDenZusatznamenMitBedeutungUndFarbeDerSache() {
     // Given
     PlatformAdminChecker admins = mock(PlatformAdminChecker.class);
     when(admins.isPlatformAdmin(1L)).thenReturn(true);
@@ -106,7 +107,7 @@ class KitNamenErweiterungTest {
     List<String> namen = satz.stream().map(StandardLabel::name).toList();
     // Der letzte Name einer Sache ist der, der entsteht (Issue #1636).
     assertThat(namen).containsOnlyOnce(ZUSATZNAME).doesNotContain("kit:klaeren", "kit:clarify");
-    assertThat(satz).contains(new StandardLabel(ZUSATZNAME, "Kit", "#6a1b9a"));
+    assertThat(satz).contains(new StandardLabel(ZUSATZNAME, Bedeutung.WARTET, "#ab6100"));
   }
 
   @Test

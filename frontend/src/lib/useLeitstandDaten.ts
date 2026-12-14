@@ -4,6 +4,7 @@ import { ApiError, istVorschauVerborgen } from '../api/client'
 import { dashboardApi, type AgingWip, type BoardDashboardKpis, type BoardFlow, type CodeAnalysisView, type DeliveryView, type EpicForecast } from '../api/dashboard'
 import { epicsApi, type Epic } from '../api/epics'
 import { nightRunsApi, type NightRunErrorClassCounts, type NightRunModels, type NightRunRework, type NightRunView } from '../api/nightRuns'
+import { publishOrdersApi, type PublishOrder } from '../api/publishOrders'
 import { vorhabenKostenApi, type VorhabenKostenView } from '../api/vorhabenKosten'
 import { juengsterLauf } from './leitstand'
 
@@ -88,6 +89,10 @@ export interface LeitstandDaten {
   auslieferung: Laden<DeliveryView>
   /** Die Platte „Codeanalyse“ (Issue #2278) mit den Daten des ganzen Projekts; lädt sofort zum Board. */
   codeanalyse: Laden<CodeAnalysisView>
+  /** Die Platte „Veröffentlichung“ (Issue #2326); für jedes Mitglied, lädt sofort zum Board. */
+  veroeffentlichung: Laden<PublishOrder[]>
+  /** Holt die Veröffentlichungsaufträge neu; die alten bleiben bis zur Antwort stehen. */
+  veroeffentlichungNeuLaden: () => Promise<void>
   epics: Laden<Epic[]>
   klassen: Laden<NightRunErrorClassCounts>
   /** Die Nacharbeit der Runs auf diesem Board (Issue #1760); ohne Run-Recht `ohneRecht`. */
@@ -109,7 +114,7 @@ export interface LeitstandDaten {
  * Lädt die Daten des Leitstands zu einem Board und leitet die Sichtwerte ab (Issue #1053).
  *
  * Die Läufe, die Fehlerklassen und damit der Verbrauch hängen am Projekt des Boards und beginnen
- * erst, wenn das Board da ist; Nacharbeit, Modelle, Fluss, Alter, Prognose, Auslieferung und Codeanalyse hängen am Board selbst und laden sofort. Wer die
+ * erst, wenn das Board da ist; Nacharbeit, Modelle, Fluss, Alter, Prognose, Auslieferung, Codeanalyse und Veröffentlichung hängen am Board selbst und laden sofort. Wer die
  * Läufe nicht sehen darf, bekommt vom Server 403 — das bleibt als `ohneRecht` still, und die Seite
  * lässt die Lauf-Bereiche weg. In der „Ansicht als XY“ antwortet er dort, wo XY sähe, was der Admin
  * nicht sehen darf, mit `403 vorschau-verborgen`; daraus wird `vorschauVerborgen`, und die Seite
@@ -128,6 +133,17 @@ export function useLeitstandDaten(boardId: string | undefined): LeitstandDaten {
   const kosten = useLadenWenn(gueltigeId, (bid) => vorhabenKostenApi.jeBoard(bid), [gueltigeId])
   const auslieferung = useLadenWenn(gueltigeId, (bid) => dashboardApi.delivery(bid), [gueltigeId])
   const codeanalyse = useLadenWenn(gueltigeId, (bid) => dashboardApi.codeAnalysis(bid), [gueltigeId])
+  const auftraege = useLadenWenn(gueltigeId, (bid) => publishOrdersApi.listByBoard(bid), [gueltigeId])
+  // Das Ergebnis eines Neuladens gilt nur anstelle des Abrufs, zu dem es gehört (`statt`): Ein
+  // Wechsel des Boards lädt neu und verwirft es damit, auch wenn es erst danach eintrifft.
+  const [frisch, setFrisch] = useState<{ statt: Laden<PublishOrder[]>; wert: PublishOrder[] } | null>(null)
+  const veroeffentlichung: Laden<PublishOrder[]> =
+    frisch?.statt === auftraege ? { art: 'da', wert: frisch.wert } : auftraege
+  const veroeffentlichungNeuLaden = async () => {
+    if (gueltigeId !== null) {
+      setFrisch({ statt: auftraege, wert: await publishOrdersApi.listByBoard(gueltigeId) })
+    }
+  }
   const epics = useLadenWenn(gueltigeId, (bid) => epicsApi.list(bid), [gueltigeId])
   const nacharbeit = useLadenWenn(gueltigeId, (bid) => nightRunsApi.rework(bid), [gueltigeId])
   const modelle = useLadenWenn(gueltigeId, (bid) => nightRunsApi.models(bid), [gueltigeId])
@@ -141,5 +157,5 @@ export function useLeitstandDaten(boardId: string | undefined): LeitstandDaten {
 
   const laeufeVerborgen = laeufe.art === 'vorschauVerborgen'
 
-  return { validId: gueltigeId !== null, board, kpis, fluss, alter, prognose, kosten, auslieferung, codeanalyse, epics, klassen, nacharbeit, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe }
+  return { validId: gueltigeId !== null, board, kpis, fluss, alter, prognose, kosten, auslieferung, codeanalyse, veroeffentlichung, veroeffentlichungNeuLaden, epics, klassen, nacharbeit, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe }
 }

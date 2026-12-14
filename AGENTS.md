@@ -42,7 +42,7 @@ Diese Datei ist der Einstiegspunkt für alle Engineering-Regeln in diesem Projek
 | Schema-Migrationen | Flyway (`db/migration/V<n>__…sql`) |
 | Test (Backend) | JUnit 5, AssertJ, Mockito, Testcontainers, ArchUnit, PIT |
 | Frontend-Sprache | TypeScript (`strict: true`) |
-| Frontend-Framework | React 18, React Router 6 |
+| Frontend-Framework | React 18, React Router 7 |
 | Frontend-Build | Vite 5 |
 | UI-Library | Material UI 6 (MUI) + Emotion |
 | Test (Frontend) | Vitest + React Testing Library |

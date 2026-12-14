@@ -4,6 +4,7 @@ import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import org.mwolff.manban.accesstoken.web.security.KitStrictnessFilter;
 import org.mwolff.manban.accesstoken.web.security.PatAuthenticationFilter;
+import org.mwolff.manban.accesstoken.web.security.PruefZugangFilter;
 import org.mwolff.manban.auth.web.security.ApiAusprobierFilter;
 import org.mwolff.manban.auth.web.security.DisabledUserGuardFilter;
 import org.mwolff.manban.auth.web.security.SessionAuthenticationFilter;
@@ -49,6 +50,8 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  *   <li>Vorschau „Ansicht als XY“ (Issue #1919): Der {@link VorschauFilter} läuft nach den
  *       Auth-Filtern und vor der Sperrprüfung; in einer gültigen Vorschau macht er XY zum
  *       Principal.
+ *   <li>Zugang der Prüfung (Issue #2364): Der {@link PruefZugangFilter} läuft nach der
+ *       Durchsatzbremse und lässt einem Zugang der Art {@code PRUEFUNG} nur vier Aufrufe.
  *   <li>Schreibsperre der Vorschau (Issue #1920): Der {@link VorschauSchreibsperreFilter} läuft
  *       nach der Sperrprüfung und der Durchsatzbremse und weist in der Vorschau verändernde Aufrufe
  *       und die persönlichen Pfade ab.
@@ -59,6 +62,12 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * <p>2FA-Vorbereitung: Der zweite Faktor hängt im Login-Flow (LoginCodeController / LoginService),
  * nicht hier — die Filterkette bleibt unverändert.
  */
+// PMD.CouplingBetweenObjects: Mit Issue #2364 kommt der PruefZugangFilter dazu. Als
+// Composition-Root
+// muss die Klasse jeden Filter der Kette kennen; eine Aufteilung verteilte die Reihenfolge der
+// Kette
+// auf mehrere Stellen, und gerade sie soll an einer Stelle lesbar sein.
+@SuppressWarnings("PMD.CouplingBetweenObjects")
 @Configuration
 @EnableWebSecurity
 class SecurityConfig {
@@ -77,6 +86,7 @@ class SecurityConfig {
       ThroughputFilter throughputFilter,
       ApiAusprobierFilter ausprobierFilter,
       VorschauFilter vorschauFilter,
+      PruefZugangFilter pruefZugang,
       VorschauSchreibsperreFilter schreibsperre,
       KitStrictnessFilter kitStrictness)
       throws Exception {
@@ -122,6 +132,10 @@ class SecurityConfig {
         // (RateLimitFilterConfig).
         // Ein gesperrtes Konto kommt hier ohne Authentifizierung an und wird nicht gezählt.
         .addFilterAfter(throughputFilter, DisabledUserGuardFilter.class)
+        // Zugang der Prüfung (Issue #2364): hinter der Durchsatzbremse, damit auch abgewiesene
+        // Aufrufe zählen. Die Schreibsperre darunter hängt an derselben Stelle; bei gleicher
+        // Position gilt die Reihenfolge des Einhängens.
+        .addFilterAfter(pruefZugang, ThroughputFilter.class)
         // Schreibsperre der Vorschau (Issue #1920): nach der Sperrprüfung, denn sie liest den
         // Kontext der Vorschau, den der VorschauFilter ablegt; hinter der Durchsatzbremse, damit
         // auch abgewiesene Aufrufe zählen.
@@ -191,6 +205,20 @@ class SecurityConfig {
       VorschauFilter vorschauFilter) {
     FilterRegistrationBean<VorschauFilter> registration =
         new FilterRegistrationBean<>(vorschauFilter);
+    registration.setEnabled(false);
+    return registration;
+  }
+
+  /**
+   * Hält den {@link PruefZugangFilter} aus der Servlet-Filterkette heraus (Issue #2364), aus
+   * demselben Grund wie beim {@link KitStrictnessFilter}: Vorab fände er keine Anmeldung, ließe die
+   * Anfrage durch und würde in der Kette oben übersprungen.
+   */
+  @Bean
+  FilterRegistrationBean<PruefZugangFilter> pruefZugangFilterOutsideTheServletChain(
+      PruefZugangFilter pruefZugang) {
+    FilterRegistrationBean<PruefZugangFilter> registration =
+        new FilterRegistrationBean<>(pruefZugang);
     registration.setEnabled(false);
     return registration;
   }

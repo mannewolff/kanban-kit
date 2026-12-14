@@ -9,6 +9,7 @@ import { dashboardApi, type AgingWip, type BoardDashboardKpis, type BoardFlow, t
 import { epicsApi, type Epic } from '../api/epics'
 import { nightRunsApi, type NightRunItemView, type NightRunModels, type NightRunRework, type NightRunView } from '../api/nightRuns'
 import { projectsApi } from '../api/projects'
+import { publishOrdersApi, type PublishOrder } from '../api/publishOrders'
 import { vorhabenKostenApi } from '../api/vorhabenKosten'
 import { nightRunUsageApi, type VerbrauchGesamt, type VerbrauchKennzahlen, type VerbrauchZeitraum } from '../api/nightRunUsage'
 import { TabletQuerProvider } from '../lib/tabletQuer'
@@ -22,6 +23,7 @@ vi.mock('../api/dashboard', () => ({ dashboardApi: { get: vi.fn(), implementatio
 vi.mock('../api/epics', () => ({ epicsApi: { list: vi.fn() } }))
 vi.mock('../api/projects', () => ({ projectsApi: { list: vi.fn() } }))
 vi.mock('../api/nightRuns', () => ({ nightRunsApi: { list: vi.fn(), errorClassCounts: vi.fn(), rework: vi.fn(), models: vi.fn() } }))
+vi.mock('../api/publishOrders', () => ({ publishOrdersApi: { listByBoard: vi.fn(), confirm: vi.fn() } }))
 vi.mock('../api/vorhabenKosten', () => ({ vorhabenKostenApi: { jeBoard: vi.fn() } }))
 vi.mock('../api/nightRunUsage', async (original) => ({
   ...(await original<typeof import('../api/nightRunUsage')>()),
@@ -62,6 +64,8 @@ const m = {
   modelle: nightRunsApi.models as ReturnType<typeof vi.fn>,
   karteNachNummer: cardsApi.byNumber as ReturnType<typeof vi.fn>,
   kosten: vorhabenKostenApi.jeBoard as ReturnType<typeof vi.fn>,
+  veroeffentlichung: publishOrdersApi.listByBoard as ReturnType<typeof vi.fn>,
+  bestaetigen: publishOrdersApi.confirm as ReturnType<typeof vi.fn>,
   verbrauch: nightRunUsageApi.period as ReturnType<typeof vi.fn>,
   lebenszeit: nightRunUsageApi.total as ReturnType<typeof vi.fn>,
   budget: nightRunUsageApi.budget as ReturnType<typeof vi.fn>,
@@ -321,6 +325,26 @@ const auslieferung = (): DeliveryView => ({
   weeks: [{ weekStart: '2026-10-10T12:00:00Z', successCount: 4, failureCount: 1 }],
 })
 
+/** Ein Eintrag der Platte „Veröffentlichung“ (Issue #2326); die Anzeige ist in `VeroeffentlichungPlatte.test.tsx` geprüft. */
+const auftrag = (teil: Partial<PublishOrder> = {}): PublishOrder => ({
+  id: '42',
+  runId: 'lauf-a',
+  commit: '3f2c1a9e7b55',
+  mergeProduction: false,
+  requestedAt: '2026-12-11T20:00:00Z',
+  expiresAt: '2999-12-31T00:00:00Z',
+  state: 'open',
+  reason: null,
+  text: null,
+  confirmation: null,
+  creatorAccess: 'KIT',
+  projectId: 5,
+  projectName: 'Leitstand',
+  boardId: 1,
+  boardName: 'Produkt',
+  ...teil,
+})
+
 function renderPage(pfad = '/boards/1/leitstand') {
   return render(
     <TabletQuerProvider>
@@ -365,6 +389,7 @@ beforeEach(() => {
   m.alter.mockResolvedValue(alter())
   m.auslieferung.mockResolvedValue(auslieferung())
   m.codeanalyse.mockResolvedValue({ hasMeasurements: false, dataSince: null, weeks: [] })
+  m.veroeffentlichung.mockResolvedValue([])
   m.prognose.mockResolvedValue({ throughputDays: 20, epics: [vorhersage(1, 'Nachtlauf-Auswertung', 7, 9), vorhersage(2, 'Erledigt', 3, 3)] })
 })
 
@@ -1168,6 +1193,39 @@ describe('LeitstandPage — Codeanalyse (Issue #2280)', () => {
     expect(screen.getByRole('region', { name: 'Fluss' })).toBeInTheDocument()
     await waitFor(() => expect(m.codeanalyse).toHaveBeenCalled())
     expect(screen.queryByRole('region', { name: 'Codeanalyse' })).not.toBeInTheDocument()
+  })
+})
+
+describe('LeitstandPage — Veröffentlichung (Issue #2326)', () => {
+  it('stellt die Platte zwischen Rumpf und „Fluss“, ohne Projekt und Board am Eintrag', async () => {
+    m.veroeffentlichung.mockResolvedValue([auftrag()])
+    renderPage()
+    const platte = await screen.findByRole('region', { name: 'Veröffentlichung' })
+    expect(m.veroeffentlichung).toHaveBeenCalledWith(1)
+    expect(platte).not.toHaveTextContent('Leitstand · Produkt')
+    expect(screen.getByTestId('leitstand-rumpf').compareDocumentPosition(platte) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(platte.compareDocumentPosition(screen.getByTestId('leitstand-fluss')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('bestätigt per Klick und zeigt den neu geladenen Stand', async () => {
+    m.veroeffentlichung.mockResolvedValueOnce([auftrag()]).mockResolvedValue([auftrag({ state: 'confirmed' })])
+    m.bestaetigen.mockResolvedValue(undefined)
+    renderPage()
+    const platte = await screen.findByRole('region', { name: 'Veröffentlichung' })
+    fireEvent.click(within(platte).getByRole('button', { name: /^Bestätigen/ }))
+    expect(await within(platte).findByText('bestätigt')).toBeInTheDocument()
+    expect(m.bestaetigen).toHaveBeenCalledWith('42')
+    expect(m.veroeffentlichung).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['ohne Einträge', () => m.veroeffentlichung.mockResolvedValue([])],
+    ['bei einem Fehler', () => m.veroeffentlichung.mockRejectedValue(new ApiError(500, 'Kaputt'))],
+  ])('zeigt %s keine Platte und lässt die übrigen stehen', async (_name, stelle) => {
+    stelle()
+    renderPage()
+    expect(await screen.findByRole('region', { name: 'Auslieferung' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Veröffentlichung' })).not.toBeInTheDocument()
   })
 })
 

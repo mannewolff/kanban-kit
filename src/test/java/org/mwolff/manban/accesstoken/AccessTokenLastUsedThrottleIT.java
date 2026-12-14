@@ -82,7 +82,8 @@ class AccessTokenLastUsedThrottleIT extends AbstractIntegrationTest {
   void resolveBinding_stampsOncePerMinute_andAgainAfterIt() {
     // Given: ein Nutzer mit einem aktiven Token.
     long userId = user("throttle@example.com");
-    AccessTokenService.CreatedAccessToken token = accessTokens.create(userId, "CI", null, null);
+    AccessTokenService.CreatedAccessToken token =
+        accessTokens.create(userId, "CI", null, null, null);
     Instant firstUse = clock.instant();
 
     // When: drei Auflösungen innerhalb einer Minute.
@@ -108,8 +109,10 @@ class AccessTokenLastUsedThrottleIT extends AbstractIntegrationTest {
   void resolveBinding_stampsTokensSeparately() {
     // Given: zwei Token desselben Nutzers.
     long userId = user("throttle-two@example.com");
-    AccessTokenService.CreatedAccessToken first = accessTokens.create(userId, "A", null, null);
-    AccessTokenService.CreatedAccessToken second = accessTokens.create(userId, "B", null, null);
+    AccessTokenService.CreatedAccessToken first =
+        accessTokens.create(userId, "A", null, null, null);
+    AccessTokenService.CreatedAccessToken second =
+        accessTokens.create(userId, "B", null, null, null);
     Instant now = clock.instant();
 
     // When: beide werden in derselben Minute benutzt.
@@ -127,7 +130,8 @@ class AccessTokenLastUsedThrottleIT extends AbstractIntegrationTest {
     // Tabelle kennt kein Ablaufdatum (V1, `kanban_access_token`); der Widerruf ist der einzige
     // Endzustand. Der dritte Fall ist das unbekannte Token.
     long userId = user("throttle-revoked@example.com");
-    AccessTokenService.CreatedAccessToken token = accessTokens.create(userId, "CI", null, null);
+    AccessTokenService.CreatedAccessToken token =
+        accessTokens.create(userId, "CI", null, null, null);
     accessTokens.revoke(userId, token.id());
 
     // When / Then: die Prüfung bleibt unverändert — die Drosselung betrifft nur den Stempel.
@@ -140,7 +144,8 @@ class AccessTokenLastUsedThrottleIT extends AbstractIntegrationTest {
   void concurrentResolutions_ofTheSameToken_doNotBlockEachOther() throws Exception {
     // Given: ein Token, zwei Auflösungen in echten, gleichzeitig offenen Transaktionen.
     long userId = user("throttle-race@example.com");
-    AccessTokenService.CreatedAccessToken token = accessTokens.create(userId, "CI", null, null);
+    AccessTokenService.CreatedAccessToken token =
+        accessTokens.create(userId, "CI", null, null, null);
 
     // When: die zweite Auflösung läuft, während die erste ihre Transaktion offen hält.
     // Vor #997 stempelte die erste Auflösung in ihrer eigenen Transaktion und hielt damit die
@@ -160,7 +165,8 @@ class AccessTokenLastUsedThrottleIT extends AbstractIntegrationTest {
   void tenConcurrentResolutions_allSucceed() throws Exception {
     // Given: zehn gleichzeitige Befehle einer Person auf demselben Token (Lastprofil aus #970).
     long userId = user("throttle-ten@example.com");
-    AccessTokenService.CreatedAccessToken token = accessTokens.create(userId, "CI", null, null);
+    AccessTokenService.CreatedAccessToken token =
+        accessTokens.create(userId, "CI", null, null, null);
     Instant now = clock.instant();
     List<Optional<KanbanPrincipal>> resolved = Collections.synchronizedList(new ArrayList<>());
     List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
@@ -205,7 +211,8 @@ class AccessTokenLastUsedThrottleIT extends AbstractIntegrationTest {
     // ihre Leseverbindung, während der Stempel eine zweite holt, warteten alle aufeinander, bis
     // der Verbindungs-Timeout den Filter mit einem Fehler abbricht.
     long userId = user("throttle-pool@example.com");
-    AccessTokenService.CreatedAccessToken token = accessTokens.create(userId, "CI", null, null);
+    AccessTokenService.CreatedAccessToken token =
+        accessTokens.create(userId, "CI", null, null, null);
     HikariConfigMXBean pool = dataSource.unwrap(HikariDataSource.class).getHikariConfigMXBean();
     long originalTimeout = pool.getConnectionTimeout();
     pool.setConnectionTimeout(SHORT_POOL_TIMEOUT.toMillis());

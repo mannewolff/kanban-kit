@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import jakarta.validation.ConstraintViolation;
@@ -14,8 +15,12 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mwolff.manban.accesstoken.application.KanbanPrincipal;
 import org.mwolff.manban.card.application.CardNotFoundException;
 import org.mwolff.manban.kanbancompat.application.KanbanArchivService;
@@ -30,7 +35,9 @@ import org.mwolff.manban.kanbancompat.application.KanbanCompatService.Created;
 import org.mwolff.manban.kanbancompat.application.KanbanCompatService.Epic;
 import org.mwolff.manban.kanbancompat.application.KanbanCompatService.Item;
 import org.mwolff.manban.kanbancompat.application.KanbanCompatService.KanbanLabel;
+import org.mwolff.manban.kanbancompat.application.PruefZugangRegelException;
 import org.mwolff.manban.kanbancompat.application.TokenNotBoundException;
+import org.mwolff.manban.kanbancompat.web.KanbanCompatController.CreateItemRequest;
 import org.springframework.security.core.Authentication;
 
 /** Unit-Tests des Kanban-Compat-Controllers (Service + Authentication gemockt). */
@@ -40,6 +47,8 @@ import org.springframework.security.core.Authentication;
 class KanbanCompatControllerTest {
 
   private static final KanbanPrincipal PRINCIPAL = new KanbanPrincipal(7L, 1L, 2L, 3L, "Token");
+  private static final KanbanPrincipal PRUEFUNG =
+      new KanbanPrincipal(7L, 2L, 2L, 3L, "Build-Dienst", false, false, true);
   private static final Instant LAUF = Instant.parse("2026-10-05T08:58:22.123Z");
 
   private KanbanCompatService service;
@@ -47,8 +56,12 @@ class KanbanCompatControllerTest {
   private KanbanCompatController controller;
 
   private static Authentication boundAuthentication() {
+    return anmeldung(PRINCIPAL);
+  }
+
+  private static Authentication anmeldung(KanbanPrincipal principal) {
     Authentication authentication = mock(Authentication.class);
-    when(authentication.getDetails()).thenReturn(PRINCIPAL);
+    when(authentication.getDetails()).thenReturn(principal);
     return authentication;
   }
 
@@ -140,6 +153,74 @@ class KanbanCompatControllerTest {
 
     // Then
     assertThat(result).isSameAs(created);
+  }
+
+  /** Issue #2366: Der Zugang der Prüfung legt nur im Backlog an, und die Spalte gilt streng. */
+  @Test
+  void create_mitPruefZugang_legtImBacklogAn() {
+    Created created = new Created(46L, 11, true);
+    when(service.create(PRUEFUNG, "Titel", "Text", "BACKLOG", null, true, null, null, null))
+        .thenReturn(created);
+
+    Created result =
+        controller.create(anmeldung(PRUEFUNG), neueKarte("BACKLOG", null, null, null, null), null);
+
+    assertThat(result).isSameAs(created);
+  }
+
+  static Stream<CreateItemRequest> anlagenAusserhalbDerRegel() {
+    return Stream.of(
+        neueKarte(null, null, null, null, null),
+        neueKarte("READY", null, null, null, null),
+        neueKarte("DONE", null, null, null, null),
+        neueKarte("backlog", null, null, null, null),
+        neueKarte("BACKLOG", "ext", null, null, null),
+        neueKarte("BACKLOG", "", null, null, null),
+        neueKarte("BACKLOG", null, true, null, null),
+        neueKarte("BACKLOG", null, false, null, null),
+        neueKarte("BACKLOG", null, null, 42, null),
+        neueKarte("BACKLOG", null, null, null, 7));
+  }
+
+  @ParameterizedTest
+  @MethodSource("anlagenAusserhalbDerRegel")
+  void create_mitPruefZugang_weistAbweichungAb(CreateItemRequest request) {
+    Authentication pruefung = anmeldung(PRUEFUNG);
+
+    assertThatThrownBy(() -> controller.create(pruefung, request, null))
+        .isInstanceOf(PruefZugangRegelException.class)
+        .extracting(e -> ((PruefZugangRegelException) e).schluessel())
+        .isEqualTo("kanbancompat.pruefzugang.anlegen");
+    verifyNoInteractions(service);
+  }
+
+  /** Gegenprobe: Ein gewöhnliches gebundenes Token kommt mit denselben Anfragen durch. */
+  @ParameterizedTest
+  @MethodSource("anlagenAusserhalbDerRegel")
+  void create_mitGewoehnlichemToken_bleibtOhneRegel(CreateItemRequest request) {
+    controller.create(boundAuthentication(), request, null);
+
+    verify(service)
+        .create(
+            PRINCIPAL,
+            request.title(),
+            request.body(),
+            request.column(),
+            request.externalKey(),
+            Boolean.TRUE.equals(request.direct()),
+            request.number(),
+            request.derivedFrom(),
+            null);
+  }
+
+  private static CreateItemRequest neueKarte(
+      @Nullable String column,
+      @Nullable String externalKey,
+      @Nullable Boolean direct,
+      @Nullable Integer number,
+      @Nullable Integer derivedFrom) {
+    return new CreateItemRequest(
+        "Titel", "Text", column, null, externalKey, direct, number, derivedFrom);
   }
 
   @Test
@@ -281,7 +362,8 @@ class KanbanCompatControllerTest {
                 "Nachtlauf",
                 "claude-opus-5",
                 null,
-                "Manne"));
+                "Manne",
+                true));
     when(service.listActivity(PRINCIPAL, 8L)).thenReturn(activity);
 
     // When

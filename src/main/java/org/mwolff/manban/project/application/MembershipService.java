@@ -30,8 +30,9 @@ import org.springframework.transaction.annotation.Transactional;
  * ändern, Einladen oder Entfernen selbst zum Owner und setzte den echten ab, obwohl die Übergabe
  * bewusst nicht ADMIN zusteht.
  */
-// PMD.CouplingBetweenObjects: Das Ereignis für den Rollenverlust (Issue #2104) kommt dazu. Es hängt
-// an den Wegen, die eine Rolle ändern, und die liegen alle in diesem Dienst.
+// PMD.CouplingBetweenObjects: Die Ereignisse für Rollenverlust (Issue #2104) und Wechsel auf Viewer
+// (Issue #2318) kommen dazu. Sie hängen an den Wegen, die eine Rolle ändern, und die liegen alle in
+// diesem Dienst.
 @SuppressWarnings("PMD.CouplingBetweenObjects")
 @Service
 public class MembershipService {
@@ -163,6 +164,7 @@ public class MembershipService {
     }
     memberships.save(current.withRole(role));
     meldeRollenverlust(current, role);
+    meldeWechselAufViewer(current, role);
   }
 
   private String projectUrl(long projectId) {
@@ -254,6 +256,7 @@ public class MembershipService {
     }
     ProjectMembership saved = memberships.save(target.withRole(newRole));
     meldeRollenverlust(target, newRole);
+    meldeWechselAufViewer(target, newRole);
     return toView(saved);
   }
 
@@ -349,6 +352,16 @@ public class MembershipService {
   private void meldeRollenverlust(ProjectMembership vorher, ProjectRole neueRolle) {
     if (traegtAppZugang(vorher.role()) && !traegtAppZugang(neueRolle)) {
       events.publishEvent(new MitgliedRolleVerlorenEvent(vorher.projectId(), vorher.userId()));
+    }
+  }
+
+  /**
+   * Meldet in der laufenden Transaktion, wenn ein Mitglied Viewer wird, gleich aus welcher Rolle
+   * (Issue #2318, Plan #2310 E7). Wer schon Viewer war, wird es nicht erneut.
+   */
+  private void meldeWechselAufViewer(ProjectMembership vorher, ProjectRole neueRolle) {
+    if (neueRolle == ProjectRole.VIEWER && vorher.role() != ProjectRole.VIEWER) {
+      events.publishEvent(new MitgliedWirdViewerEvent(vorher.projectId(), vorher.userId()));
     }
   }
 

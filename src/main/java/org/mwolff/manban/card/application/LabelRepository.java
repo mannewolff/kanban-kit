@@ -26,5 +26,14 @@ public interface LabelRepository {
    */
   boolean insertIfAbsent(long boardId, String name, String color);
 
+  /**
+   * Setzt die Farbe des Labels mit diesem Namen am Board (Issue #2381). Name, Zuordnungen zu Karten
+   * und die Zähl-Eigenschaft bleiben.
+   *
+   * @return {@code true}, wenn sich die Farbe geändert hat; {@code false}, wenn das Label sie schon
+   *     trug oder das Board keines dieses Namens hat
+   */
+  boolean setzeFarbe(long boardId, String name, String color);
+
   void deleteById(long id);
 }

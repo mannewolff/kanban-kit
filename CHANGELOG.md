@@ -17,6 +17,62 @@ Was ein Versionssprung von Hand verlangt, steht an genau einer Stelle: [UPGRADIN
 Die Anmeldung per Einmalcode beendet einmal alle Sitzungen, löscht gespeicherte Passwörter und
 benennt Variablen der Zählbremse um — Einzelheiten dort.
 
+## [3.24.0] – 2026-12-14
+
+- **API-Änderung:** GET /api/kanban/publish-orders/{runId} — geändert ([#2348](https://github.com/mannewolff/kanban-kit/issues/2348))
+- chore: v3.23.3
+- SonarCloud: 14 navigate-Aufrufe als bewusst unbehandelt markiert ([#2389](https://github.com/mannewolff/kanban-kit/issues/2389))
+- chore: v3.23.2
+- CLAUDE.md: Bereich workflow und Dateien ohne Bereich benennen
+- Standard-Labels: Farben nach Bedeutung und Haken „Defaultfarben setzen“ ([#2381](https://github.com/mannewolff/kanban-kit/issues/2381))
+- Wackler: Lebenszeichen-Tests messen nicht mehr die Startzeit von Node ([#2362](https://github.com/mannewolff/kanban-kit/issues/2362))
+- Doku: volle Prüfung im Build-Dienst, Einrichtung und Ersatzweg ([#2372](https://github.com/mannewolff/kanban-kit/issues/2372))
+- Ergebnisse aus dem Build-Dienst in den Abschlussbericht holen ([#2371](https://github.com/mannewolff/kanban-kit/issues/2371))
+- Workflow pruefung.yml: die volle Prüfung läuft auf dem Prüfzweig ([#2370](https://github.com/mannewolff/kanban-kit/issues/2370))
+- Administration: Zugang für die Prüfung im Build-Dienst anlegen und anzeigen ([#2369](https://github.com/mannewolff/kanban-kit/issues/2369))
+- Treiber für die volle Prüfung im Build-Dienst ([#2368](https://github.com/mannewolff/kanban-kit/issues/2368))
+- Workflows: Board-Zugang nur für Haupt- und Prüfzweig, kein Lauf auf Übertragungszweigen ([#2367](https://github.com/mannewolff/kanban-kit/issues/2367))
+- Zugang für die Prüfung anlegen und auf Anlegen im Backlog und Ergänzen begrenzen ([#2366](https://github.com/mannewolff/kanban-kit/issues/2366))
+- Prüftreiber: benannter Betrieb ohne Board, ohne Gedächtnis kein Altlast-Vermerk im Build-Dienst ([#2365](https://github.com/mannewolff/kanban-kit/issues/2365))
+- Zugang der Art „Prüfung“ im Schema und in der Filterkette auf vier Aufrufe begrenzen ([#2364](https://github.com/mannewolff/kanban-kit/issues/2364))
+- React Router auf Linie 7 heben ([#2359](https://github.com/mannewolff/kanban-kit/issues/2359))
+- Adressen und Wege der Oberfläche durch Tests festhalten ([#2358](https://github.com/mannewolff/kanban-kit/issues/2358))
+- Doku: Bestätigen durch Tippen und Veröffentlichen ohne Aufsicht einrichten ([#2352](https://github.com/mannewolff/kanban-kit/issues/2352))
+- Platte „Veröffentlichung“ nennt das Tippen als Anlass der Bestätigung ([#2351](https://github.com/mannewolff/kanban-kit/issues/2351))
+- Veröffentlichungsauftrag durch Tippen der Phrase bestätigen ([#2350](https://github.com/mannewolff/kanban-kit/issues/2350))
+- Sicherheitsbefunde: Postgres 16.16 und dompurify 3.5.1 ([#2342](https://github.com/mannewolff/kanban-kit/issues/2342))
+- Angriffstest: Schreibsperre fremder Boards hält Veröffentlichungsaufträge unverändert ([#2337](https://github.com/mannewolff/kanban-kit/issues/2337))
+- Tests: Abdeckungslücke im JdbcPublishOrderStore geschlossen ([#2336](https://github.com/mannewolff/kanban-kit/issues/2336))
+- Tests: Abdeckungslücken im KanbanPublishOrderController geschlossen ([#2335](https://github.com/mannewolff/kanban-kit/issues/2335))
+- Tests: überlebende Mutanten der Platte „Veröffentlichung“ getötet ([#2339](https://github.com/mannewolff/kanban-kit/issues/2339))
+- Test: Kit-Eintrag ohne Zugangsnamen bleibt in der Entscheidungskette ohne Namen ([#2330](https://github.com/mannewolff/kanban-kit/issues/2330))
+- Angriffstest: Kit-Zugänge zweier Projekte teilen kein Durchsatz-Kontingent ([#2329](https://github.com/mannewolff/kanban-kit/issues/2329))
+- chore: v3.23.1
+- Reparatur: Veröffentlichungsauftrag bei fremdem Board gesperrt, kitZugang im Kanban-Verlauf ([#2340](https://github.com/mannewolff/kanban-kit/issues/2340))
+- Doku: Zugang des Kits, Freigabeliste und Veröffentlichungsauftrag ([#2327](https://github.com/mannewolff/kanban-kit/issues/2327))
+- Platte „Veröffentlichung“ im Board-Leitstand und auf der mobilen Läufe-Seite ([#2326](https://github.com/mannewolff/kanban-kit/issues/2326))
+- Seite der Freigabeberechtigten im Projekt ([#2325](https://github.com/mannewolff/kanban-kit/issues/2325))
+- Marke „Kit-Zugang“ an Kommentaren, Gespräch und Verlauf ([#2324](https://github.com/mannewolff/kanban-kit/issues/2324))
+- Kit-Zugänge in der Administration verwalten, Art bei jedem Zugang ([#2323](https://github.com/mannewolff/kanban-kit/issues/2323))
+- Veröffentlichungsauftrag über den Zugang der Desktop-App bestätigen (V4) ([#2322](https://github.com/mannewolff/kanban-kit/issues/2322))
+- Veröffentlichungsauftrag im Board bestätigen, Weg mit Anmeldung (V4) ([#2321](https://github.com/mannewolff/kanban-kit/issues/2321))
+- Stand eines Veröffentlichungsauftrags melden (V5) und Einträge je Board und mobil lesen ([#2320](https://github.com/mannewolff/kanban-kit/issues/2320))
+- Veröffentlichungsauftrag anlegen und lesen, Verträge V2 und V3 ([#2319](https://github.com/mannewolff/kanban-kit/issues/2319))
+- Wer Viewer wird oder das Projekt verlässt, fällt von der Freigabeliste ([#2318](https://github.com/mannewolff/kanban-kit/issues/2318))
+- Liste der Freigabeberechtigten je Projekt: ansehen, hinzufügen, entfernen ([#2317](https://github.com/mannewolff/kanban-kit/issues/2317))
+- Einträge des Kit-Zugangs stehen unter dem Namen „Kit“ ([#2316](https://github.com/mannewolff/kanban-kit/issues/2316))
+- Gegenprobe der Sandbox-Freigabe prüft die geladenen Freigaben ([#2304](https://github.com/mannewolff/kanban-kit/issues/2304))
+- Kit-Zugang im Betrieb: eigener Durchsatzzähler und Erreichbarkeit ([#2315](https://github.com/mannewolff/kanban-kit/issues/2315))
+- Rechte des Kit-Zugangs am gebundenen Board über ProjektDienstzugang ([#2314](https://github.com/mannewolff/kanban-kit/issues/2314))
+- Zugangsart „Kit“ anlegen, auflisten, widerrufen und erfragen ([#2313](https://github.com/mannewolff/kanban-kit/issues/2313))
+- Technisches Konto „Kit“ ohne Anmeldung und außerhalb der Personenverwaltung ([#2312](https://github.com/mannewolff/kanban-kit/issues/2312))
+- Arbeitsbereich-Freigabe aus der versionierten Einstellung genommen ([#2303](https://github.com/mannewolff/kanban-kit/issues/2303))
+- Zählzeile: Lage außerhalb der Filterleiste per Test belegt ([#2302](https://github.com/mannewolff/kanban-kit/issues/2302))
+- Schema für Kit-Zugang, Freigabeliste und Veröffentlichungsauftrag ([#2311](https://github.com/mannewolff/kanban-kit/issues/2311))
+- Taktgeber: zweite Stufe eingeschaltet, Kostengrenze 50 USD je Tag
+- claude-workflow-kit 6.4.10
+- Architektur.md eingefügt
+
 ## [3.23.0] – 2026-11-28
 
 - chore: v3.22.1

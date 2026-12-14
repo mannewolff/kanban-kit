@@ -1549,6 +1549,28 @@ class CardServiceTest {
   }
 
   @Test
+  void listActivityViews_kennzeichnetEintraegeDesKitKontos_undFragtJeHandelndenEinmal() {
+    // Given (Issue #2316, Plan #2310 E3, E4): 9 ist das Kit-Konto, 4 ein Mensch namens „Kit“.
+    when(users.istSystemkonto(9L)).thenReturn(true);
+    when(users.findById(4L)).thenReturn(Optional.of(new UserSummary(4L, "m@x.de", "Kit", true)));
+
+    // When
+    List<CardService.ActivityView> result =
+        verlaufsSicht(
+            verlauf(1L, 9L, CardActivityType.CREATED, "Angelegt", null),
+            verlauf(2L, 9L, CardActivityType.UPDATED, "Bearbeitet", null),
+            verlauf(3L, 4L, CardActivityType.UPDATED, "Bearbeitet", null),
+            verlauf(4L, null, CardActivityType.UPDATED, "Alt", null));
+
+    // Then
+    assertThat(result)
+        .extracting(CardService.ActivityView::kitZugang)
+        .containsExactly(true, true, false, false);
+    verify(users).istSystemkonto(9L);
+    verify(users).istSystemkonto(4L);
+  }
+
+  @Test
   void listActivityViews_throwsCardNotFound_whenUnknown() {
     when(cards.findById(1L)).thenReturn(Optional.empty());
 

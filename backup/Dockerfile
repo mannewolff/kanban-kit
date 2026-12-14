@@ -43,7 +43,7 @@ RUN go install -ldflags="-s -w" \
         "github.com/rclone/rclone@v${RCLONE_VERSION}" \
     && install -m 0755 /go/bin/age /go/bin/age-keygen /go/bin/rclone /usr/local/bin/
 
-FROM postgres:16.15-bookworm@sha256:efedf3595f1d6f415c08568ba171029bf54052e754cc9f030e3f2412b21f3d67
+FROM postgres:16.16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
 
 # `cron` faehrt den Takt der Basissicherung aus MANBAN_BACKUP_BASE_CRON; `util-linux` bringt
 # `flock` mit, das zwei gleichzeitige Laeufe derselben Art verhindert.

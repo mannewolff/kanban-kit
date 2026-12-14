@@ -23,8 +23,8 @@
       "name": "Anwendung",
       "zweck": "das veroeffentlichte Anwendungs-Abbild des Basis-Stacks (docker-compose.yml)",
       "art": "abbild",
-      "bezugsstelle": "ghcr.io/mannewolff/kanban-kit:3.23.0",
-      "fassung": "3.23.0",
+      "bezugsstelle": "ghcr.io/mannewolff/kanban-kit:3.24.0",
+      "fassung": "3.24.0",
       "pruefung": "eigen",
       "ausgeliefert": true,
       "basis": "Laufzeit"
@@ -33,10 +33,10 @@
       "name": "Datenbank",
       "zweck": "PostgreSQL des Stacks (docker-compose.yml) und der Integrationstests",
       "art": "abbild",
-      "bezugsstelle": "postgres:16.15",
-      "fassung": "16.15",
+      "bezugsstelle": "postgres:16.16",
+      "fassung": "16.16",
       "pruefung": "bezug",
-      "digest": "sha256:1a6ab3f5345eb6dbe04a1349529caabdb0ab09293a09590fad07b2246bfa4b54",
+      "digest": "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
       "ausgeliefert": true
     },
     {
@@ -63,8 +63,8 @@
       "name": "Sicherung",
       "zweck": "das veroeffentlichte Abbild des Sicherungsdienstes (docker-compose.backup.yml)",
       "art": "abbild",
-      "bezugsstelle": "ghcr.io/mannewolff/kanban-kit-backup:3.23.0",
-      "fassung": "3.23.0",
+      "bezugsstelle": "ghcr.io/mannewolff/kanban-kit-backup:3.24.0",
+      "fassung": "3.24.0",
       "pruefung": "eigen",
       "ausgeliefert": true,
       "basis": "Sicherung: Basis"
@@ -84,10 +84,10 @@
       "name": "Sicherung: Basis",
       "zweck": "Basis des Sicherungs-Containers, passend zur Hauptversion der Datenbank (backup/Dockerfile)",
       "art": "abbild",
-      "bezugsstelle": "postgres:16.15-bookworm",
-      "fassung": "16.15-bookworm",
+      "bezugsstelle": "postgres:16.16-bookworm",
+      "fassung": "16.16-bookworm",
       "pruefung": "bezug",
-      "digest": "sha256:efedf3595f1d6f415c08568ba171029bf54052e754cc9f030e3f2412b21f3d67",
+      "digest": "sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37",
       "ausgeliefert": true
     },
     {

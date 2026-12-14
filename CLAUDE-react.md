@@ -9,7 +9,7 @@ Verbindliche Regeln für das Frontend (`frontend/src/`). Ergänzend zu [CLAUDE.m
 - **React 18** (funktionale Komponenten, Hooks, keine Class-Components)
 - **Vite 5** (kein CRA, keine zusätzliche Webpack-Konfiguration)
 - **TypeScript 5+** mit `strict: true`
-- **React Router 6** (BrowserRouter, flache Routen)
+- **React Router 7** (BrowserRouter, flache Routen)
 - **Material UI 6 (MUI)** + Emotion für Styling
 - **Vitest + React Testing Library** für Tests
 - **ESLint 9** (`eslint.config.js` flat config) mit TypeScript, React, React-Hooks, jsx-a11y, sonarjs
@@ -43,7 +43,7 @@ Messung 2026-07-11 nach Einführung von Route-Level Lazy Loading (Issue #63):
 
 | Chunk | Größe (minified) | Gzip | Limit | Status |
 |---|---|---|---|---|
-| `index.js` (Vendor) | ~408 kB | ~131 kB | 600 kB | ✅ Floor: React + MUI + Router |
+| `index.js` (Vendor, Messung 2026-12-13, Issue #2359) | ~700 kB | ~227 kB | 600 kB | ⚠️ dokumentierter Ausnahmefall: React + MUI + Router; der Router wird beim Start immer gebraucht, ein eigener Chunk sparte nichts, und Sicherheit steht vor Performance (Linie 7 behebt CVE-2026-139998) |
 | `EpicBadge.js` (react-markdown/remark) | ~170 kB | ~52 kB | 600 kB | ✅ lazy nachgeladen |
 | Alle Route-Chunks | < 10 kB | < 4 kB | 600 kB | ✅ |
 | `ApiUebersichtPage.js` (swagger-ui-react, Messung 2026-10-05, Issue #1410) | ~1.335 kB | ~383 kB | 600 kB | ⚠️ dokumentierter Ausnahmefall: Swagger UI lässt sich nicht sinnvoll aufteilen; nur über die Administration erreichbar und lazy geladen, belastet keine andere Seite (dazu `ApiUebersichtPage.css` ~184 kB) |
@@ -77,12 +77,12 @@ Aktuelle Struktur unter `frontend/src/`:
 - `components/` — geteilte UI-Bausteine inkl. `AppShell` (AppBar oben, permanenter Drawer links, Main-Bereich mit `<Outlet />`), `BoardView`, `CardDetailModal`, `NewCardModal`, `EpicBadge`, `AuthCard`, `AttachmentPreview`.
 - `layout/` — `navItems` (Navigationsstruktur der Sidebar).
 - `pages/` — Routen-Komponenten (`ProjectsPage`, `ProjectBoardsPage`, `BoardPage`, `BoardListPage`, `EpicsPage`, `ProjectMembersPage`, `AdminPage`, `RolesPage` + Auth-Seiten Login/Signup/Verify/Forgot/Reset/Bootstrap/AcceptInvitation).
-- `routes/` — `ProtectedRoute` (Session-Guard).
+- `routes/` — `AppRouter` (Router der ausgelieferten Anwendung), `ProtectedRoute` (Session-Guard).
 - `auth/` — `AuthContext` (Session-basierter Auth-State).
 - `api/` — Typisierte API-Aufrufe (`client.ts` als fetch-Wrapper, je Domäne eine eigene Datei: `auth`, `projects`, `boards`, `cards`, `epics`, `comments`, `attachments`, `members`, `roles`, `admin`, `config`).
 - `lib/` — Frontend-Hilfslogik (`statusColors`, `boardOps`, `roles`, `epicMeta`, …) — reine, gut testbare Module.
 - `theme.ts` — MUI-Theme zentral (Tokens laut CLAUDE-design.md).
-- `main.tsx` — React-Root, `BrowserRouter`, `ThemeProvider`, `CssBaseline`.
+- `main.tsx` — React-Root, `AppRouter`, `ThemeProvider`, `CssBaseline`.
 - `App.tsx` — `<Routes>` mit `React.lazy`-Pages in `<Suspense>`.
 - `test/` — Vitest-Setup.
 
@@ -192,6 +192,7 @@ geschieht. Der Fokusring kommt aus dem Theme, keine eigene Stilregel. In der Tab
 - Lade- und Fehlerzustände auf Routenebene behandeln, wenn dort geladen wird.
 - URL-Parameter validieren oder defensiv interpretieren (`Number.parseInt(id, 10)` + Range-Check, nicht naked `+id`).
 - React Router läuft mit Browser-History — der serverseitige SPA-Fallback (Spring `SpaWebConfig`) sorgt dafür, dass Direktaufrufe von Sub-URLs funktionieren.
+- Der `BrowserRouter` in `routes/AppRouter.tsx` trägt `useTransitions={false}`: Ohne diese Einstellung hält React Router 7 beim Seitenwechsel die alte Seite sichtbar, bis die neue geladen ist, statt sofort die Ladeanzeige zu zeigen.
 
 ---
 
@@ -378,8 +379,8 @@ Vollauf ein aufgenommener Ausschnitt unter 80 %. Dieser Halt betrifft den wöche
 
 ## 📌 Versionsstrategie
 
-- **Ist:** React 18.3, Vite 5.4, MUI 6.1, React Router 6.28, TypeScript 5.6, Vitest 2.1.
-- **Zielkorridor (jeweils eigener Plan, kein Nebenbei-Upgrade):** React 19 + **React Compiler** (macht manuelles `useMemo`/`useCallback`/`React.memo` weitgehend obsolet — bis dahin gilt die Memoization-Zurückhaltung aus §Performance), Vite 7, MUI 7, React Router 7, Vitest 3+.
+- **Ist:** React 18.3, Vite 5.4, MUI 6.1, React Router 7.18, TypeScript 5.6, Vitest 2.1.
+- **Zielkorridor (jeweils eigener Plan, kein Nebenbei-Upgrade):** React 19 + **React Compiler** (macht manuelles `useMemo`/`useCallback`/`React.memo` weitgehend obsolet — bis dahin gilt die Memoization-Zurückhaltung aus §Performance), Vite 7, MUI 7, Vitest 3+.
 - **Bewusst offene Architektur-Optionen** (bei Bedarf eigener `/plan`, nicht nebenbei einführen): TanStack Query für Server-State (würde die handgeschriebenen Cancellation-Flags ersetzen), Playwright-E2E für Login-/Board-Golden-Paths.
 
 ---

@@ -1,5 +1,6 @@
 package org.mwolff.manban.auth.application;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.mwolff.manban.auth.domain.AppUser;
@@ -26,6 +27,20 @@ public interface AppUserRepository {
    * Alle Benutzer mit der angegebenen Plattform-Rolle (z. B. alle Admins für Benachrichtigungen).
    */
   List<AppUser> findByPlatformRole(PlatformRole platformRole);
+
+  /** Das technische Konto „Kit“; leer, solange es nicht angelegt ist (Issue #2312). */
+  Optional<AppUser> findSystemAccount();
+
+  /**
+   * Legt das technische Konto „Kit“ an, wenn es noch keines gibt; sonst geschieht nichts (Issue
+   * #2312, Plan #2310 E1). Wirft auch bei gleichzeitigem Anlegen nicht — der Aufrufer liest danach
+   * mit {@link #findSystemAccount()}.
+   *
+   * @param email zufällige Adresse unter {@code .invalid}
+   * @param displayName Anzeigename
+   * @param approvedAt Zeitpunkt der Freigabe
+   */
+  void insertSystemAccountIfAbsent(String email, String displayName, Instant approvedAt);
 
   /**
    * Sperrt alle <strong>nicht gesperrten</strong> Plattform-Admins bis zum Ende der laufenden

@@ -5,6 +5,7 @@ import { ApiError } from '../api/client'
 import { dashboardApi, type AgingWip, type BoardDashboardKpis, type BoardFlow, type CodeAnalysisView, type DeliveryView, type EpicForecast } from '../api/dashboard'
 import { epicsApi, type Epic } from '../api/epics'
 import { nightRunsApi, type NightRunModels, type NightRunRework, type NightRunView } from '../api/nightRuns'
+import { publishOrdersApi, type PublishOrder } from '../api/publishOrders'
 import { vorhabenKostenApi, type VorhabenKostenView } from '../api/vorhabenKosten'
 import { useLeitstandDaten } from './useLeitstandDaten'
 
@@ -12,6 +13,7 @@ vi.mock('../api/boards', () => ({ boardsApi: { get: vi.fn() } }))
 vi.mock('../api/dashboard', () => ({ dashboardApi: { get: vi.fn(), flow: vi.fn(), aging: vi.fn(), epicForecast: vi.fn(), delivery: vi.fn(), codeAnalysis: vi.fn() } }))
 vi.mock('../api/epics', () => ({ epicsApi: { list: vi.fn() } }))
 vi.mock('../api/nightRuns', () => ({ nightRunsApi: { list: vi.fn(), errorClassCounts: vi.fn(), rework: vi.fn(), models: vi.fn() } }))
+vi.mock('../api/publishOrders', () => ({ publishOrdersApi: { listByBoard: vi.fn() } }))
 vi.mock('../api/vorhabenKosten', () => ({ vorhabenKostenApi: { jeBoard: vi.fn() } }))
 
 const m = {
@@ -28,6 +30,7 @@ const m = {
   nacharbeit: nightRunsApi.rework as ReturnType<typeof vi.fn>,
   modelle: nightRunsApi.models as ReturnType<typeof vi.fn>,
   kosten: vorhabenKostenApi.jeBoard as ReturnType<typeof vi.fn>,
+  veroeffentlichung: publishOrdersApi.listByBoard as ReturnType<typeof vi.fn>,
 }
 
 const board = (extra: Partial<Board> = {}): Board => ({
@@ -180,6 +183,25 @@ const kosten = (): VorhabenKostenView[] => [
   },
 ]
 
+const auftrag = (teil: Partial<PublishOrder> = {}): PublishOrder => ({
+  id: '42',
+  runId: 'lauf-a',
+  commit: '3f2c1a9e7b55',
+  mergeProduction: false,
+  requestedAt: '2026-12-11T20:00:00Z',
+  expiresAt: '2999-12-31T00:00:00Z',
+  state: 'open',
+  reason: null,
+  text: null,
+  confirmation: null,
+  creatorAccess: 'KIT',
+  projectId: 5,
+  projectName: 'Leitstand',
+  boardId: 1,
+  boardName: 'Produkt',
+  ...teil,
+})
+
 /** Ein Versprechen, das der Test von Hand einlöst — für die Zustände vor der Antwort. */
 function offen<T>() {
   let einloesen: (wert: T) => void = () => undefined
@@ -206,6 +228,7 @@ beforeEach(() => {
   m.nacharbeit.mockResolvedValue(nacharbeit())
   m.modelle.mockResolvedValue(modelle())
   m.kosten.mockResolvedValue(kosten())
+  m.veroeffentlichung.mockResolvedValue([auftrag()])
 })
 
 describe('useLeitstandDaten — Board-ID', () => {
@@ -242,6 +265,7 @@ describe('useLeitstandDaten — Board-ID', () => {
     expect(m.prognose).not.toHaveBeenCalled()
     expect(m.auslieferung).not.toHaveBeenCalled()
     expect(m.codeanalyse).not.toHaveBeenCalled()
+    expect(m.veroeffentlichung).not.toHaveBeenCalled()
   })
 
   it('lädt zu einer neuen Board-ID neu und beginnt dabei wieder beim Laden', async () => {
@@ -600,5 +624,80 @@ describe('useLeitstandDaten — Codeanalyse (Issue #2278)', () => {
     const { result } = renderHook(() => useLeitstandDaten('7'))
     await waitFor(() => expect(result.current.codeanalyse).toEqual(erwartet))
     await waitFor(() => expect(result.current.auslieferung).toEqual({ art: 'da', wert: auslieferung() }))
+  })
+})
+
+describe('useLeitstandDaten — Veröffentlichung (Issue #2326)', () => {
+  it('ruft ohne gültige Board-ID auch beim Neuladen nichts ab', async () => {
+    const { result } = renderHook(() => useLeitstandDaten('abc'))
+    await act(() => result.current.veroeffentlichungNeuLaden())
+    expect(m.veroeffentlichung).not.toHaveBeenCalled()
+    expect(result.current.veroeffentlichung).toEqual({ art: 'laedt' })
+  })
+
+  it('lädt die Einträge sofort mit der Board-ID, ohne auf das Projekt zu warten', async () => {
+    m.board.mockReturnValue(offen<Board>().versprechen)
+    const { result } = renderHook(() => useLeitstandDaten('7'))
+    expect(result.current.veroeffentlichung).toEqual({ art: 'laedt' })
+    expect(m.veroeffentlichung).toHaveBeenCalledWith(7)
+    await waitFor(() => expect(result.current.veroeffentlichung).toEqual({ art: 'da', wert: [auftrag()] }))
+  })
+
+  it('deutet einen Fehler als Fehler und lässt die übrigen Abrufe stehen', async () => {
+    m.veroeffentlichung.mockRejectedValue(new Error('Netz'))
+    const { result } = renderHook(() => useLeitstandDaten('7'))
+    await waitFor(() => expect(result.current.veroeffentlichung).toEqual({ art: 'fehler' }))
+    await waitFor(() => expect(result.current.codeanalyse.art).toBe('da'))
+  })
+
+  it('lädt auf Wunsch neu und behält die alten Einträge bis zur Antwort', async () => {
+    const { result } = renderHook(() => useLeitstandDaten('7'))
+    await waitFor(() => expect(result.current.veroeffentlichung.art).toBe('da'))
+    const zweite = offen<PublishOrder[]>()
+    m.veroeffentlichung.mockReturnValue(zweite.versprechen)
+
+    let fertig: Promise<void> = Promise.resolve()
+    act(() => {
+      fertig = result.current.veroeffentlichungNeuLaden()
+    })
+    expect(m.veroeffentlichung).toHaveBeenCalledTimes(2)
+    expect(m.veroeffentlichung).toHaveBeenLastCalledWith(7)
+    expect(result.current.veroeffentlichung).toEqual({ art: 'da', wert: [auftrag()] })
+
+    await act(async () => {
+      zweite.einloesen([auftrag({ state: 'confirmed' })])
+      await fertig
+    })
+    expect(result.current.veroeffentlichung).toEqual({ art: 'da', wert: [auftrag({ state: 'confirmed' })] })
+  })
+
+  it('reicht einen Fehler beim Neuladen weiter und behält die alten Einträge', async () => {
+    const { result } = renderHook(() => useLeitstandDaten('7'))
+    await waitFor(() => expect(result.current.veroeffentlichung.art).toBe('da'))
+    m.veroeffentlichung.mockRejectedValue(new Error('Netz'))
+    await act(async () => {
+      await expect(result.current.veroeffentlichungNeuLaden()).rejects.toThrow('Netz')
+    })
+    expect(result.current.veroeffentlichung).toEqual({ art: 'da', wert: [auftrag()] })
+  })
+
+  it('verwirft ein Neuladen, das erst nach dem Wechsel der Board-ID antwortet', async () => {
+    const { result, rerender } = renderHook((boardId: string) => useLeitstandDaten(boardId), { initialProps: '7' })
+    await waitFor(() => expect(result.current.veroeffentlichung.art).toBe('da'))
+    const spaet = offen<PublishOrder[]>()
+    m.veroeffentlichung.mockReturnValueOnce(spaet.versprechen)
+    let fertig: Promise<void> = Promise.resolve()
+    act(() => {
+      fertig = result.current.veroeffentlichungNeuLaden()
+    })
+
+    m.veroeffentlichung.mockResolvedValue([auftrag({ id: '8' })])
+    rerender('8')
+    await waitFor(() => expect(result.current.veroeffentlichung).toEqual({ art: 'da', wert: [auftrag({ id: '8' })] }))
+    await act(async () => {
+      spaet.einloesen([auftrag({ id: '7' })])
+      await fertig
+    })
+    expect(result.current.veroeffentlichung).toEqual({ art: 'da', wert: [auftrag({ id: '8' })] })
   })
 })

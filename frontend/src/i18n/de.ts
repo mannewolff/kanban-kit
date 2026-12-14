@@ -174,6 +174,7 @@ export const de = {
     NAV_BOARDS: 'Boards',
     NAV_VERWALTUNG: 'Verwaltung',
     NAV_MITGLIEDER: 'Mitglieder',
+    NAV_FREIGABEBERECHTIGTE: 'Freigabeberechtigte',
     NAV_ROLLEN: 'Rollen & Rechte',
     NAV_PLATTFORM_LEITSTAND: 'Plattform-Leitstand',
     NAV_ADMIN: 'Admin',
@@ -357,6 +358,24 @@ export const de = {
     ENTFERNEN_FEHLER: 'Entfernen fehlgeschlagen.',
     TRANSFER_FEHLER: 'Eigentümer-Wechsel fehlgeschlagen.',
     TRANSFER_LISTE_FEHLER: 'Eigentümer gewechselt, Mitgliederliste konnte nicht aktualisiert werden.',
+  },
+
+  /** Seite der Freigabeberechtigten eines Projekts (Issue #2325). */
+  FREIGABEBERECHTIGTE: {
+    HINWEIS:
+      'Die Bestätigung eines Veröffentlichungsauftrags zählt nur, wenn sie von einer Person auf dieser Liste kommt.',
+    LEER: 'Niemand ist festgelegt. Solange die Liste leer ist, zählt keine Bestätigung. Owner und Admin des Projekts legen die Berechtigten auf dieser Seite fest: Mitglied auswählen und „Hinzufügen“ drücken. Möglich ist jedes Mitglied außer der Rolle Viewer.',
+    LAEDT: 'Liste wird geladen',
+    ROLLE_UNBEKANNT: '—',
+    FORMULAR: 'Person auf die Liste setzen',
+    MITGLIED: 'Mitglied',
+    MITGLIED_WAEHLEN: 'Mitglied wählen',
+    MITGLIED_EINTRAG: (name: string, email: string) => `${name} (${email})`,
+    HINZUFUEGEN: 'Hinzufügen',
+    ENTFERNEN_ARIA: (name: string) => `${name} von der Liste nehmen`,
+    LADEN_FEHLGESCHLAGEN: 'Die Liste ließ sich nicht laden.',
+    HINZUFUEGEN_FEHLER: 'Die Person ließ sich nicht auf die Liste setzen.',
+    ENTFERNEN_FEHLER: 'Die Person ließ sich nicht von der Liste nehmen.',
   },
 
   /**
@@ -1029,6 +1048,46 @@ export const de = {
       incomplete: 'Messung unvollständig',
       'not-attributable': 'Funde nicht zuzuordnen',
     },
+  },
+
+  /** Die Platte „Veröffentlichung“ im Leitstand und auf der mobilen Läufe-Seite (Issue #2326, Plan #2310). */
+  LEITSTAND_VEROEFFENTLICHUNG: {
+    TITEL: 'Veröffentlichung',
+    ORT: (projekt: string, board: string) => `${projekt} · ${board}`,
+    STAND: 'Stand',
+    LAUF: 'Lauf',
+    PRODUKTIONSZWEIG: 'Produktionszweig',
+    ZUSATZ_JA: 'gehört dazu',
+    ZUSATZ_NEIN: 'gehört nicht dazu',
+    ANGELEGT_MIT: 'Angelegt mit',
+    ZUGANG: { KIT: 'Kit-Zugang', STANDARD: 'gewöhnlicher Zugang' },
+    RECHNER: 'Rechner',
+    ZUSTAND: {
+      open: 'offen',
+      confirmed: 'bestätigt',
+      started: 'gestartet',
+      rejected: 'abgelehnt',
+      expired: 'verfallen',
+    },
+    /** Die Gründe aus Vertrag V5; das Kit vergibt sie, die Oberfläche übersetzt sie nur. */
+    GRUND: {
+      'confirmation-missing': 'Die Bestätigung fehlt noch.',
+      'confirmation-mismatch': 'Die Bestätigung passt nicht zu diesem Auftrag.',
+      'confirmer-not-eligible': 'Bestätigt hat eine Person, die nicht freigabeberechtigt ist.',
+      'no-approvers': 'Für dieses Projekt ist niemand als freigabeberechtigt festgelegt.',
+      'shared-login': 'Das Kit und der Mensch nutzen dieselbe Anmeldung. Das Kit braucht einen eigenen Zugang.',
+      expired: 'Der Auftrag wurde nicht rechtzeitig bestätigt und ist verfallen.',
+    },
+    BESTAETIGT_VON: (name: string, zeit: string, weg: string) => `Bestätigt von ${name} am ${zeit} ${weg}.`,
+    WEG: { SESSION: 'im Board', APP: 'in der Desktop-App' },
+    WEG_GETIPPT: 'durch Tippen der Phrase in der Desktop-App',
+    ZAEHLT: 'Die Bestätigung zählt.',
+    ZAEHLT_NICHT: 'Zählt nicht: Die Person ist nicht freigabeberechtigt.',
+    FRIST_VORBEI: 'Die Frist ist vorbei. Dieser Auftrag kann nicht mehr bestätigt werden.',
+    BESTAETIGEN: 'Bestätigen',
+    BESTAETIGEN_ARIA: (stand: string, lauf: string) => `Bestätigen: Stand ${stand}, Lauf ${lauf}`,
+    BESTAETIGEN_FEHLER: 'Der Auftrag ließ sich nicht bestätigen.',
+    NEU_LADEN_FEHLER: 'Der Auftrag ist bestätigt, aber die Anzeige ließ sich nicht neu laden. Bitte lade die Seite neu.',
   },
 
   /** Textrechnung der Verbrauchs-Auswertung, `lib/verbrauchZeitraum.ts` (Issue #1656). */
@@ -2019,9 +2078,18 @@ export const de = {
     BOARD: 'Board',
     PROJEKT_WAEHLEN: '(Projekt wählen)',
     BOARD_WAEHLEN: '(Board wählen)',
+    NUR_PRUEFUNG: 'Nur für die Prüfung im Build-Dienst (Karten lesen, anlegen, ergänzen)',
     ERZEUGEN: 'Erzeugen',
     ERZEUGEN_FEHLGESCHLAGEN:
       'Token konnte nicht erzeugt werden. Für ein board-gebundenes Token brauchst du das Recht, auf diesem Board Karten anzulegen.',
+    /** Art eines Zugangs, an jeder Zeile der drei Listen (Issue #2323). */
+    ZUGANGSART: {
+      STANDARD: 'gewöhnlich',
+      APP: 'Desktop-App',
+      KIT: 'Kit',
+      PRUEFUNG: 'Prüfung im Build-Dienst',
+    },
+    ZUGANGSART_ZEILE: (art: string) => `Art: ${art}`,
     /** Der Zugang der Desktop-App je Board (Plan #2100). */
     APP_ZUGANG: {
       TITEL: 'Zugang der App',
@@ -2053,6 +2121,22 @@ export const de = {
         `Zugang der App für ${ort} widerrufen? Das ist endgültig. Danach kann ein neuer Zugang angelegt werden.`,
       KLARTEXT_SCHLIESSEN: 'Klartext schließen',
       SCHLIESSEN: 'Schließen',
+    },
+    /** Die Zugänge des Kits je Board, nur für Owner und Admin des Projekts (Issue #2323). */
+    KIT_ZUGANG: {
+      TITEL: 'Zugänge des Kits',
+      HINWEIS:
+        'Mit einem solchen Zugang arbeitet das Kit an einem Board unter eigenem Namen statt unter deinem. Je Board sind beliebig viele möglich. Jeder gilt, bis er widerrufen wird, auch wenn die Person, die ihn angelegt hat, das Projekt verlässt.',
+      FORMULAR: 'Zugang des Kits anlegen',
+      KEINE: 'Noch keine Zugänge des Kits.',
+      LADEN_FEHLGESCHLAGEN: 'Die Zugänge des Kits ließen sich nicht laden.',
+      BOARD_OHNE_NAMEN: (boardId: number) => `#${boardId}`,
+      ERZEUGT: (name: string) =>
+        `Zugang „${name}“ angelegt. Kopiere den Klartext jetzt, er erscheint nicht wieder:`,
+      WIDERRUFEN_ARIA: (name: string) => `Zugang „${name}“ widerrufen`,
+      WIDERRUFEN_TITEL: 'Zugang des Kits widerrufen',
+      WIDERRUFEN_FRAGE: (name: string, ort: string) =>
+        `Zugang „${name}“ für ${ort} widerrufen? Das ist endgültig. Das Kit verliert damit sofort den Zugriff.`,
     },
     /** Board eines Projekts in einem fremden System, nur für den Owner (Issue #2169, Plan #2152). */
     FREMDBOARD: {
@@ -2129,6 +2213,7 @@ export const de = {
     LAEUFE_HINWEIS: 'Laufende, hängende und gescheiterte Läufe der laufenden und der vorigen Nacht.',
     LAEUFE_LEER: 'Gerade läuft nichts, und nichts hängt oder ist gescheitert.',
     LAEUFE_FEHLGESCHLAGEN: 'Die Läufe konnten nicht geladen werden.',
+    AUFTRAEGE_FEHLGESCHLAGEN: 'Die Veröffentlichungsaufträge konnten nicht geladen werden.',
     LAEUFE_ALLE_BOARDS: 'alle Boards',
     LAEUFE_ORT: (projekt: string, board: string) => `${projekt} · ${board}`,
     LAEUFE_BEGINN: (beginn: string) => `Beginn ${beginn}`,
@@ -2254,12 +2339,25 @@ export const de = {
   STANDARD_LABELS: {
     TITEL: 'Standard-Labels',
     HINWEIS:
-      'Legt die Labels, die Kit, Laufsteuerung und Stufenleiste erwarten, auf allen Boards aller Projekte an. Fehlende kommen dazu, vorhandene bleiben, wie sie sind — der Knopf lässt sich beliebig oft drücken.',
+      'Legt die Labels, die Kit, Laufsteuerung und Stufenleiste erwarten, auf allen Boards aller Projekte an. Fehlende kommen dazu, vorhandene bleiben, wie sie sind, außer du lässt im Dialog die Defaultfarben setzen — der Knopf lässt sich beliebig oft drücken.',
     KNOPF: 'Standard-Labels für alle Boards',
-    ERGEBNIS: (boards: number, angelegt: number, uebersprungen: number) =>
-      `Auf ${boards} Boards: ${angelegt} Labels neu angelegt, ${uebersprungen} schon vorhanden.`,
+    ERGEBNIS: (boards: number, angelegt: number, umgefaerbt: number, uebersprungen: number) =>
+      `Auf ${boards} Boards: ${angelegt} Labels neu angelegt, ${umgefaerbt} umgefärbt, ${uebersprungen} unverändert.`,
     DIALOG_HINWEIS:
-      'Diese Labels werden auf allen nicht archivierten Boards aller Projekte angelegt. Vorhandene Labels bleiben unverändert und werden übersprungen.',
+      'Diese Labels werden auf allen nicht archivierten Boards aller Projekte angelegt. Vorhandene Labels bleiben unverändert, solange „Defaultfarben setzen“ nicht angehakt ist.',
+    DEFAULTFARBEN: 'Defaultfarben setzen',
+    DEFAULTFARBEN_HINWEIS:
+      'Jedes Label dieser Liste bekommt auf allen Boards seine Standardfarbe. Von Hand geänderte Farben dieser Labels gehen dabei verloren; andere Labels bleiben, wie sie sind.',
+    /** Überschriften der Liste: was die Farbe eines Labels für die Karte bedeutet (Issue #2381). */
+    GRUPPEN: {
+      HINWEIS: 'Hinweis: so ist die Karte entstanden oder das passiert gerade',
+      FEHLER: 'Fehler oder Störung',
+      ERLEDIGT: 'Erledigter Schritt',
+      WARTET: 'Wartet auf einen Menschen',
+      FREIGABE: 'Freigabe für den unbeaufsichtigten Lauf',
+      EINSTELLUNG: 'Einstellung des Laufs',
+      SPERRE: 'Sperre: der Automat fasst die Karte nicht an',
+    },
     LADEN_FEHLGESCHLAGEN: 'Die Standard-Labels konnten nicht geladen werden.',
     ANLEGEN_FEHLGESCHLAGEN: 'Die Standard-Labels konnten nicht angelegt werden.',
   },
@@ -2482,6 +2580,12 @@ export const de = {
   },
 
   /** Gespräch mit der KI im Kartendetail: `GespraechVerlauf` (Issue #2219, Plan #2206 E6, E9). */
+  /** Fester Name und Marke für Einträge eines Kit-Zugangs: `KitZugangMarke` (Issue #2324, Plan #2310 E4). */
+  KIT_MARKE: {
+    NAME: 'Kit',
+    MARKE: (zugang: string | null) => (zugang === null ? 'Kit-Zugang' : `Kit-Zugang · ${zugang}`),
+  },
+
   GESPRAECH: {
     TITEL: 'Gespräch mit der KI',
     KI: 'KI',

@@ -2,6 +2,7 @@ import type { ComponentType } from 'react'
 import type { SvgIconProps } from '@mui/material'
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings'
 import FolderIcon from '@mui/icons-material/Folder'
+import HowToRegIcon from '@mui/icons-material/HowToReg'
 import type { Woerterbuch } from '../i18n/de'
 import { canManageBoards, canManageMembers } from '../lib/roles'
 import {
@@ -113,7 +114,7 @@ function projektEintraege(
  * - **Übersicht** — „Projekte" nur, wenn es etwas zu wählen gibt (≥ 2 Projekte) oder man
  *   System-Admin ist; „Boards" bei offenem Board nur, wenn es ≥ 2 Boards gibt oder man sie verwalten
  *   darf. Der Entwurf kennt diesen Block nicht; er hält die Wege zurück zur Auswahl.
- * - **Verwaltung** — Mitglieder (mit Recht), Rollen & Rechte, Admin (System-Admin).
+ * - **Verwaltung** — Mitglieder (mit Recht), Freigabeberechtigte (mit Projekt-Kontext), Rollen & Rechte, Admin (System-Admin).
  *
  * Leere Blöcke entfallen. Administration und Dokumentation stehen im Fuß der Schiene.
  *
@@ -166,6 +167,15 @@ export function buildNavItems(params: NavParams, woerterbuch: Woerterbuch): NavG
       label: t.NAV_MITGLIEDER,
       path: `/projects/${currentProjectId}/members`,
       icon: MitgliederSymbol,
+    })
+  }
+  // Jeder im Projekt sieht die Liste (Issue #2325); ändern lässt sie die Seite nur Owner und Admin.
+  if (currentProjectId !== null) {
+    verwaltung.push({
+      kind: 'link',
+      label: t.NAV_FREIGABEBERECHTIGTE,
+      path: `/projects/${currentProjectId}/publish-approvers`,
+      icon: HowToRegIcon,
     })
   }
   verwaltung.push({ kind: 'link', label: t.NAV_ROLLEN, path: '/roles', icon: RollenSymbol })

@@ -44,7 +44,7 @@ Diese Datei ist der Einstiegspunkt für alle Engineering-Regeln in diesem Projek
 | Schema-Migrationen | Flyway (`db/migration/V<n>__…sql`) |
 | Test (Backend) | JUnit 5, AssertJ, Mockito, Testcontainers, ArchUnit, PIT |
 | Frontend-Sprache | TypeScript (`strict: true`) |
-| Frontend-Framework | React 18, React Router 6 |
+| Frontend-Framework | React 18, React Router 7 |
 | Frontend-Build | Vite 5 |
 | UI-Library | Material UI 6 (MUI) + Emotion |
 | Test (Frontend) | Vitest + React Testing Library |
@@ -119,6 +119,10 @@ node --test cli/tbx.test.mjs            # tbx-Kommandozeilenwerkzeug
 # Skripte
 node --test scripts/*.test.mjs          # Projektskripte, darunter scripts/mutationspruefung.test.mjs
 
+# Volle Prüfung im Build-Dienst (keine eigenen Pflichtprüfungen, siehe „Ort der vollen Prüfung“)
+node scripts/ci-pruefung.mjs <job>      # nur von pruefung.yml aufgerufen: fährt die Einträge aus buildChecks, die zu <job> gehören
+node scripts/ci-ergebnisse.mjs <ordner> <commit>   # nach `push main`: Ergebnisse des Build-Diensts für den Abschlussbericht
+
 # Doku
 npm --prefix docs-site ci --no-audit --no-fund && npm --prefix docs-site run build   # Doku-Seite (VitePress), Bereich doku
 
@@ -143,15 +147,38 @@ auch nachts. `frontend` (`frontend/**`, `CLAUDE-design.md`) → die drei npm-Che
 `node scripts/mutationspruefung.mjs zuordnung frontend`; `cli` (`cli/**`) →
 `node --test cli/tbx.test.mjs`; `scripts` (`scripts/**`) → `node --test scripts/*.test.mjs`; `doku`
 (`docs/**`, `docs-site/**`, `README.md`) → der Bau der Doku-Seite (Issue #1361), damit ein Doku-Fehler schon
-beim Abschluss eines Pakets auffällt und nicht erst beim Push. Das volle `mvn verify` (Bereiche `backend` und `doku`, inklusive
+beim Abschluss eines Pakets auffällt und nicht erst beim Push. Der sechste Bereich `workflow` (`.claude/**`, `CLAUDE*.md`)
+hat keine eigene Prüfung: Eine Änderung nur dort löst beim Abschluss eines Pakets keine Prüfung aus. Das volle `mvn verify` (Bereiche `backend` und `doku`, inklusive
 Integrationstests, Abdeckungsbericht und Doku-Seite) trägt `stufe: "push"` und läuft erst bei `push main`
 und `merge production` — die Abdeckungsgrenze ist ohne Integrationstests nicht zu halten, deshalb
 wandert sie mit. `node scripts/abdeckungspruefung.mjs` läuft `concurrent`, weil `mvn verify` als `upfront`
 vorher fertig ist, und darf nie vor `mvn verify` laufen. Beim Abschluss eines Pakets läuft nur, was die geänderten Dateien berühren; eine Datei
-ohne Bereich (etwa `Dockerfile`, `.github/`) fährt alle der Paketstufe. **Vor `push main` laufen alle
-Prüfungen der Paket- und Push-Stufe (vierzehn); `merge production` wiederholt keine davon.** Jeder Eintrag
+ohne Bereich (etwa `Dockerfile`, `.github/`) fährt alle der Paketstufe. Ohne Bereich sind auch `RELEASING.md` und
+`AGENTS.md`: Ein Doku-Paket, das eine von beiden ändert, fährt deshalb die ganze Paketstufe (Issue #2352). **Vor `push main` laufen alle
+Prüfungen der Paket- und Push-Stufe (vierzehn); `merge production` wiederholt keine davon auf dem
+Arbeitsrechner.** Jeder Eintrag
 läuft zu Ende, auch nach einem Rot: Alle Einträge tragen `gleichzeitig`, und `KIT_CHECKS_GLEICHZEITIG=1`
 hält sie nacheinander. Die Config ändert nur Manne.
+
+**Ort der vollen Prüfung (Plan #2363).** Ist in `.claude/workflow.config.json` `pushCheck` gesetzt, läuft die
+Push-Stufe bei GitHub: Das Kit bringt den Stand auf einen Prüfzweig (`kit-pruefung` oder
+`kit-pruefung-<rechner>`), [`pruefung.yml`](.github/workflows/pruefung.yml) fährt dort dieselben vierzehn
+Prüfungen, und veröffentlicht wird genau der grün geprüfte Commit. Ohne `pushCheck` läuft sie lokal. Die
+Prüfungen je Paket bleiben in beiden Fällen lokal. Im Einzelnen:
+
+- **Warten:** Die Sitzung, in der `push main` getippt wurde, wartet auf das Ergebnis. In einer anderen Sitzung
+  kann der Mensch weiterarbeiten.
+- **Ergebnisse abholen:** Quoten und Karten entstehen im Build-Dienst und fehlen lokal. Wie sie in den Bericht
+  kommen, steht unten bei „Abschlussbericht von `push main`“.
+- **`merge production`:** Auch der Push des Release-Commits geht über den Prüfzweig und wird dort voll
+  geprüft, bevor er auf `main` kommt. Release-PR und Ruleset von `production` bleiben gleich.
+- **Gestörter Build-Dienst:** Das Veröffentlichen wartet; von selbst weicht nichts auf den Arbeitsrechner aus.
+  Lokal geprüft wird nur, wenn der Mensch das ausdrücklich entscheidet: Er nimmt `pushCheck` aus der
+  Einstellung, committet das und tippt `push main`. Danach trägt er `pushCheck` wieder ein. Die Sitzung ändert
+  die Einstellung nie selbst. `/push-main emergency`, das das Kit an dieser Stelle vorschlägt, trägt in
+  kanban-kit nicht: Es setzt ein Ruleset auf `main` aus, und `main` hat keines.
+
+Die Einrichtung steht in [RELEASING.md](RELEASING.md), Zweige und Ersatzweg in [docs/betrieb.md](docs/betrieb.md).
 
 **Mutationsprüfung (Issue #1104).** Die Änderungsprüfung (`aenderung`) läuft an der Push-Stufe und mutiert,
 was die Karten des Batches berühren (Anker `git merge-base HEAD origin/main`). Der Prüfbereich des
@@ -183,7 +210,16 @@ Kit-Kopie ist; nach „Verhältnis der Guides“ hat sie Vorrang vor W3. Im Einz
 - **Altlast-Vermerk:** Ein Überlebender mit tragendem Vermerk zählt wie ein getöteter und bekommt keine
   Karte (Bedingungen in CLAUDE-java.md §5.5 und CLAUDE-react.md).
 - **Abschlussbericht von `push main`:** Er nennt die Einträge aus `.claude/mutationsdurchlass.json` zum
-  gepushten Commit — durchgelassene Überlebende, Quote und die neu angelegten oder ergänzten Karten.
+  gepushten Commit — durchgelassene Überlebende, Quote und die neu angelegten oder ergänzten Karten. Lief die
+  Prüfung im Build-Dienst, holt die Sitzung die Ergebnisse nach dem Push in der Hauptkopie, jeder Befehl ein
+  eigener Aufruf:
+  1. `gh run list --workflow pruefung.yml --commit <commit>` nennt den Lauf; `<commit>` ist der volle
+     veröffentlichte Commit.
+  2. `gh run download <lauf> --dir <ordner>` lädt die Artefakte in einen leeren Ordner außerhalb des Projekts.
+  3. `node scripts/ci-ergebnisse.mjs <ordner> <commit>` trägt sie in die lokalen Dateien ein und gibt den Block
+     für den Bericht aus. Die Sitzung übernimmt ihn wortgetreu; er enthält auch die Testabdeckung.
+
+  Endet das Skript mit Exit 1, nennt der Bericht dessen Grund statt einer Quote.
 - **Handläufe mit Board-Zugriff** (`aenderung`, `vollauf backend`) laufen in Mannes Terminal oder über
   `checks.mjs`: Aus einer Claude-Code-Sitzung heraus fehlt `node scripts/mutationspruefung.mjs` das
   Netz, und ein Lauf mit Überlebenden endet dann rot.
@@ -210,9 +246,11 @@ derselbe wie bei der Mutationsprüfung. Im Einzelnen:
 - **Bericht fehlt oder ist veraltet:** Fehlt `target/site/jacoco/jacoco.xml`, ist sie nicht lesbar oder
   älter als der geprüfte Stand, ist der Lauf rot.
 - **Build-Dienst:** Er urteilt mit denselben Schwellen über Gesamtstand und Liegezeit; das Board-Token kommt
-  aus dem Secret `KANBAN_KIT_TOKEN`. Die Bedingung über die geänderten Zeilen greift nur lokal bei `push main`.
+  aus dem Secret `KANBAN_KIT_TOKEN`. Die Bedingung über die geänderten Zeilen greift lokal bei `push main` und im
+  Build-Dienst auf dem Prüfzweig (`pruefung.yml`), nicht in `ci.yml`.
 - **Abschlussbericht von `push main`:** Er nennt die Einträge aus `.claude/abdeckungsdurchlass.json` zum
-  gepushten Commit — beide Quoten und die Karten.
+  gepushten Commit — beide Quoten und die Karten. Aus dem Build-Dienst kommen sie auf demselben Weg wie bei der
+  Mutationsprüfung.
 
 **Stufenschaltung (Issue #1280).** Der Treiber kann per `--stufe` und Dauerprotokoll
 (`.claude/mutationsdauer-<seite>.json`) zwischen `paket` und `push` schalten; die Config nutzt das nicht,
@@ -225,8 +263,9 @@ Altlast-Stellen liest. Der **Backend-Vollauf** hängt wie die Änderungsprüfung
 **Frontend-Vollauf** ist keine Pflichtprüfung (Issue #1344): Er dauerte zuletzt rund 48 Minuten, und neue
 Lücken fängt die Änderungsprüfung ab. Manne startet ihn etwa wöchentlich von Hand; liegt ein aufgenommener
 Ausschnitt unter 80 %, entstehen Karten, die die Quote wieder anheben (Einzelheiten in CLAUDE-react.md).
-`push main` dauert mit Backend-Vollauf und Integrationstests trotzdem mehrere Minuten — der Prüflauf läuft
-im Hintergrund, und die Sitzung wartet sein Ende ab, statt mit „ich melde mich“ zu enden. Die
+`push main` dauert mit Backend-Vollauf und Integrationstests trotzdem lange, lokal zuletzt über eine Stunde — der
+Prüflauf läuft im Hintergrund oder im Build-Dienst, und die Sitzung wartet sein Ende ab, statt mit „ich melde
+mich“ zu enden. Die
 Werkzeug-Aufrufe `mvn -Ppit -Dskip.frontend=true test` und `npm --prefix frontend run test:mutation` fährt
 der Treiber selbst.
 

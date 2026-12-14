@@ -7,14 +7,16 @@ import { useState } from 'react'
 import { apiErrorMessage } from '../../api/client'
 import { commentsApi, type Comment, type CommentsApi } from '../../api/comments'
 import { useSprache, useT } from '../../i18n/SpracheContext'
-import { beitragsText, gespraechAus, kiAntwortetGleich, kopfFuerNeuenBeitrag } from '../../lib/gespraech'
+import { beitragsText, gespraechAus, kiAntwortetGleich, kopfFuerNeuenBeitrag, type Beitrag } from '../../lib/gespraech'
+import { KitZugangMarke } from '../KitZugangMarke'
 
 /**
  * Das Gespräch mit der KI an einer Karte (Issue #2219, Kriterium 2 des Fachplans #2202): die
  * Beiträge mit Kopf „Gespräch“ in Zeitfolge, darunter das Eingabefeld; an einer Karte ohne Gespräch
  * nur „Gespräch beginnen“. Ein Beitrag geht als gewöhnlicher Kommentar mit Kopf an die Karte — der
  * Kopf folgt dem ersten Beitrag, ein neues Gespräch der Sprache der Oberfläche (Plan #2206 E9). Ob
- * ein Beitrag von der KI stammt, sagt allein `vonKi` (E6).
+ * ein Beitrag von der KI stammt, sagt allein `vonKi` (E6); kam er über einen Zugang des Kits, steht
+ * stattdessen „Kit“ mit der Marke des Zugangs (Plan #2310 E4).
  *
  * @param comments die Kommentare der Karte, in beliebiger Ordnung; gewöhnliche bleiben außen vor
  * @param gesperrt Beginnen und Senden gesperrt — in der „Ansicht als …“ (Plan #1914, E15)
@@ -47,6 +49,11 @@ export function GespraechVerlauf({
   const beitraege = gespraechAus([...comments, ...eigene.filter((c) => !bekannt.has(c.id))])
   const eingabe = beitraege.length > 0 || begonnen
 
+  const absender = (b: Beitrag) => {
+    if (b.kitZugang) return alleT.KIT_MARKE.NAME
+    return b.vonKi ? t.KI : b.autorName
+  }
+
   const sende = async () => {
     const inhalt = text.trim()
     setSendet(true)
@@ -70,9 +77,12 @@ export function GespraechVerlauf({
       <Stack spacing={1}>
         {beitraege.map((b) => (
           <Box key={b.id}>
-            <Typography data-testid="gespraech-absender" variant="body2" fontWeight={600}>
-              {b.vonKi ? t.KI : b.autorName}
-            </Typography>
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+              <Typography data-testid="gespraech-absender" variant="body2" fontWeight={600}>
+                {absender(b)}
+              </Typography>
+              {b.kitZugang && <KitZugangMarke zugang={b.zugangName} />}
+            </Stack>
             <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
               {b.text}
             </Typography>

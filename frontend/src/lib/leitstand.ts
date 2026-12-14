@@ -443,6 +443,8 @@ export function istAbbruch(item: NightRunItemView): boolean {
 }
 
 /** Kurzer Commit-Hash wie im Entwurf (sieben Zeichen). */
+export function kurzHash(hash: string): string
+export function kurzHash(hash: string | null): string | null
 export function kurzHash(hash: string | null): string | null {
   return hash === null ? null : hash.slice(0, 7)
 }

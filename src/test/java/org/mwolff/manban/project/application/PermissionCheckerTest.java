@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mwolff.manban.auth.application.PlatformAdminChecker;
+import org.mwolff.manban.project.application.ProjektDienstzugang.Dienstzugang;
 import org.mwolff.manban.project.domain.Permission;
 import org.mwolff.manban.project.domain.ProjectMembership;
 import org.mwolff.manban.project.domain.ProjectRole;
@@ -27,10 +28,14 @@ class PermissionCheckerTest {
 
   private static final Instant FIXED = Instant.parse("2026-01-02T03:04:05Z");
 
+  /** Das technische Konto des Kits in den Fällen des Zugangs des Kits (Issue #2314). */
+  private static final long KIT = 99L;
+
   private ProjectMembershipRepository memberships;
   private RolePermissionRepository rolePermissions;
   private PlatformAdminChecker platformAdminChecker;
   private PermissionChecker checker;
+  private Optional<Dienstzugang> dienst;
 
   private static ProjectMembership membership(long projectId, long userId, ProjectRole role) {
     return new ProjectMembership(1L, projectId, userId, role, FIXED);
@@ -42,13 +47,21 @@ class PermissionCheckerTest {
     rolePermissions = mock(RolePermissionRepository.class);
     platformAdminChecker = mock(PlatformAdminChecker.class);
     Clock clock = Clock.fixed(FIXED, ZoneOffset.UTC);
+    dienst = Optional.empty();
     checker =
         new PermissionChecker(
             memberships,
             rolePermissions,
             platformAdminChecker,
             mock(ProjectRepository.class),
-            clock);
+            clock,
+            Optional::empty,
+            () -> dienst);
+  }
+
+  /** Die laufende Anfrage kommt mit einem Zugang des Kits, gebunden an Projekt 7. */
+  private void kitZugangAnProjekt7() {
+    dienst = Optional.of(new Dienstzugang(KIT, 7L));
   }
 
   @Test
@@ -418,5 +431,189 @@ class PermissionCheckerTest {
     // When / Then
     assertThatThrownBy(() -> checker.requireEchterAppInhaber(1L, 7L))
         .isInstanceOf(ProjectNotFoundException.class);
+  }
+
+  // --- Zugang des Kits (Issue #2314, Plan #2310 E2, E18) --------------------------------------
+
+  @Test
+  void hasPermission_kitZugang_hatImGebundenenProjektDieRechteDesOwners() {
+    // Given
+    kitZugangAnProjekt7();
+    when(rolePermissions.isGranted(ProjectRole.OWNER, Permission.TICKET_CREATE)).thenReturn(true);
+
+    // When / Then
+    assertThat(checker.hasPermission(KIT, 7L, Permission.TICKET_CREATE)).isTrue();
+  }
+
+  @Test
+  void hasPermission_kitZugang_nichtMehrAlsDerOwner() {
+    // Given
+    kitZugangAnProjekt7();
+    when(rolePermissions.isGranted(ProjectRole.OWNER, Permission.TICKET_CREATE)).thenReturn(false);
+
+    // When / Then
+    assertThat(checker.hasPermission(KIT, 7L, Permission.TICKET_CREATE)).isFalse();
+  }
+
+  @Test
+  void hasPermission_kitZugang_keineRechteInEinemAnderenProjekt() {
+    // Given
+    kitZugangAnProjekt7();
+    when(rolePermissions.isGranted(ProjectRole.OWNER, Permission.TICKET_CREATE)).thenReturn(true);
+
+    // When / Then
+    assertThat(checker.hasPermission(KIT, 8L, Permission.TICKET_CREATE)).isFalse();
+  }
+
+  @Test
+  void hasPermission_kitZugang_giltNichtFuerEinAnderesKonto() {
+    // Given: Der Zugang nennt das Kit-Konto, gefragt wird nach einer anderen Person.
+    kitZugangAnProjekt7();
+    when(rolePermissions.isGranted(ProjectRole.OWNER, Permission.TICKET_CREATE)).thenReturn(true);
+
+    // When / Then
+    assertThat(checker.hasPermission(5L, 7L, Permission.TICKET_CREATE)).isFalse();
+  }
+
+  @Test
+  void hasPermission_kitKonto_ohneZugangInDerAnfrage_keineRechte() {
+    // Given: dasselbe Konto, aber die Anfrage läuft nicht mit einem Zugang des Kits.
+    when(rolePermissions.isGranted(ProjectRole.OWNER, Permission.TICKET_CREATE)).thenReturn(true);
+
+    // When / Then
+    assertThat(checker.hasPermission(KIT, 7L, Permission.TICKET_CREATE)).isFalse();
+  }
+
+  @Test
+  void require_kitZugang_liefertEineMitgliedschaftMitDerRolleOwner() {
+    // Given
+    kitZugangAnProjekt7();
+    when(rolePermissions.isGranted(ProjectRole.OWNER, Permission.TICKET_CREATE)).thenReturn(true);
+
+    // When
+    ProjectMembership m = checker.require(KIT, 7L, Permission.TICKET_CREATE);
+
+    // Then
+    assertThat(m.role()).isEqualTo(ProjectRole.OWNER);
+    assertThat(m.projectId()).isEqualTo(7L);
+    assertThat(m.userId()).isEqualTo(KIT);
+  }
+
+  @Test
+  void require_kitZugang_weistAbWasDerOwnerNichtDarf() {
+    // Given
+    kitZugangAnProjekt7();
+    when(rolePermissions.isGranted(ProjectRole.OWNER, Permission.TICKET_CREATE)).thenReturn(false);
+
+    // When / Then
+    assertThatThrownBy(() -> checker.require(KIT, 7L, Permission.TICKET_CREATE))
+        .isInstanceOf(ProjectAccessDeniedException.class);
+  }
+
+  @Test
+  void require_kitZugang_verraetEinAnderesProjektNicht() {
+    // Given
+    kitZugangAnProjekt7();
+    when(rolePermissions.isGranted(ProjectRole.OWNER, Permission.TICKET_CREATE)).thenReturn(true);
+
+    // When / Then
+    assertThatThrownBy(() -> checker.require(KIT, 8L, Permission.TICKET_CREATE))
+        .isInstanceOf(ProjectNotFoundException.class);
+  }
+
+  @Test
+  void requireOwner_kitZugang_passiertImGebundenenProjekt() {
+    // Given
+    kitZugangAnProjekt7();
+
+    // When / Then
+    assertThatCode(() -> checker.requireOwner(KIT, 7L)).doesNotThrowAnyException();
+  }
+
+  @Test
+  void requireOwner_kitZugang_verraetEinAnderesProjektNicht() {
+    // Given
+    kitZugangAnProjekt7();
+
+    // When / Then
+    assertThatThrownBy(() -> checker.requireOwner(KIT, 8L))
+        .isInstanceOf(ProjectNotFoundException.class);
+  }
+
+  @Test
+  void requireMembership_kitZugang_liefertEineMitgliedschaftMitDerRolleOwner() {
+    // Given
+    kitZugangAnProjekt7();
+
+    // When
+    ProjectMembership m = checker.requireMembership(KIT, 7L);
+
+    // Then
+    assertThat(m.role()).isEqualTo(ProjectRole.OWNER);
+    assertThat(m.projectId()).isEqualTo(7L);
+    assertThat(m.userId()).isEqualTo(KIT);
+    assertThat(m.createdAt()).isEqualTo(FIXED);
+  }
+
+  @Test
+  void requireMembership_kitZugang_verraetEinAnderesProjektNicht() {
+    // Given
+    kitZugangAnProjekt7();
+
+    // When / Then
+    assertThatThrownBy(() -> checker.requireMembership(KIT, 8L))
+        .isInstanceOf(ProjectNotFoundException.class);
+  }
+
+  @Test
+  void requireNightRunAccess_kitZugang_passiertImGebundenenProjekt() {
+    // Given
+    kitZugangAnProjekt7();
+
+    // When / Then
+    assertThatCode(() -> checker.requireNightRunAccess(KIT, 7L)).doesNotThrowAnyException();
+  }
+
+  @Test
+  void requireNightRunAccess_kitZugang_verraetEinAnderesProjektNicht() {
+    // Given
+    kitZugangAnProjekt7();
+
+    // When / Then
+    assertThatThrownBy(() -> checker.requireNightRunAccess(KIT, 8L))
+        .isInstanceOf(ProjectNotFoundException.class);
+  }
+
+  @Test
+  void isRealProjectMember_kitZugang_bleibtFalsch() {
+    // Given
+    kitZugangAnProjekt7();
+
+    // When / Then
+    assertThat(checker.isRealProjectMember(KIT, 7L)).isFalse();
+  }
+
+  @Test
+  void requireRealRole_kitZugang_greiftNicht() {
+    // Given
+    kitZugangAnProjekt7();
+
+    // When / Then
+    assertThatThrownBy(() -> checker.requireRealRole(KIT, 7L, ProjectRole.OWNER))
+        .isInstanceOf(ProjectNotFoundException.class);
+  }
+
+  @Test
+  void echteRollen_kitZugang_bleibenFalsch() {
+    // Given
+    kitZugangAnProjekt7();
+
+    // When / Then
+    assertThat(checker.hatEchteRolle(KIT, 7L, ProjectRole.OWNER)).isFalse();
+    assertThat(checker.istEchterOwner(KIT, 7L)).isFalse();
+    assertThat(checker.istEchterOwnerOderAdmin(KIT, 7L)).isFalse();
+    assertThat(checker.istEchterAppInhaber(KIT, 7L)).isFalse();
+    assertThat(checker.istEchterKunde(KIT, 7L)).isFalse();
+    assertThat(checker.hatNachtlaufZugriff(KIT, 7L)).isFalse();
   }
 }

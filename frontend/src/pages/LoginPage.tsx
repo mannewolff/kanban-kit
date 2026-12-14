@@ -61,12 +61,12 @@ export function LoginPage() {
       // bestimmte Seite wollte, landet dort und nicht auf der Startseite.
       const vorher = (location.state as { from?: string } | null)?.from
       if (vorher != null && vorher !== '') {
-        navigate(vorher, { replace: true })
+        void navigate(vorher, { replace: true })
         return
       }
       // autoRoute-Signal, damit bei genau einem Projekt/Board direkt durchgeroutet wird
       // (nach dem Login ist die Navigation ein Push, also nicht location.key === 'default').
-      navigate('/', { replace: true, state: { autoRoute: true } })
+      void navigate('/', { replace: true, state: { autoRoute: true } })
     } catch (e) {
       fehlerAnzeigen(e)
     } finally {

@@ -66,4 +66,23 @@ class ActorContextTest {
             new ActorStamp(CardActivityOrigin.TOKEN, "Desktop-App", null, null, true).appZugang())
         .isTrue();
   }
+
+  @Test
+  void bisherigeParameterliste_istKeinZugangDesKits() {
+    // Issue #2316: bestehende Aufrufer bleiben unverändert.
+    assertThat(new ActorStamp(CardActivityOrigin.TOKEN, "kit", null, null, false).kitZugang())
+        .isFalse();
+    assertThat(new ActorStamp(CardActivityOrigin.TOKEN, "kit", null, null, false))
+        .isEqualTo(new ActorStamp(CardActivityOrigin.TOKEN, "kit", null, null, false, false));
+    assertThat(ActorStamp.unknown().kitZugang()).isFalse();
+  }
+
+  @Test
+  void kitZugang_wirdGetragen_undBleibtDerArtNachGewoehnlich() {
+    // Plan #2310 E3: zugangArt bleibt STANDARD, das Kennzeichen steht daneben.
+    ActorStamp stamp = new ActorStamp(CardActivityOrigin.TOKEN, "Rechner", null, null, false, true);
+
+    assertThat(stamp.kitZugang()).isTrue();
+    assertThat(stamp.zugangArt()).isEqualTo(ActorStamp.ZUGANG_STANDARD);
+  }
 }

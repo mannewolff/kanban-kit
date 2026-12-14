@@ -153,7 +153,8 @@ leer bliebe, sähe aus wie ein vergessenes Häkchen und lüde dazu ein, es einer
   `X-Api-Ausprobieren`. Siehe [API-Übersicht](nutzung.md#api-ubersicht).
 - **Standard-Labels für alle Boards anlegen** — nur der Plattform-Admin, über die Seite
   Administration; legt den festen Label-Satz auf allen nicht archivierten Boards aller Projekte an und
-  überspringt vorhandene. Siehe [Standard-Labels](nutzung.md#standard-labels).
+  überspringt vorhandene oder gibt ihnen auf Wunsch ihre Standardfarbe. Siehe
+  [Standard-Labels](nutzung.md#standard-labels).
 - **Sprache der Installation ändern** — nur der Plattform-Admin; die Einstellung gilt für alle
   Nutzer und auch für die Seiten vor der Anmeldung. Lesen darf sie jeder, auch ohne Anmeldung.
 - **Ansicht als …** — nur der Plattform-Admin sieht die App nur lesend so, wie ein anderes Konto sie
@@ -223,6 +224,7 @@ Persönliche API-Tokens (für die Kanban-Compat-API / CLIs) erzeugt und widerruf
 darf nur anlegen, wer auf dem betreffenden Board das Recht hat, **Karten anzulegen** (`TICKET_CREATE`)
 — ein VIEWER also nicht. Damit kann ein Token nie mehr als sein Ersteller: das Board über die API zu
 treiben (Karten anlegen/verschieben) entspricht genau dem Recht, das man dafür ohnehin bräuchte.
+Eine Ausnahme ist der [Zugang des Kits](#zugang-des-kits), der keinem Menschen gehört.
 
 Ein **board-gebundenes** Token kann ausschließlich die Kanban-Compat-API (`/api/kanban/**`) seines
 gebundenen Boards bedienen; jeder andere `/api/**`-Zugriff wird mit **403** abgewiesen — unabhängig
@@ -259,6 +261,32 @@ Antworten **403**, **404** und **409**. Wie die Auslieferungen bleibt der Meldew
 [Board in einem fremden System](fremdes-board.md) erlaubt: Die Meldung ändert keine Karte, sie speist
 nur den Leitstand.
 
+### Zugang der Prüfung im Build-Dienst
+
+Für die volle Prüfung bei GitHub gibt es eine eigene Art von API-Token. Sie entsteht unter
+**Administration → API-Tokens** mit dem Häkchen „Nur für die Prüfung im Build-Dienst (Karten lesen,
+anlegen, ergänzen)“ und ist immer an ein Board gebunden. Anlegen darf sie, wer dort Karten anlegen darf;
+die Liste nennt die Art, widerrufen wird sie wie jedes Token.
+
+Sie kennt genau vier Aufrufe, alles andere antwortet mit **403**, auch jeder Endpunkt, der später
+dazukommt:
+
+| Aufruf | Wofür | Grenze |
+|---|---|---|
+| `GET /api/kanban/items` | Karten des Boards lesen | – |
+| `GET /api/kanban/items/{id}/activity` | Verlauf einer Karte lesen | – |
+| `POST /api/kanban/items` | Karte anlegen | nur mit `column: BACKLOG`, ohne `direct`, `number`, `externalKey` und `derivedFrom` |
+| `PUT /api/kanban/items/{id}` | Karte ergänzen | Titel unverändert, `body` mit Text, keine Vorhaben |
+
+Verschieben, kommentieren, Labels setzen und Läufe melden kann dieser Zugang also nicht. Die Kopfzeilen,
+mit denen das Kit Einstellungen des Projekts meldet (`X-Kit-Strictness`, `X-Kit-Review-Before-Ready`),
+bleiben bei ihm ohne Wirkung.
+
+**Was die Grenze nicht leistet:** Ergänzen heißt, die Beschreibung einer Karte zu **ersetzen**. Das gilt
+für jede Karte dieses Boards, nicht nur für die, die die Prüfung selbst angelegt hat. Wer den Klartext
+hat, kann also Beschreibungen überschreiben. Er gehört nur in das Secret `KANBAN_KIT_TOKEN`, siehe
+[GitHub-Actions-Secrets](deployment-hostinger.md#github-actions-secrets).
+
 ### Zugang der Desktop-App
 
 Der Zugang der Desktop-App ist ein board-gebundenes Token. Hält ihn ein Admin oder Owner, trägt er
@@ -282,6 +310,91 @@ Owner oder Kunde im Projekt verliert oder sein Konto gesperrt oder gelöscht wir
 diesen drei Rollen lässt ihn stehen. Danach wird jeder Aufruf abgewiesen, auch ein lesender, und das
 bleibt so, auch wenn Rolle oder Konto zurückkommen. Der Inhaber kann dann einen neuen Zugang anlegen.
 
+### Zugang des Kits
+
+Der Zugang des Kits ist ein board-gebundenes Token, das keinem Menschen gehört. Das
+claude-workflow-kit arbeitet damit am Board unter eigenem Namen statt unter dem einer Person.
+
+- **Anlegen und widerrufen** können nur Owner und Admin mit ihrer eigenen Rolle im Projekt, und nur
+  nach Anmeldung im Browser, unter **Administration → Zugänge des Kits**. Ein Plattform-Admin ohne
+  Projektrolle kann es nicht. Dort stehen alle Kit-Zugänge der Projekte, die man verwaltet, auch die
+  von anderen angelegten. Je Board sind beliebig viele möglich.
+- **Der Klartext erscheint genau einmal**, direkt nach dem Anlegen. Wer ihn verliert, widerruft den
+  Zugang und legt einen neuen an.
+- **Er gilt bis zum Widerruf**, auch wenn die Person, die ihn angelegt hat, das Projekt verlässt oder
+  ihre Rolle verliert. Wer den Klartext behalten hat, kann ihn also weiter benutzen; nach einem
+  Austritt lohnt der Blick in die Liste. Ein Widerruf ist endgültig.
+- **Rechte:** An seinem gebundenen Board kann er, was dort ein board-gebundenes Token des
+  Projektinhabers kann, also auch Läufe melden. Das gilt auch, wenn ein Admin ihn angelegt hat, der
+  selbst weniger darf. Andere Boards und die übrige API erreicht er nicht. Für die
+  [Freigabe-Labels](#freigabe-labels-des-kits) gilt er wie jedes Token.
+- **Name und Marke:** Was mit ihm entsteht, steht unter dem Namen „Kit“. An Kommentaren und im
+  Verlauf einer Karte steht daneben die Marke „Kit-Zugang“ mit dem Namen des Zugangs. Die Marke hängt
+  am Zugang, nicht am Namen: Ein Mensch, der sich „Kit“ nennt, bekommt sie nicht.
+- **Technisches Konto:** Alle Kit-Zugänge laufen unter einem gemeinsamen Konto „Kit“. Anmelden kann
+  sich damit niemand; es steht in keiner Nutzer- oder Mitgliederliste und lässt sich nicht einladen.
+
+#### Freigabeberechtigte
+
+Gibt ein Mensch dem Kit eine Veröffentlichung ohne Aufsicht in Auftrag, muss eine Person sie am Board
+bestätigen. Wessen Bestätigung zählt, sagt die Liste der Freigabeberechtigten des Projekts (Seite
+**Freigabeberechtigte** in der Seitenleiste). Sie ist zu Beginn leer, und solange sie leer ist, zählt
+keine Bestätigung. Auch ein Owner steht nicht von selbst darauf.
+
+- **Darauf stehen** kann jedes Mitglied des Projekts außer der Rolle Viewer, auch ein Kunde.
+- **Ändern** können sie nur Owner und Admin mit ihrer eigenen Rolle im Projekt, und nur nach Anmeldung
+  im Browser. Kein Zugang ändert sie, auch nicht der der Desktop-App, und ein Plattform-Admin ohne
+  Projektrolle ebenso wenig.
+- **Sehen** kann sie jedes Mitglied des Projekts, auch Viewer und Kunden.
+- **Herausfallen:** Wer das Projekt verlässt oder Viewer wird, fällt von der Liste und steht nach einer
+  Rückkehr nicht von selbst wieder darauf.
+
+#### Veröffentlichungsauftrag
+
+Das Kit legt den Veröffentlichungsauftrag am Board an und liest dort, ob er bestätigt ist. Seine
+Angaben (Stand, Lauf, Zusatz für den Produktionszweig, Rechner, Zeiten) ändern sich danach nicht mehr.
+Er steht auf der Platte „Veröffentlichung“ im Board-Leitstand und auf der mobilen Läufe-Seite.
+
+| | Anmeldung im Browser | Zugang des Kits | Gewöhnlicher board-gebundener Zugang | Zugang der Desktop-App |
+|---|---|---|---|---|
+| Anlegen | – | erlaubt | erlaubt | abgewiesen (403) |
+| Lesen | jedes Mitglied | erlaubt | erlaubt | erlaubt |
+| Stand melden | – | erlaubt | erlaubt | abgewiesen (403) |
+| Bestätigen | jedes Mitglied | abgewiesen (403) | abgewiesen (403) | **erlaubt**, für seinen Inhaber |
+| Durch Tippen der Phrase bestätigen | – | abgewiesen (403) | abgewiesen (403) | **erlaubt**, nur für einen freigabeberechtigten Inhaber |
+
+Jeder Zugang tut das nur an seinem Board. Anlegen und melden kann ein gewöhnlicher Zugang nur, wenn
+sein Inhaber im Projekt Karten anlegen darf (`TICKET_CREATE`). Auch ein **ungebundenes** Token
+bestätigt nie. Ein Plattform-Admin ohne Projektrolle kann ebenfalls nicht bestätigen.
+
+**Fremdes Board:** Liegt das Board des Projekts in einem fremden System, nimmt kanban-kit keinen
+Veröffentlichungsauftrag an. Anlegen, Stand melden und Bestätigen werden dann auf jedem Weg mit 409
+abgewiesen, nach der Rechteprüfung; Lesen bleibt möglich.
+
+**Wann eine Bestätigung zählt:** wenn die Person, die bestätigt hat, auf der Liste der
+Freigabeberechtigten steht, Mitglied des Projekts ohne Rolle Viewer ist und ihr Konto nicht gesperrt
+ist. Das Board berechnet das bei jedem Lesen neu: Wer nach dem Klick von der Liste genommen wird,
+dessen Bestätigung zählt ab da nicht mehr. Klicken kann auch, wer nicht auf der Liste steht; der
+Eintrag zeigt dann, dass die Bestätigung nicht zählt, und der Klick einer anderen Person ersetzt sie.
+Eine Bestätigung, die zählt, bleibt dagegen stehen. Ist der Auftrag gestartet, abgelehnt oder
+verfallen oder sein Verfallszeitpunkt vorbei, nimmt das Board keine Bestätigung mehr an.
+
+**Bestätigen durch Tippen:** Wer die Phrase `push main unattended` in der Desktop-App selbst tippt,
+bestätigt den Auftrag damit; der Eintrag nennt das Tippen als Anlass. Dafür gelten eigene Regeln:
+
+- **Nur Freigabeberechtigte:** Tippt jemand ohne Berechtigung, weist das Board ab (403), und der Auftrag
+  bleibt, wie er war. Beim Klick ist das anders: Den hält das Board fest und zeigt ihn als nicht zählend.
+- **Der Zusatz muss passen:** Nennt der Auftrag den Zusatz `merge production` und wurde er nicht
+  mitgetippt, oder umgekehrt, weist das Board ab (409), und der Auftrag bleibt ebenfalls, wie er war.
+- **Im Terminal zählt das Tippen nicht:** Die Phrase in einer Sitzung im Terminal legt den Auftrag an,
+  bestätigt ihn aber nicht. Dort bleibt der Klick.
+- **Was das Board prüft:** Es erkennt den Zugang der Desktop-App. Ob ein Mensch getippt hat, kann es
+  nicht prüfen; dafür steht das Kit ein.
+
+**Was ein Kunde nicht sieht:** den Rechner, von dem der Auftrag kam. Er fehlt ihm in der Oberfläche und
+bleibt auch leer, wenn er den Auftrag über einen eigenen Zugang liest. Alles andere am Eintrag sieht er
+wie jedes Mitglied.
+
 ### Freigabe-Labels des Kits
 
 Sechs Labels des claude-workflow-kits tragen eine Freigabe-Richtung, und der Server erzwingt sie
@@ -290,7 +403,7 @@ Mensch, der Runner nimmt sie ab, sobald sie verbraucht sind. `kit:klaeren`, `kit
 `kit:wartet` setzt die Maschine; ihr Abnehmen ist die Freigabe und steht nur dem Menschen zu.
 `kit:manuell` nimmt eine Karte vom Taktgeber des Kits aus; es setzt und nimmt allein der Mensch ab.
 
-| | Session (Mensch) | Token (Kit, Runner, Agent) | Zugang der Desktop-App |
+| | Session (Mensch) | Token (Kit, Runner, Agent), auch der Zugang des Kits | Zugang der Desktop-App |
 |---|---|---|---|
 | `kit:night` setzen | erlaubt | abgewiesen (403) | **erlaubt**, nur einzeln an einer Karte |
 | `kit:nightrun` setzen | erlaubt | abgewiesen (403) | abgewiesen (403) |

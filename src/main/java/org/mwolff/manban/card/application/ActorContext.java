@@ -30,13 +30,18 @@ public interface ActorContext {
    * <p>{@code appZugang} ist wieder server-verifiziert: Der Wert stammt aus der Token-Auflösung,
    * die Herkunft bleibt {@code TOKEN} (Plan #2100, E3). Allein {@link FreigabeLabels#pruefeEinzeln}
    * und der Verlaufseintrag in {@link LabelService} werten ihn aus.
+   *
+   * <p>{@code kitZugang} ist ebenfalls server-verifiziert und stammt aus der Token-Auflösung: Der
+   * Zugang gehört dem Kit (Issue #2316, Plan #2310 E3). Seine Art bleibt {@link #ZUGANG_STANDARD};
+   * der Kommentar wertet das Merkmal für {@code vonKi} aus.
    */
   record ActorStamp(
       @Nullable CardActivityOrigin origin,
       @Nullable String tokenName,
       @Nullable String agent,
       @Nullable Instant laufStart,
-      boolean appZugang) {
+      boolean appZugang,
+      boolean kitZugang) {
 
     /** Art eines gewöhnlichen Projekt-Zugangs, etwa des Rechenzentrums (Plan #2206, E6). */
     public static final String ZUGANG_STANDARD = "STANDARD";
@@ -45,6 +50,16 @@ public interface ActorContext {
     public static final String ZUGANG_APP = "APP";
 
     private static final ActorStamp UNKNOWN = new ActorStamp(null, null, null, null);
+
+    /** Ohne Merkmal des Kits: die Parameterliste vor Issue #2316. */
+    public ActorStamp(
+        @Nullable CardActivityOrigin origin,
+        @Nullable String tokenName,
+        @Nullable String agent,
+        @Nullable Instant laufStart,
+        boolean appZugang) {
+      this(origin, tokenName, agent, laufStart, appZugang, false);
+    }
 
     /** Die bisherige Parameterliste, damit Aufrufer unverändert bleiben (Plan #2100, E3). */
     public ActorStamp(

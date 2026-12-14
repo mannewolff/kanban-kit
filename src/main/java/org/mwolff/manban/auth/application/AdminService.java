@@ -13,7 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Plattform-Administration: Nutzer auflisten, Plattform-Rollen setzen und Registrierungen
- * freigeben. Alle Operationen erfordern, dass der Aufrufer selbst Plattform-Admin ist.
+ * freigeben. Alle Operationen erfordern, dass der Aufrufer selbst Plattform-Admin ist. Das
+ * technische Konto „Kit“ kommt in keiner Operation vor (Issue #2312, Plan #2310 E5).
  *
  * <p>Über allen rollen- und sperrändernden Vorgängen steht eine Zusicherung: <strong>Mindestens ein
  * nicht gesperrter Plattform-Administrator bleibt übrig</strong> — gegen Herabstufen wie gegen
@@ -47,7 +48,10 @@ public class AdminService {
   @Transactional(readOnly = true)
   public List<UserView> listUsers(long actorUserId) {
     requirePlatformAdmin(actorUserId);
-    return users.findAll().stream().map(AdminService::toView).toList();
+    return users.findAll().stream()
+        .filter(user -> !user.systemAccount())
+        .map(AdminService::toView)
+        .toList();
   }
 
   /**
@@ -63,7 +67,7 @@ public class AdminService {
     // Vor dem Lesen des Ziels: Wer gerade Admin ist, entscheidet die gesperrte Menge — nicht die
     // (womöglich aus der Rechteprüfung zwischengespeicherte) Rolle am Benutzer selbst.
     List<Long> adminIds = users.lockActivePlatformAdminIds();
-    AppUser target = users.findById(targetUserId).orElseThrow(UserNotFoundException::new);
+    AppUser target = person(targetUserId);
 
     // Eine Beförderung vergrößert die Menge und kann die Zusicherung nicht verletzen.
     if (newRole != PlatformRole.ADMIN) {
@@ -87,7 +91,7 @@ public class AdminService {
   @Transactional
   public UserView changeDisplayName(long actorUserId, long targetUserId, String displayName) {
     requirePlatformAdmin(actorUserId);
-    AppUser target = users.findById(targetUserId).orElseThrow(UserNotFoundException::new);
+    AppUser target = person(targetUserId);
     return toView(users.save(target.withDisplayName(displayName.trim())));
   }
 
@@ -98,7 +102,7 @@ public class AdminService {
   @Transactional
   public UserView approve(long actorUserId, long targetUserId) {
     requirePlatformAdmin(actorUserId);
-    AppUser target = users.findById(targetUserId).orElseThrow(UserNotFoundException::new);
+    AppUser target = person(targetUserId);
     if (target.approved()) {
       return toView(target);
     }
@@ -125,7 +129,7 @@ public class AdminService {
       throw new CannotDisableSelfException();
     }
     List<Long> adminIds = users.lockActivePlatformAdminIds();
-    AppUser target = users.findById(targetUserId).orElseThrow(UserNotFoundException::new);
+    AppUser target = person(targetUserId);
     if (target.disabled()) {
       return toView(target);
     }
@@ -162,11 +166,23 @@ public class AdminService {
   @Transactional
   public UserView enable(long actorUserId, long targetUserId) {
     requirePlatformAdmin(actorUserId);
-    AppUser target = users.findById(targetUserId).orElseThrow(UserNotFoundException::new);
+    AppUser target = person(targetUserId);
     if (!target.disabled()) {
       return toView(target);
     }
     return toView(users.save(target.withDisabledAt(null)));
+  }
+
+  /**
+   * Das Zielkonto eines Verwaltungsvorgangs. Das technische Konto „Kit“ steht außerhalb der
+   * Personenverwaltung und gilt hier als unbekannt (Issue #2312, Plan #2310 E5): Niemand gibt es
+   * frei, sperrt, entsperrt, befördert oder benennt es um.
+   */
+  private AppUser person(long targetUserId) {
+    return users
+        .findById(targetUserId)
+        .filter(user -> !user.systemAccount())
+        .orElseThrow(UserNotFoundException::new);
   }
 
   private void requirePlatformAdmin(long actorUserId) {

@@ -31,7 +31,7 @@ vi.mock('@mui/material/styles', async (importOriginal) => ({
   useColorScheme: () => ({ setMode: farbe.setMode }),
 }))
 vi.mock('../api/accessTokens', () => ({
-  accessTokensApi: { list: vi.fn(), create: vi.fn(), revoke: vi.fn(), listApp: vi.fn() },
+  accessTokensApi: { list: vi.fn(), create: vi.fn(), revoke: vi.fn(), listApp: vi.fn(), listKit: vi.fn() },
 }))
 vi.mock('../api/projects', () => ({ projectsApi: { list: vi.fn() } }))
 vi.mock('../api/fremdboard', () => ({ fremdBoardApi: { lies: vi.fn(), speichere: vi.fn() } }))
@@ -50,6 +50,7 @@ const mTokens = accessTokensApi as unknown as {
   create: ReturnType<typeof vi.fn>
   revoke: ReturnType<typeof vi.fn>
   listApp: ReturnType<typeof vi.fn>
+  listKit: ReturnType<typeof vi.fn>
 }
 const mAuth = authApi as unknown as { setColorScheme: ReturnType<typeof vi.fn> }
 const mProjects = projectsApi as unknown as { list: ReturnType<typeof vi.fn> }
@@ -60,7 +61,7 @@ const viewerProject = { id: 4, name: 'NurLesen', role: 'VIEWER', createdAt: '' }
 const boardA = { id: 7, name: 'Board A' }
 const boundToken = {
   id: 1, name: 'board-cli', projectId: 3, boardId: 7,
-  createdAt: '2026-01-01', lastUsedAt: null, revoked: false,
+  createdAt: '2026-01-01', lastUsedAt: null, revoked: false, art: 'STANDARD',
 }
 
 function renderPage() {
@@ -99,6 +100,7 @@ describe('AdministrationPage', () => {
     mAuth.setColorScheme.mockResolvedValue({})
     mTokens.list.mockResolvedValue([])
     mTokens.listApp.mockResolvedValue([])
+    mTokens.listKit.mockResolvedValue([])
     mTokens.create.mockResolvedValue({ id: 1, name: 'board-cli', plaintext: 'tk_geheim' })
     mTokens.revoke.mockResolvedValue(undefined)
     mProjects.list.mockResolvedValue([])
@@ -166,6 +168,32 @@ describe('AdministrationPage', () => {
     expect(screen.getByText('Projekt „Dogfood“ · Board 7')).toBeInTheDocument()
   })
 
+  it('nennt bei jedem Token die Art „gewöhnlich“, auch widerrufen', async () => {
+    mTokens.list.mockResolvedValue([boundToken, { ...boundToken, id: 2, name: 'alt', revoked: true }])
+    renderPage()
+
+    expect(await screen.findAllByText('Art: gewöhnlich')).toHaveLength(2)
+  })
+
+  it.each(['OWNER', 'ADMIN'])('zeigt %s die Zugänge des Kits nach dem Zugang der App', async (role) => {
+    mProjects.list.mockResolvedValue([{ ...memberProject, role, participationEditable: true }])
+    renderPage()
+
+    await screen.findByRole('heading', { name: 'Zugänge des Kits', level: 2 })
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    expect(headings.indexOf('Zugänge des Kits')).toBe(headings.indexOf('Zugang der App') + 1)
+    expect(mTokens.listKit).toHaveBeenCalledWith(3)
+  })
+
+  it.each(['MEMBER', 'VIEWER', 'CUSTOMER'])('zeigt %s die Zugänge des Kits nicht', async (role) => {
+    mProjects.list.mockResolvedValue([{ ...memberProject, role, participationEditable: false }])
+    renderPage()
+
+    await waitFor(() => expect(mProjects.list).toHaveBeenCalled())
+    expect(screen.queryByRole('heading', { name: 'Zugänge des Kits' })).not.toBeInTheDocument()
+    expect(mTokens.listKit).not.toHaveBeenCalled()
+  })
+
   it('bietet nur Projekte mit Karten-Anlegerecht in der Auswahl (VIEWER ausgeschlossen)', async () => {
     mProjects.list.mockResolvedValue([memberProject, viewerProject])
     renderPage()
@@ -187,7 +215,7 @@ describe('AdministrationPage', () => {
     fireEvent.change(screen.getByLabelText('Board'), { target: { value: '7' } })
     fireEvent.click(screen.getByRole('button', { name: 'Erzeugen' }))
 
-    await waitFor(() => expect(mTokens.create).toHaveBeenCalledWith('board-cli', 3, 7))
+    await waitFor(() => expect(mTokens.create).toHaveBeenCalledWith('board-cli', 3, 7, undefined))
     // Der Dialog schließt nach Erfolg — warten, bis er weg ist (sonst ist der Hintergrund noch
     // aria-hidden und der Kopieren-Button per Rolle unsichtbar).
     await waitFor(() => expect(screen.queryByText('Neues API-Token')).not.toBeInTheDocument())
@@ -197,6 +225,70 @@ describe('AdministrationPage', () => {
     await waitFor(() =>
       expect((navigator.clipboard.writeText as ReturnType<typeof vi.fn>)).toHaveBeenCalledWith('tk_geheim'),
     )
+  })
+
+  describe('Zugang für die Prüfung im Build-Dienst (Issue #2369)', () => {
+    const WAHL = 'Nur für die Prüfung im Build-Dienst (Karten lesen, anlegen, ergänzen)'
+
+    async function oeffneUndFuelle() {
+      fireEvent.click(await screen.findByRole('button', { name: 'Token erzeugen' }))
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'build-dienst' } })
+      fireEvent.change(screen.getByLabelText('Projekt'), { target: { value: '3' } })
+      await screen.findByRole('option', { name: 'Board A' })
+      fireEvent.change(screen.getByLabelText('Board'), { target: { value: '7' } })
+    }
+
+    beforeEach(() => {
+      mProjects.list.mockResolvedValue([memberProject])
+      mBoards.list.mockResolvedValue([boardA])
+    })
+
+    it('schickt mit gesetzter Wahl die Art PRUEFUNG, bedient mit der Tastatur', async () => {
+      renderPage()
+      await oeffneUndFuelle()
+
+      const wahl = screen.getByRole('checkbox', { name: WAHL })
+      expect(screen.getByText(WAHL)).toBeVisible()
+      expect(wahl).not.toBeChecked()
+      screen.getByLabelText('Board').focus()
+      await userEvent.tab()
+      expect(wahl).toHaveFocus()
+      await userEvent.keyboard(' ')
+      expect(wahl).toBeChecked()
+      fireEvent.click(screen.getByRole('button', { name: 'Erzeugen' }))
+
+      await waitFor(() => expect(mTokens.create).toHaveBeenCalledWith('build-dienst', 3, 7, 'PRUEFUNG'))
+    })
+
+    it('schickt keine Art, wenn die Wahl wieder abgewählt ist', async () => {
+      renderPage()
+      await oeffneUndFuelle()
+
+      fireEvent.click(screen.getByRole('checkbox', { name: WAHL }))
+      fireEvent.click(screen.getByRole('checkbox', { name: WAHL }))
+      fireEvent.click(screen.getByRole('button', { name: 'Erzeugen' }))
+
+      await waitFor(() => expect(mTokens.create).toHaveBeenCalledWith('build-dienst', 3, 7, undefined))
+    })
+
+    it('setzt die Wahl nach dem Anlegen zurück', async () => {
+      renderPage()
+      await oeffneUndFuelle()
+      fireEvent.click(screen.getByRole('checkbox', { name: WAHL }))
+      fireEvent.click(screen.getByRole('button', { name: 'Erzeugen' }))
+      await waitFor(() => expect(screen.queryByText('Neues API-Token')).not.toBeInTheDocument())
+
+      fireEvent.click(screen.getByRole('button', { name: 'Token erzeugen' }))
+
+      expect(await screen.findByRole('checkbox', { name: WAHL })).not.toBeChecked()
+    })
+
+    it('nennt in der Liste die Art „Prüfung im Build-Dienst“', async () => {
+      mTokens.list.mockResolvedValue([{ ...boundToken, art: 'PRUEFUNG' }])
+      renderPage()
+
+      expect(await screen.findByText('Art: Prüfung im Build-Dienst')).toBeInTheDocument()
+    })
   })
 
   it('leert Projekt/Board über die (wählen)-Option und deaktiviert Erzeugen', async () => {
@@ -529,6 +621,7 @@ describe('AdministrationPage auf Englisch', () => {
     authState.user = { platformRole: 'USER', memberships: [] }
     mTokens.list.mockResolvedValue([])
     mTokens.listApp.mockResolvedValue([])
+    mTokens.listKit.mockResolvedValue([])
     mTokens.create.mockResolvedValue({ id: 1, name: 'board-cli', plaintext: 'tk_geheim' })
     mTokens.revoke.mockResolvedValue(undefined)
     mProjects.list.mockResolvedValue([])
@@ -586,9 +679,22 @@ describe('AdministrationPage auf Englisch', () => {
 
     expect(await screen.findAllByText('Project “Dogfood” · Board 7')).toHaveLength(2)
     expect(screen.getByText('unbound')).toBeInTheDocument()
+    expect(screen.getAllByText('Type: standard')).toHaveLength(3)
     expect(screen.getByText('Revoked')).toBeInTheDocument()
     expect(screen.getAllByText('Active')).toHaveLength(2)
     expect(screen.getByLabelText('Revoke token board-cli')).toBeInTheDocument()
+  })
+
+  it('zeigt Art und Wahl des Zugangs für die Prüfung auf Englisch', async () => {
+    mProjects.list.mockResolvedValue([memberProject])
+    mTokens.list.mockResolvedValue([{ ...boundToken, art: 'PRUEFUNG' }])
+    renderEnglisch()
+
+    expect(await screen.findByText('Type: Build service check')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'Create token' }))
+    expect(
+      screen.getByRole('checkbox', { name: 'Only for the check in the build service (read, create and extend cards)' }),
+    ).not.toBeChecked()
   })
 
   it('nennt ohne Tokens und ohne berechtigtes Projekt den Grund auf Englisch', async () => {
@@ -690,6 +796,7 @@ describe('AdministrationPage — Erscheinungsbild (#1911)', () => {
     mAuth.setColorScheme.mockResolvedValue({})
     mTokens.list.mockResolvedValue([])
     mTokens.listApp.mockResolvedValue([])
+    mTokens.listKit.mockResolvedValue([])
     mProjects.list.mockResolvedValue([])
     mBoards.list.mockResolvedValue([])
     mConfig.getDoneRetention.mockResolvedValue({ effective: 30, override: null })
@@ -774,6 +881,7 @@ describe('AdministrationPage in der Ansicht als XY', () => {
     authState.vorschau = vorschau
     mTokens.list.mockResolvedValue([boundToken])
     mTokens.listApp.mockResolvedValue([])
+    mTokens.listKit.mockResolvedValue([])
     mProjects.list.mockResolvedValue([memberProject])
     mBoards.list.mockResolvedValue([])
     mConfig.getDoneRetention.mockResolvedValue({ effective: 30, override: null })

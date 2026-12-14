@@ -15,12 +15,16 @@ export interface Comment {
   body: string
   createdAt: string
   updatedAt: string
+  /** Name des Projekt-Zugangs, über den der Kommentar kam; `null` bei der Oberfläche. */
+  tokenName: string | null
   zugangArt: ZugangArt | null
   /**
    * Ob der Kommentar von der KI stammt — das hält der Server beim Anlegen fest, nicht eine Zeile im
    * Text (Kriterium 11 des Fachplans #2202).
    */
   vonKi: boolean
+  /** Ob ein Zugang des Kits den Kommentar schrieb, vom Server geprüft; sein Name steht in `tokenName` (Issue #2324). */
+  kitZugang: boolean
 }
 
 export const commentsApi = {

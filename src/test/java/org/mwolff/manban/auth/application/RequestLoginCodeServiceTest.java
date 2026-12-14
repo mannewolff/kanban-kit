@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mwolff.manban.auth.domain.AppUser;
+import org.mwolff.manban.auth.domain.ColorScheme;
 import org.mwolff.manban.auth.domain.LoginCode;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.mwolff.manban.common.SecureTokens;
@@ -194,5 +195,36 @@ class RequestLoginCodeServiceTest {
 
     assertThat(gespeichert().userId()).isEqualTo(7L);
     verify(mailer).sendLoginCode(eq(EMAIL), anyString(), anyString());
+  }
+
+  // ---------------------------------------------------------------- Kit-Konto (Issue #2312, E5)
+
+  @Test
+  void requestCode_behandeltDasKitKontoWieEineUnbekannteAdresse() {
+    // Given
+    when(users.findByEmail(EMAIL))
+        .thenReturn(
+            Optional.of(
+                new AppUser(
+                    7L,
+                    EMAIL,
+                    "Kit",
+                    false,
+                    PlatformRole.USER,
+                    Instant.EPOCH,
+                    null,
+                    null,
+                    ColorScheme.SYSTEM,
+                    true)));
+
+    // When
+    service.requestCode(EMAIL);
+
+    // Then
+    LoginCode zeile = gespeichert();
+    assertThat(zeile.userId()).isNull();
+    assertThat(zeile.codeHash()).isNull();
+    assertThat(zeile.linkHash()).isNull();
+    verifyNoInteractions(mailer);
   }
 }

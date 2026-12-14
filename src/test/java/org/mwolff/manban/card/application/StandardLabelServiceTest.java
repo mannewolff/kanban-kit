@@ -10,13 +10,16 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.auth.application.AdminAccessDeniedException;
 import org.mwolff.manban.auth.application.PlatformAdminChecker;
 import org.mwolff.manban.board.application.BoardService;
 import org.mwolff.manban.board.application.BoardService.BoardSummary;
+import org.mwolff.manban.card.application.StandardLabelService.Bedeutung;
 import org.mwolff.manban.card.application.StandardLabelService.Ergebnis;
 import org.mwolff.manban.card.application.StandardLabelService.StandardLabel;
 import org.mwolff.manban.common.KitNamen;
@@ -55,62 +58,88 @@ class StandardLabelServiceTest {
     when(labels.insertIfAbsent(anyLong(), anyString(), anyString())).thenReturn(true);
 
     // When
-    Ergebnis ergebnis = service.aufAlleBoardsAnlegen(ADMIN);
+    Ergebnis ergebnis = service.aufAlleBoardsAnlegen(ADMIN, false);
 
     // Then: nur Board 10 zählt und bekommt Labels
-    assertThat(ergebnis).isEqualTo(new Ergebnis(1, SATZ, 0));
+    assertThat(ergebnis).isEqualTo(new Ergebnis(1, SATZ, 0, 0));
     verify(labels, never())
         .insertIfAbsent(org.mockito.ArgumentMatchers.eq(12L), anyString(), anyString());
   }
 
+  /**
+   * Die Zuordnung aus Issue #2381, ausgeschrieben statt aus dem Dienst gelesen. Die Farben stehen
+   * auch im Frontend ({@code frontend/src/test/standardFarben.ts}); dort rechnet ein Test ihren
+   * Kontrast zur Schrift des Labels nach. Wer hier einen Wert ändert, ändert ihn dort mit.
+   */
+  private static Map<Sache, Darstellung> zuordnung() {
+    Map<Sache, Darstellung> tabelle = new LinkedHashMap<>();
+    Darstellung hinweis = new Darstellung(Bedeutung.HINWEIS, "#1f75cb");
+    tabelle.put(Sache.LAUF_LAEUFT, hinweis);
+    tabelle.put(Sache.REPARATUR, hinweis);
+    tabelle.put(Sache.REVIEW_BEFUND, hinweis);
+    tabelle.put(Sache.ANBIETER, hinweis);
+    tabelle.put(Sache.REVIEW_OFFEN, hinweis);
+    Darstellung fehler = new Darstellung(Bedeutung.FEHLER, "#dd2b0e");
+    tabelle.put(Sache.LAUF_ABGEBROCHEN, fehler);
+    tabelle.put(Sache.HOTFIX, fehler);
+    Darstellung erledigt = new Darstellung(Bedeutung.ERLEDIGT, "#108548");
+    tabelle.put(Sache.REVIEW_FERTIG, erledigt);
+    tabelle.put(Sache.GEKLAERT, erledigt);
+    Darstellung wartet = new Darstellung(Bedeutung.WARTET, "#ab6100");
+    tabelle.put(Sache.KLAEREN, wartet);
+    tabelle.put(Sache.FREIGABE, wartet);
+    tabelle.put(Sache.WARTET_EREIGNIS, wartet);
+    tabelle.put(Sache.LAUF_WARTET, wartet);
+    Darstellung freigabe = new Darstellung(Bedeutung.FREIGABE, "#6e49cb");
+    tabelle.put(Sache.NIGHT, freigabe);
+    tabelle.put(Sache.NIGHTRUN, freigabe);
+    tabelle.put(Sache.DURCHZIEHEN, freigabe);
+    tabelle.put(Sache.PRUEFEN, freigabe);
+    tabelle.put(Sache.NIGHTPLAN, freigabe);
+    tabelle.put(Sache.NIGHTREVIEW, freigabe);
+    tabelle.put(Sache.NIGHTISSUES, freigabe);
+    Darstellung einstellung = new Darstellung(Bedeutung.EINSTELLUNG, "#0b7285");
+    tabelle.put(Sache.ZIEL_PLAN, einstellung);
+    tabelle.put(Sache.ZIEL_PAKETE, einstellung);
+    tabelle.put(Sache.ZIEL_UMSETZUNG, einstellung);
+    tabelle.put(Sache.ZIEL_PUSH_VORBEREITET, einstellung);
+    tabelle.put(Sache.PLANREVIEW_1, einstellung);
+    tabelle.put(Sache.PLANREVIEW_2, einstellung);
+    Darstellung sperre = new Darstellung(Bedeutung.SPERRE, "#737278");
+    tabelle.put(Sache.GESCHUETZT, sperre);
+    tabelle.put(Sache.MANUELL, sperre);
+    return tabelle;
+  }
+
+  /** Erwartete Bedeutung und Farbe einer Sache. */
+  private record Darstellung(Bedeutung gruppe, String farbe) {}
+
   @Test
-  void derStandardsatzNenntJeSacheIhrenEnglischenNamenMitGruppeUndFarbeInFesterReihenfolge() {
+  void dieZuordnungDesTestsKenntJedeSache() {
+    assertThat(zuordnung()).containsOnlyKeys(Sache.values());
+  }
+
+  /** Geordnet nach Bedeutung: Eine Sache ohne Zuordnung fehlte im Satz und fiele hier auf. */
+  @Test
+  void derStandardsatzNenntJeSacheIhrenEnglischenNamenMitBedeutungUndFarbeInFesterReihenfolge() {
+    List<StandardLabel> erwartet =
+        zuordnung().entrySet().stream()
+            .map(
+                e -> {
+                  List<String> namen = KitNamen.STANDARD.namen(e.getKey());
+                  return new StandardLabel(
+                      namen.get(namen.size() - 1), e.getValue().gruppe(), e.getValue().farbe());
+                })
+            .toList();
+
     List<StandardLabel> satz = service.standardsatz(ADMIN);
 
+    assertThat(satz).hasSize(SATZ).containsExactlyElementsOf(erwartet);
     assertThat(satz)
-        .extracting(StandardLabel::name)
-        .containsExactly(
-            "kit:carry-through",
-            "kit:protected",
-            "kit:clarify",
-            "kit:clarified",
-            "kit:night",
-            "kit:nightrun",
-            "kit:check",
-            "kit:nightplan",
-            "kit:nightreview",
-            "kit:nightissues",
-            "kit:on-hold",
-            "kit:repair",
-            "kit:review-finding",
-            "kit:hotfix",
-            "kit:manual",
-            "kit:provider",
-            "kit:approval",
-            "run:aborted",
-            "run:running",
-            "run:waiting",
-            "review:offen",
-            "review:done",
-            "goal:plan",
-            "goal:packages",
-            "goal:implementation",
-            "goal:push-prepared",
-            "planreview:1",
-            "planreview:2");
-    assertThat(satz).hasSize(SATZ);
-    assertThat(satz.get(0)).isEqualTo(new StandardLabel("kit:carry-through", "Kit", "#6a1b9a"));
-    assertThat(satz.get(10)).isEqualTo(new StandardLabel("kit:on-hold", "Kit", "#6a1b9a"));
-    assertThat(satz.get(11)).isEqualTo(new StandardLabel("kit:repair", "Kit", "#6a1b9a"));
-    assertThat(satz.get(12)).isEqualTo(new StandardLabel("kit:review-finding", "Kit", "#6a1b9a"));
-    assertThat(satz.get(13)).isEqualTo(new StandardLabel("kit:hotfix", "Kit", "#6a1b9a"));
-    assertThat(satz.get(14)).isEqualTo(new StandardLabel("kit:manual", "Kit", "#6a1b9a"));
-    assertThat(satz.get(15)).isEqualTo(new StandardLabel("kit:provider", "Kit", "#6a1b9a"));
-    assertThat(satz.get(16)).isEqualTo(new StandardLabel("kit:approval", "Kit", "#6a1b9a"));
-    assertThat(satz.get(17)).isEqualTo(new StandardLabel("run:aborted", "Lauf", "#1565c0"));
-    assertThat(satz.get(21)).isEqualTo(new StandardLabel("review:done", "Review", "#2e7d32"));
-    assertThat(satz.get(27))
-        .isEqualTo(new StandardLabel("planreview:2", "Stufenleiste", "#ef6c00"));
+        .contains(
+            new StandardLabel("kit:night", Bedeutung.FREIGABE, "#6e49cb"),
+            new StandardLabel("planreview:1", Bedeutung.EINSTELLUNG, "#0b7285"),
+            new StandardLabel("review:offen", Bedeutung.HINWEIS, "#1f75cb"));
   }
 
   @Test
@@ -168,11 +197,11 @@ class StandardLabelServiceTest {
     when(boardService.listAllActiveBoards()).thenReturn(List.of(board(10L), board(11L)));
     when(labels.insertIfAbsent(anyLong(), anyString(), anyString())).thenReturn(true);
 
-    Ergebnis ergebnis = service.aufAlleBoardsAnlegen(ADMIN);
+    Ergebnis ergebnis = service.aufAlleBoardsAnlegen(ADMIN, false);
 
-    assertThat(ergebnis).isEqualTo(new Ergebnis(2, 2 * SATZ, 0));
-    verify(labels).insertIfAbsent(10L, "kit:night", "#6a1b9a");
-    verify(labels).insertIfAbsent(11L, "goal:implementation", "#ef6c00");
+    assertThat(ergebnis).isEqualTo(new Ergebnis(2, 2 * SATZ, 0, 0));
+    verify(labels).insertIfAbsent(10L, "kit:night", "#6e49cb");
+    verify(labels).insertIfAbsent(11L, "goal:implementation", "#0b7285");
     verify(labels, times(2 * SATZ)).insertIfAbsent(anyLong(), anyString(), anyString());
   }
 
@@ -180,12 +209,44 @@ class StandardLabelServiceTest {
   void einVorhandenesLabelZaehltAlsUebersprungen() {
     when(boardService.listAllActiveBoards()).thenReturn(List.of(board(10L)));
     when(labels.insertIfAbsent(anyLong(), anyString(), anyString())).thenReturn(true);
-    when(labels.insertIfAbsent(10L, "kit:night", "#6a1b9a")).thenReturn(false);
-    when(labels.insertIfAbsent(10L, "review:done", "#2e7d32")).thenReturn(false);
+    when(labels.insertIfAbsent(10L, "kit:night", "#6e49cb")).thenReturn(false);
+    when(labels.insertIfAbsent(10L, "review:done", "#108548")).thenReturn(false);
 
-    Ergebnis ergebnis = service.aufAlleBoardsAnlegen(ADMIN);
+    Ergebnis ergebnis = service.aufAlleBoardsAnlegen(ADMIN, false);
 
-    assertThat(ergebnis).isEqualTo(new Ergebnis(1, SATZ - 2, 2));
+    assertThat(ergebnis).isEqualTo(new Ergebnis(1, SATZ - 2, 0, 2));
+    verify(labels, never()).setzeFarbe(anyLong(), anyString(), anyString());
+  }
+
+  @Test
+  void mitDefaultfarbenZaehltEinUmgefaerbtesLabelGetrenntVomUnveraenderten() {
+    // Given: zwei vorhandene Labels, eines davon trägt die Standardfarbe schon
+    when(boardService.listAllActiveBoards()).thenReturn(List.of(board(10L)));
+    when(labels.insertIfAbsent(anyLong(), anyString(), anyString())).thenReturn(true);
+    when(labels.insertIfAbsent(10L, "kit:night", "#6e49cb")).thenReturn(false);
+    when(labels.insertIfAbsent(10L, "review:done", "#108548")).thenReturn(false);
+    when(labels.setzeFarbe(10L, "kit:night", "#6e49cb")).thenReturn(true);
+    when(labels.setzeFarbe(10L, "review:done", "#108548")).thenReturn(false);
+
+    // When
+    Ergebnis ergebnis = service.aufAlleBoardsAnlegen(ADMIN, true);
+
+    // Then: nur die vorhandenen werden angefasst
+    assertThat(ergebnis).isEqualTo(new Ergebnis(1, SATZ - 2, 1, 1));
+    verify(labels, times(2)).setzeFarbe(anyLong(), anyString(), anyString());
+  }
+
+  @Test
+  void mitDefaultfarbenBleibtEinFremdesBoardUnberuehrt() {
+    when(boardService.listAllActiveBoards()).thenReturn(List.of(board(10L), board(12L)));
+    when(boardService.requireProjectId(12L)).thenReturn(FREMDES_PROJEKT);
+    when(labels.setzeFarbe(anyLong(), anyString(), anyString())).thenReturn(true);
+
+    Ergebnis ergebnis = service.aufAlleBoardsAnlegen(ADMIN, true);
+
+    assertThat(ergebnis).isEqualTo(new Ergebnis(1, 0, SATZ, 0));
+    verify(labels, never())
+        .setzeFarbe(org.mockito.ArgumentMatchers.eq(12L), anyString(), anyString());
   }
 
   /**
@@ -197,16 +258,16 @@ class StandardLabelServiceTest {
     when(boardService.listAllActiveBoards()).thenReturn(List.of(board(10L), board(11L)));
     when(labels.insertIfAbsent(anyLong(), anyString(), anyString())).thenReturn(false);
 
-    Ergebnis ergebnis = service.aufAlleBoardsAnlegen(ADMIN);
+    Ergebnis ergebnis = service.aufAlleBoardsAnlegen(ADMIN, false);
 
-    assertThat(ergebnis).isEqualTo(new Ergebnis(2, 0, 2 * SATZ));
+    assertThat(ergebnis).isEqualTo(new Ergebnis(2, 0, 0, 2 * SATZ));
   }
 
   @Test
   void ohneAktiveBoardsWirdNichtsAngelegt() {
     when(boardService.listAllActiveBoards()).thenReturn(List.of());
 
-    assertThat(service.aufAlleBoardsAnlegen(ADMIN)).isEqualTo(new Ergebnis(0, 0, 0));
+    assertThat(service.aufAlleBoardsAnlegen(ADMIN, false)).isEqualTo(new Ergebnis(0, 0, 0, 0));
     verify(labels, never()).insertIfAbsent(anyLong(), anyString(), anyString());
   }
 
@@ -218,7 +279,7 @@ class StandardLabelServiceTest {
 
   @Test
   void einNichtAdminLegtNichtsAn() {
-    assertThatThrownBy(() -> service.aufAlleBoardsAnlegen(NUTZER))
+    assertThatThrownBy(() -> service.aufAlleBoardsAnlegen(NUTZER, true))
         .isInstanceOf(AdminAccessDeniedException.class);
     verify(boardService, never()).listAllActiveBoards();
     verify(labels, never()).insertIfAbsent(anyLong(), anyString(), anyString());

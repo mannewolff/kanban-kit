@@ -73,6 +73,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class EntscheidungsketteService {
 
+  /** Anfang des Namens eines Zugangs des Kits in der Kette (Plan #2310 E4). */
+  static final String KIT_PRAEFIX = "Kit · ";
+
   private final CardService cards;
   private final PermissionChecker permissions;
   private final KartenKetteLeser leser;
@@ -125,23 +128,42 @@ public class EntscheidungsketteService {
     if (art == Art.IDEE || art == Art.VORHABEN || !arbeitetMitKit(projekt)) {
       return EntscheidungsketteView.UNSICHTBAR;
     }
+    Map<Long, Boolean> kitKonten = new HashMap<>();
     KettenEingabe eingabe =
         new KettenEingabe(
             karte(kette.karte()),
             kette.vorfahren().stream().map(EntscheidungsketteService::bezug).toList(),
             kette.nachfahren().stream().map(EntscheidungsketteService::bezug).toList(),
             kette.ideen().stream().map(EntscheidungsketteService::karte).toList(),
-            kette.aktivitaeten().stream().map(EntscheidungsketteService::aktivitaet).toList(),
+            kette.aktivitaeten().stream()
+                .map(a -> aktivitaet(a, istKitKonto(a.actorUserId(), kitKonten)))
+                .toList(),
             comments.kettenKommentare(userId, projekt, kartenIds(kette)).stream()
                 .map(EntscheidungsketteService::kommentar)
                 .toList(),
-            kette.labelEreignisse().stream().map(EntscheidungsketteService::labelEreignis).toList(),
+            kette.labelEreignisse().stream()
+                .map(e -> labelEreignis(e, istKitKonto(e.actorUserId(), kitKonten)))
+                .toList(),
             reviewVorReady
                 .meldung(projekt)
                 .map(m -> new ReviewVorReady(m.wert(), m.geaendertAm()))
                 .orElse(null),
             boardQuelle.istFremd(projekt));
     return new Namen().sicht(KettenRechner.rechne(eingabe));
+  }
+
+  /** Ob der Handelnde das Kit-Konto ist; je Handelndem genau ein Nachschlagen (Issue #2316). */
+  private boolean istKitKonto(@Nullable Long actorUserId, Map<Long, Boolean> kitKonten) {
+    return actorUserId != null && kitKonten.computeIfAbsent(actorUserId, users::istSystemkonto);
+  }
+
+  /**
+   * Der Name, unter dem ein Zugang in der Kette steht (Issue #2316, Plan #2310 E4): Einträge des
+   * Kit-Kontos heißen „Kit · &lt;Name des Zugangs&gt;“, jeder andere Zugang behält seinen Namen —
+   * auch einer, der „Kit“ heißt. Ohne Namen des Zugangs bleibt es beim fehlenden Namen.
+   */
+  static @Nullable String zugangsname(@Nullable String tokenName, boolean kitKonto) {
+    return kitKonto && tokenName != null ? KIT_PRAEFIX + tokenName : tokenName;
   }
 
   /** Eine Karte, die das Kit angelegt hat, oder ein Kommentar des Kits im Projekt (E6). */
@@ -233,28 +255,28 @@ public class EntscheidungsketteService {
         Bezugsart.valueOf(g.zustand().name()), g.nummer(), k == null ? null : karte(k));
   }
 
-  private static Aktivitaet aktivitaet(KettenAktivitaet a) {
+  private static Aktivitaet aktivitaet(KettenAktivitaet a, boolean kitKonto) {
     return new Aktivitaet(
         a.kartenId(),
         a.actorUserId(),
         a.type(),
         a.zeitpunkt(),
         a.origin(),
-        a.tokenName(),
+        zugangsname(a.tokenName(), kitKonto),
         a.agent(),
         a.spaltenSchluessel(),
         a.laufStart(),
         a.externAkteur());
   }
 
-  private static LabelEreignis labelEreignis(KettenLabelEreignis e) {
+  private static LabelEreignis labelEreignis(KettenLabelEreignis e, boolean kitKonto) {
     return new LabelEreignis(
         e.kartenId(),
         e.labelName(),
         e.zeitpunkt(),
         e.actorUserId(),
         e.origin(),
-        e.tokenName(),
+        zugangsname(e.tokenName(), kitKonto),
         e.externAkteur());
   }
 
@@ -265,7 +287,7 @@ public class EntscheidungsketteService {
         k.body(),
         k.createdAt(),
         k.origin(),
-        k.tokenName(),
+        zugangsname(k.tokenName(), k.kitZugang()),
         k.agent(),
         k.vonHandGeaendertAm(),
         k.vonHandKopfzeile());

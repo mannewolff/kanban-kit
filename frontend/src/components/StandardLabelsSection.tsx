@@ -1,20 +1,25 @@
 import Alert from '@mui/material/Alert'
+import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import Checkbox from '@mui/material/Checkbox'
 import Chip from '@mui/material/Chip'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
+import FormControlLabel from '@mui/material/FormControlLabel'
+import FormHelperText from '@mui/material/FormHelperText'
 import Paper from '@mui/material/Paper'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { apiErrorMessage } from '../api/client'
 import { useKitNamen } from '../api/kitNamen'
 import {
   standardLabelsApi,
   type StandardLabel,
   type StandardLabelErgebnis,
+  type StandardLabelGruppe,
 } from '../api/standardLabels'
 import { useAuth } from '../auth/AuthContext'
 import { useT } from '../i18n/SpracheContext'
@@ -28,7 +33,9 @@ import { labelChipSx } from './labelChipSx'
  * Standard-Labels der Installation (Issue #1486, nur Plattform-Admin): Der Knopf öffnet einen
  * Dialog mit dem festen Satz aus dem Backend (#1485) und legt ihn erst nach der Bestätigung auf
  * allen nicht archivierten Boards aller Projekte an. Das Anlegen ist idempotent; vorhandene Labels
- * bleiben unverändert. Für Nicht-Admins rendert der Abschnitt nichts.
+ * bleiben unverändert, außer der Admin setzt den Haken „Defaultfarben setzen“ (Issue #2381): Dann
+ * bekommen sie ihre Standardfarbe. Der Haken ist bei jedem Öffnen aus, weil er Handarbeit
+ * überschreibt. Für Nicht-Admins rendert der Abschnitt nichts.
  */
 export function StandardLabelsSection() {
   const { user } = useAuth()
@@ -36,6 +43,8 @@ export function StandardLabelsSection() {
   const [offen, setOffen] = useState(false)
   const [satz, setSatz] = useState<StandardLabel[] | null>(null)
   const [fehler, setFehler] = useState<string | null>(null)
+  const [defaultfarben, setDefaultfarben] = useState(false)
+  const hinweisId = useId()
   const [laeuft, setLaeuft] = useState(false)
   const [ergebnis, setErgebnis] = useState<StandardLabelErgebnis | null>(null)
 
@@ -47,6 +56,7 @@ export function StandardLabelsSection() {
     setOffen(true)
     setSatz(null)
     setFehler(null)
+    setDefaultfarben(false)
     standardLabelsApi
       .satz()
       .then(setSatz)
@@ -57,7 +67,7 @@ export function StandardLabelsSection() {
     setLaeuft(true)
     setFehler(null)
     try {
-      setErgebnis(await standardLabelsApi.anlegen())
+      setErgebnis(await standardLabelsApi.anlegen(defaultfarben))
       setOffen(false)
     } catch (e) {
       setFehler(apiErrorMessage(e, t.STANDARD_LABELS.ANLEGEN_FEHLGESCHLAGEN))
@@ -84,7 +94,12 @@ export function StandardLabelsSection() {
         </Stack>
         {ergebnis && (
           <Alert severity="success">
-            {t.STANDARD_LABELS.ERGEBNIS(ergebnis.boards, ergebnis.angelegt, ergebnis.uebersprungen)}
+            {t.STANDARD_LABELS.ERGEBNIS(
+              ergebnis.boards,
+              ergebnis.angelegt,
+              ergebnis.umgefaerbt,
+              ergebnis.uebersprungen,
+            )}
           </Alert>
         )}
       </Stack>
@@ -96,6 +111,20 @@ export function StandardLabelsSection() {
             <Typography variant="body2">
               {t.STANDARD_LABELS.DIALOG_HINWEIS}
             </Typography>
+            <Box>
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    size="small"
+                    checked={defaultfarben}
+                    onChange={(e) => setDefaultfarben(e.target.checked)}
+                    slotProps={{ input: { 'aria-describedby': hinweisId } }}
+                  />
+                }
+                label={t.STANDARD_LABELS.DEFAULTFARBEN}
+              />
+              <FormHelperText id={hinweisId}>{t.STANDARD_LABELS.DEFAULTFARBEN_HINWEIS}</FormHelperText>
+            </Box>
             {fehler && <Alert severity="error">{fehler}</Alert>}
             {satz && <SatzListe satz={satz} />}
           </Stack>
@@ -116,8 +145,9 @@ export function StandardLabelsSection() {
 }
 
 /**
- * Der Satz nach Gruppen; unter jedem Label steht seine Erklärung als Text, damit der PO alle ohne
- * Darüberfahren liest (Issue #1672, Plan #1668 E9). Das Namen-Register lädt erst mit dem Dialog.
+ * Der Satz nach Bedeutung (Issue #2381); unter jedem Label steht seine Erklärung als Text, damit
+ * der PO alle ohne Darüberfahren liest (Issue #1672, Plan #1668 E9). Das Namen-Register lädt erst
+ * mit dem Dialog.
  */
 function SatzListe({ satz }: Readonly<{ satz: StandardLabel[] }>) {
   const t = useT()
@@ -125,7 +155,7 @@ function SatzListe({ satz }: Readonly<{ satz: StandardLabel[] }>) {
   return gruppieren(satz).map(([gruppe, labels]) => (
     <Stack key={gruppe} spacing={0.75}>
       <Typography variant="subtitle2" component="h3">
-        {gruppe}
+        {t.STANDARD_LABELS.GRUPPEN[gruppe]}
       </Typography>
       <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>
         {labels.map((l) => {
@@ -144,9 +174,9 @@ function SatzListe({ satz }: Readonly<{ satz: StandardLabel[] }>) {
   ))
 }
 
-/** Der Satz nach Gruppen, in der Reihenfolge, in der die Gruppen zuerst auftreten. */
-function gruppieren(satz: StandardLabel[]): [string, StandardLabel[]][] {
-  const gruppen = new Map<string, StandardLabel[]>()
+/** Der Satz nach Bedeutung, in der Reihenfolge, in der sie zuerst auftreten (der Server ordnet). */
+function gruppieren(satz: StandardLabel[]): [StandardLabelGruppe, StandardLabel[]][] {
+  const gruppen = new Map<StandardLabelGruppe, StandardLabel[]>()
   for (const label of satz) {
     gruppen.set(label.gruppe, [...(gruppen.get(label.gruppe) ?? []), label])
   }

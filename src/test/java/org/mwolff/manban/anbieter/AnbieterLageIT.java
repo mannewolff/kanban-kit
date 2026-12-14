@@ -35,7 +35,8 @@ import org.springframework.test.web.servlet.MockMvc;
  * Kriterium 10): Der Zugang des Rechenzentrums — ein gewöhnlicher Zugang des Owners, an das Board
  * gebunden — hat die Karten zuletzt vor 10 Minuten gelesen; der Kunde sieht „gerade nicht
  * erreichbar“. Nach dem nächsten Lesen mit diesem Zugang ist der Hinweis weg. Der frisch benutzte
- * gewöhnliche Zugang eines Mitglieds nimmt den Hinweis nicht weg.
+ * gewöhnliche Zugang eines Mitglieds nimmt den Hinweis nicht weg. Ein genutzter Zugang des Kits
+ * nimmt ihn weg (Issue #2315, Plan #2310 E17).
  *
  * <p>Die Zeit steuert die stellbare Uhr ({@link StellbareUhrConfig}), wie in {@code
  * AccessTokenLastUsedThrottleIT}: Die Drosselung des Nutzungsstempels liegt im Arbeitsspeicher des
@@ -70,9 +71,78 @@ class AnbieterLageIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Szenario: Das Rechenzentrum ist nicht erreichbar")
   void dasRechenzentrumIstNichtErreichbar() throws Exception {
+    Lage lage = lageAnlegen();
+    Cookie mitglied = anmeldung.anmelden(MITGLIED_EMAIL, PlatformRole.USER);
+    mitgliedMitRolle(lage.projekt(), MITGLIED_EMAIL, ProjectRole.MEMBER);
+
+    // Vor dem ersten Lesen steht kein Hinweis.
+    JsonNode rechenzentrum = zugang(lage.owner(), lage.projekt(), lage.board(), "Rechenzentrum");
+    JsonNode zugangDesMitglieds = zugang(mitglied, lage.projekt(), lage.board(), "CLI");
+    mvc.perform(get(lage.pfad()).cookie(lage.kunde()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.nichtErreichbar").value(false));
+
+    // Angenommen das Rechenzentrum hat die Karten des Boards seit 10 Minuten nicht gelesen —
+    // und das Mitglied hat mit seinem gewöhnlichen Zugang gerade gelesen.
+    zuletztGenutztVorZehnMinuten(rechenzentrum);
+    lesen(zugangDesMitglieds);
+
+    // Wenn der Kunde sein Projekt öffnet, dann steht oben „gerade nicht erreichbar“.
+    mvc.perform(get(lage.pfad()).cookie(lage.kunde()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.nichtErreichbar").value(true))
+        .andExpect(jsonPath("$.boards[0].boardId").value(lage.board()))
+        .andExpect(jsonPath("$.boards[0].nichtErreichbar").value(true));
+    // Ein Mitglied ohne die Rolle Kunde sieht den Hinweis nicht.
+    mvc.perform(get(lage.pfad()).cookie(lage.owner()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.nichtErreichbar").value(false));
+
+    // Und nach dem nächsten Lesen durch das Rechenzentrum ist der Hinweis verschwunden.
+    lesen(rechenzentrum);
+    mvc.perform(get(lage.pfad()).cookie(lage.kunde()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.nichtErreichbar").value(false))
+        .andExpect(jsonPath("$.boards[0].nichtErreichbar").value(false));
+  }
+
+  /**
+   * Ein Zugang des Kits gehört keinem Mitglied und hat im Projekt keine Rolle; er zählt trotzdem
+   * für „erreichbar“ (Issue #2315, Plan #2310 E17) — sonst stünde beim Kunden nach 6 Minuten „nicht
+   * erreichbar“, obwohl das Kit arbeitet.
+   */
+  @Test
+  @DisplayName("Ein genutzter Zugang des Kits lässt den Kunden „erreichbar“ sehen")
+  void genutzterKitZugangLaesstDenKundenErreichbarSehen() throws Exception {
+    Lage lage = lageAnlegen();
+    JsonNode kit =
+        anlegen(
+            lage.owner(),
+            "/api/access-tokens/kit",
+            "{\"projectId\":%d,\"boardId\":%d,\"name\":\"Rechner im Keller\"}"
+                .formatted(lage.projekt(), lage.board()));
+
+    // Angenommen das Kit hat die Karten des Boards seit 10 Minuten nicht gelesen.
+    zuletztGenutztVorZehnMinuten(kit);
+    mvc.perform(get(lage.pfad()).cookie(lage.kunde()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.nichtErreichbar").value(true));
+
+    // Wenn das Kit mit seinem Zugang liest, dann sieht der Kunde das Board erreichbar.
+    lesen(kit);
+    mvc.perform(get(lage.pfad()).cookie(lage.kunde()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.nichtErreichbar").value(false))
+        .andExpect(jsonPath("$.boards[0].boardId").value(lage.board()))
+        .andExpect(jsonPath("$.boards[0].nichtErreichbar").value(false));
+  }
+
+  /** Projekt mit Owner und Kunde und ein Board mit dem Label {@code kit:provider}. */
+  private record Lage(Cookie owner, Cookie kunde, long projekt, long board, String pfad) {}
+
+  private Lage lageAnlegen() throws Exception {
     Cookie owner = anmeldung.anmelden(OWNER_EMAIL, PlatformRole.USER);
     Cookie kunde = anmeldung.anmelden(KUNDE_EMAIL, PlatformRole.USER);
-    Cookie mitglied = anmeldung.anmelden(MITGLIED_EMAIL, PlatformRole.USER);
     Cookie admin = anmeldung.anmelden("lage-admin@example.com", PlatformRole.ADMIN);
     long projekt =
         anlegen(
@@ -82,7 +152,6 @@ class AnbieterLageIT extends AbstractIntegrationTest {
             .get("id")
             .asLong();
     mitgliedMitRolle(projekt, KUNDE_EMAIL, ProjectRole.CUSTOMER);
-    mitgliedMitRolle(projekt, MITGLIED_EMAIL, ProjectRole.MEMBER);
     long board =
         anlegen(owner, "/api/projects/" + projekt + "/boards", "{\"name\":\"B\"}")
             .get("id")
@@ -91,40 +160,14 @@ class AnbieterLageIT extends AbstractIntegrationTest {
         owner,
         "/api/boards/" + board + "/labels",
         "{\"name\":\"kit:provider\",\"color\":\"#111\"}");
-    String lage = "/api/projects/" + projekt + "/anbieter/lage";
+    return new Lage(owner, kunde, projekt, board, "/api/projects/" + projekt + "/anbieter/lage");
+  }
 
-    // Vor dem ersten Lesen steht kein Hinweis.
-    JsonNode rechenzentrum = zugang(owner, projekt, board, "Rechenzentrum");
-    JsonNode zugangDesMitglieds = zugang(mitglied, projekt, board, "CLI");
-    mvc.perform(get(lage).cookie(kunde))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.nichtErreichbar").value(false));
-
-    // Angenommen das Rechenzentrum hat die Karten des Boards seit 10 Minuten nicht gelesen —
-    // und das Mitglied hat mit seinem gewöhnlichen Zugang gerade gelesen.
+  private void zuletztGenutztVorZehnMinuten(JsonNode zugang) {
     jdbc.update(
         "update kanban_access_token set last_used_at = ? where id = ?",
         Timestamp.from(clock.instant().minus(Duration.ofMinutes(10))),
-        rechenzentrum.get("id").asLong());
-    lesen(zugangDesMitglieds);
-
-    // Wenn der Kunde sein Projekt öffnet, dann steht oben „gerade nicht erreichbar“.
-    mvc.perform(get(lage).cookie(kunde))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.nichtErreichbar").value(true))
-        .andExpect(jsonPath("$.boards[0].boardId").value(board))
-        .andExpect(jsonPath("$.boards[0].nichtErreichbar").value(true));
-    // Ein Mitglied ohne die Rolle Kunde sieht den Hinweis nicht.
-    mvc.perform(get(lage).cookie(owner))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.nichtErreichbar").value(false));
-
-    // Und nach dem nächsten Lesen durch das Rechenzentrum ist der Hinweis verschwunden.
-    lesen(rechenzentrum);
-    mvc.perform(get(lage).cookie(kunde))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.nichtErreichbar").value(false))
-        .andExpect(jsonPath("$.boards[0].nichtErreichbar").value(false));
+        zugang.get("id").asLong());
   }
 
   private void mitgliedMitRolle(long projekt, String email, ProjectRole rolle) {

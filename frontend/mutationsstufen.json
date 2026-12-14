@@ -98,6 +98,7 @@
         "src/components/TransferCardDialog.tsx",
         "src/components/CardNumberSearch.tsx",
         "src/components/EpicBadge.tsx",
+        "src/components/KitZugangMarke.tsx",
         "src/components/DerivationTree.tsx",
         "src/components/AbnahmeSzenarienDialog.tsx",
         "src/components/DatumFeld.tsx",
@@ -115,6 +116,7 @@
         "src/components/TransferCardDialog.test.tsx",
         "src/components/CardNumberSearch.test.tsx",
         "src/components/EpicBadge.test.tsx",
+        "src/components/KitZugangMarke.test.tsx",
         "src/components/DerivationTree.test.tsx",
         "src/components/AbnahmeSzenarienDialog.test.tsx",
         "src/components/DatumFeld.test.tsx",
@@ -179,6 +181,8 @@
         "src/components/OverloadRejectionsSection.tsx",
         "src/components/StandardLabelsSection.tsx",
         "src/components/AppZugangSection.tsx",
+        "src/components/KitZugangSection.tsx",
+        "src/components/ZugangBausteine.tsx",
         "src/components/FremdBoardEinstellung.tsx"
       ],
       "testMuster": [
@@ -186,12 +190,13 @@
         "src/components/OverloadRejectionsSection.test.tsx",
         "src/components/StandardLabelsSection.test.tsx",
         "src/components/AppZugangSection.test.tsx",
+        "src/components/KitZugangSection.test.tsx",
         "src/components/FremdBoardEinstellung.test.tsx"
       ],
       "aufgenommen": false,
       "phase": 2,
       "reihenfolge": 10,
-      "begruendung": "Die Betriebsabschnitte der Verwaltung: Sicherungsstand, abgewiesene Anfragen unter Last, Standard-Labels für alle Boards, der Zugang der App und die Board-Quelle."
+      "begruendung": "Die Betriebsabschnitte der Verwaltung: Sicherungsstand, abgewiesene Anfragen unter Last, Standard-Labels für alle Boards, der Zugang der App, die Zugänge des Kits und die Board-Quelle."
     },
     {
       "name": "baustein-boardview",
@@ -229,6 +234,7 @@
         "src/pages/ProjectsPage.tsx",
         "src/pages/ProjectBoardsPage.tsx",
         "src/pages/ProjectMembersPage.tsx",
+        "src/pages/PublishApproversPage.tsx",
         "src/pages/BoardListPage.tsx",
         "src/pages/BoardPage.tsx",
         "src/pages/EpicsPage.tsx",
@@ -240,6 +246,7 @@
         "src/pages/ProjectsPage.test.tsx",
         "src/pages/ProjectBoardsPage.test.tsx",
         "src/pages/ProjectMembersPage.test.tsx",
+        "src/pages/PublishApproversPage.test.tsx",
         "src/pages/BoardListPage.test.tsx",
         "src/pages/BoardPage.test.tsx",
         "src/pages/EpicsPage.test.tsx",
@@ -250,7 +257,7 @@
       "aufgenommen": false,
       "phase": 3,
       "reihenfolge": 13,
-      "begruendung": "Die taegliche Arbeit am Projekt: Projekte, Boards, Mitglieder, Karten und Vorhaben."
+      "begruendung": "Die taegliche Arbeit am Projekt: Projekte, Boards, Mitglieder, Freigabeberechtigte, Karten und Vorhaben."
     },
     {
       "name": "seiten-verwaltung",

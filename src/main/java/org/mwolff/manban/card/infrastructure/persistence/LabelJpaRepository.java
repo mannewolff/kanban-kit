@@ -22,4 +22,13 @@ interface LabelJpaRepository extends JpaRepository<LabelEntity, Long> {
               + " ON CONFLICT ON CONSTRAINT uq_label_board_name DO NOTHING",
       nativeQuery = true)
   int insertIfAbsent(Long boardId, String name, String color);
+
+  /** Setzt die Farbe, wenn sie abweicht; liefert die Zahl der geänderten Zeilen (0 oder 1). */
+  @Modifying
+  @Query(
+      value =
+          "UPDATE label SET color = ?3 WHERE board_id = ?1 AND name = ?2"
+              + " AND color IS DISTINCT FROM ?3",
+      nativeQuery = true)
+  int setzeFarbe(Long boardId, String name, String color);
 }

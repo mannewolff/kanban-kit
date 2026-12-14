@@ -8,6 +8,8 @@ import Typography from '@mui/material/Typography'
 import { useEffect, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { mobilApi, type MobilerLauf } from '../../api/mobil'
+import { publishOrdersApi, type PublishOrder } from '../../api/publishOrders'
+import { VeroeffentlichungPlatte } from '../../components/leitstand/VeroeffentlichungPlatte'
 import { formatierer } from '../../i18n/format'
 import { useSprache, useT } from '../../i18n/SpracheContext'
 import { mobilerZustandsText } from '../../lib/nightRunHandoff'
@@ -15,13 +17,16 @@ import { mobilerZustandsText } from '../../lib/nightRunHandoff'
 /**
  * Die Läufe auf dem Handy (Issue #1995, Plan #1989 E19): die laufenden, hängenden und gescheiterten
  * Nachtläufe der laufenden und der vorigen Nacht, die das Konto im Leitstand sehen darf. Welche das
- * sind, entscheidet der Server (E9). Nur lesen; ein Tipp öffnet den Lauf.
+ * sind, entscheidet der Server (E9). Ein Tipp öffnet den Lauf. Darüber stehen die
+ * Veröffentlichungsaufträge aller eigenen Projekte, die sich hier bestätigen lassen (Issue #2326).
  */
 export function MobilLaeufePage() {
   const t = useT().MOBIL
   const { sprache } = useSprache()
   const [laeufe, setLaeufe] = useState<MobilerLauf[] | null>(null)
   const [ladeFehler, setLadeFehler] = useState(false)
+  const [auftraege, setAuftraege] = useState<PublishOrder[]>([])
+  const [auftragsFehler, setAuftragsFehler] = useState(false)
 
   useEffect(() => {
     let aktiv = true
@@ -31,6 +36,14 @@ export function MobilLaeufePage() {
       },
       () => {
         if (aktiv) setLadeFehler(true)
+      },
+    )
+    publishOrdersApi.listMobile().then(
+      (a) => {
+        if (aktiv) setAuftraege(a)
+      },
+      () => {
+        if (aktiv) setAuftragsFehler(true)
       },
     )
     return () => {
@@ -45,6 +58,12 @@ export function MobilLaeufePage() {
       <Typography variant="h6" component="h1">
         {t.LAEUFE_UEBERSCHRIFT}
       </Typography>
+      {auftragsFehler && <Alert severity="error">{t.AUFTRAEGE_FEHLGESCHLAGEN}</Alert>}
+      <VeroeffentlichungPlatte
+        auftraege={auftraege}
+        neuLaden={async () => setAuftraege(await publishOrdersApi.listMobile())}
+        mitOrt
+      />
       <Typography variant="body2" color="text.secondary">
         {t.LAEUFE_HINWEIS}
       </Typography>

@@ -57,6 +57,9 @@ const ProjectBoardsPage = lazy(() =>
 const ProjectMembersPage = lazy(() =>
   import('./pages/ProjectMembersPage').then((m) => ({ default: m.ProjectMembersPage })),
 )
+const PublishApproversPage = lazy(() =>
+  import('./pages/PublishApproversPage').then((m) => ({ default: m.PublishApproversPage })),
+)
 const ProjectsPage = lazy(() =>
   import('./pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage })),
 )
@@ -103,6 +106,7 @@ export function App() {
             <Route path="/projects/:projectId/ideas" element={<LegacyIdeasRedirect />} />
             <Route path="/projects/:projectId/karten/:nummer" element={<KartenLinkRedirect />} />
             <Route path="/projects/:projectId/members" element={<ProjectMembersPage />} />
+            <Route path="/projects/:projectId/publish-approvers" element={<PublishApproversPage />} />
             <Route path="/projects/:projectId/nachtlauf" element={<NightRunPage />} />
             <Route path="/boards/:boardId" element={<BoardPage />} />
             <Route path="/boards/:boardId/list" element={<BoardListPage />} />

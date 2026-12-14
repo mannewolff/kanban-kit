@@ -23,7 +23,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 class VorhabenKostenMigrationIT {
 
   private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.15");
+      new PostgreSQLContainer<>("postgres:16.16");
 
   private static JdbcTemplate jdbc;
   private static long projectId;

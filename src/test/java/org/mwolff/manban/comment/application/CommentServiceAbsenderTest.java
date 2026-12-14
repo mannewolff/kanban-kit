@@ -107,6 +107,8 @@ class CommentServiceAbsenderTest {
       new ActorStamp(CardActivityOrigin.TOKEN, "anbieter", null, null, false);
   private static final ActorStamp APP_ZUGANG =
       new ActorStamp(CardActivityOrigin.TOKEN, "desktop", null, null, true);
+  private static final ActorStamp KIT_ZUGANG =
+      new ActorStamp(CardActivityOrigin.TOKEN, "Rechner im Keller", null, null, false, true);
   private static final ActorStamp SITZUNG =
       new ActorStamp(CardActivityOrigin.SESSION, null, null, null);
 
@@ -133,6 +135,54 @@ class CommentServiceAbsenderTest {
     // Then
     assertThat(gespeichert.zugangArt()).isEqualTo("STANDARD");
     assertThat(gespeichert.vonKi()).isTrue();
+  }
+
+  @Test
+  void create_ueberDenZugangDesKits_istVonDerKi_undDerArtNachGewoehnlich() {
+    // Given (Issue #2316, Plan #2310 E3): Das Kit-Konto ist nie Mitglied, trotzdem von der KI.
+    when(permissions.istEchterOwnerOderAdmin(1L, 1L)).thenReturn(false);
+    when(users.istSystemkonto(1L)).thenReturn(true);
+
+    // When
+    Comment gespeichert = legeAnUndFange(KIT_ZUGANG, "## Bericht\nFertig");
+
+    // Then
+    assertThat(gespeichert.zugangArt()).isEqualTo("STANDARD");
+    assertThat(gespeichert.vonKi()).isTrue();
+    assertThat(gespeichert.tokenName()).isEqualTo("Rechner im Keller");
+  }
+
+  @Test
+  void create_ueberDenZugangDesKits_liefertDasKennzeichenKitZugang() {
+    // Given
+    when(users.istSystemkonto(1L)).thenReturn(true);
+    when(actor.current()).thenReturn(KIT_ZUGANG);
+    when(users.findById(1L))
+        .thenReturn(Optional.of(new UserSummary(1L, "k@kit.invalid", "Kit", true)));
+    when(comments.save(any(Comment.class))).thenAnswer(inv -> saved(inv.getArgument(0)));
+
+    // When
+    CommentService.CommentView view = service.create(1L, 5L, "Text");
+
+    // Then
+    assertThat(view.kitZugang()).isTrue();
+    assertThat(view.authorName()).isEqualTo("Kit");
+  }
+
+  @Test
+  void create_einesMenschenNamensKit_traegtKeinKennzeichen() {
+    // Given: Ein Mensch nennt sich „Kit“ (Plan #2310 E4) — der Name täuscht nichts vor.
+    when(users.istSystemkonto(1L)).thenReturn(false);
+    when(actor.current()).thenReturn(SITZUNG);
+    when(users.findById(1L)).thenReturn(Optional.of(new UserSummary(1L, "m@x.de", "Kit", true)));
+    when(comments.save(any(Comment.class))).thenAnswer(inv -> saved(inv.getArgument(0)));
+
+    // When
+    CommentService.CommentView view = service.create(1L, 5L, "Text");
+
+    // Then
+    assertThat(view.kitZugang()).isFalse();
+    assertThat(view.vonKi()).isFalse();
   }
 
   @Test

@@ -119,7 +119,7 @@ export function BoardSwitcher({
       .get(entry.id)
       .then(() => {
         if (run.current === started) {
-          navigate(`/boards/${entry.id}`)
+          void navigate(`/boards/${entry.id}`)
           close()
         }
       })

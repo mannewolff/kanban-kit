@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mwolff.manban.accesstoken.application.KanbanPrincipal;
 import org.mwolff.manban.accesstoken.web.security.PatAuthenticationFilter;
 import org.mwolff.manban.ratelimit.MutableClock;
 import org.mwolff.manban.ratelimit.application.RejectionRecorder;
@@ -40,6 +41,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 class ThroughputFilterTest {
 
   private static final long PERSON = 7L;
+  private static final long KIT_KONTO = 99L;
   private static final String SESSION_AUTHORITY = "AUTH_SESSION";
 
   private final MutableClock clock = new MutableClock(Instant.parse("2026-09-22T10:00:00Z"));
@@ -63,6 +65,30 @@ class ThroughputFilterTest {
         .setAuthentication(
             new UsernamePasswordAuthenticationToken(
                 PERSON, null, List.of(new SimpleGrantedAuthority(authority))));
+  }
+
+  /**
+   * Ein Aufruf mit einem Zugang des Kits (Issue #2315, Plan #2310 E6): Principal ist das Kit-Konto,
+   * die Details tragen den Zugang wie beim {@code PatAuthenticationFilter}.
+   */
+  private static void authenticateAsKitZugang(long tokenId) {
+    UsernamePasswordAuthenticationToken authentication =
+        new UsernamePasswordAuthenticationToken(
+            KIT_KONTO,
+            null,
+            List.of(new SimpleGrantedAuthority(PatAuthenticationFilter.AUTHORITY)));
+    authentication.setDetails(
+        new KanbanPrincipal(KIT_KONTO, tokenId, 1L, 3L, "Rechner im Keller", false, true));
+    SecurityContextHolder.getContext().setAuthentication(authentication);
+  }
+
+  /** Ein gewöhnlicher Zugang derselben Person mit Details, aber ohne Merkmal des Kits. */
+  private static void authenticateAsGewoehnlicherZugang(long tokenId) {
+    UsernamePasswordAuthenticationToken authentication =
+        new UsernamePasswordAuthenticationToken(
+            PERSON, null, List.of(new SimpleGrantedAuthority(PatAuthenticationFilter.AUTHORITY)));
+    authentication.setDetails(new KanbanPrincipal(PERSON, tokenId, 1L, 3L, "CLI"));
+    SecurityContextHolder.getContext().setAuthentication(authentication);
   }
 
   private final FilterChain command =
@@ -225,5 +251,76 @@ class ThroughputFilterTest {
 
     // When / Then: Der Zähler steht wieder auf null — der nächste Befehl läuft.
     assertThat(call(filter).getStatus()).isEqualTo(200);
+  }
+
+  @Test
+  void kitZugang_undPersonMitGleicherZahl_zaehlenGetrennt() throws Exception {
+    // Given: eine Person mit der Kennung 7 hat ihr Kontingent von einem Befehl verbraucht.
+    ThroughputFilter filter = filter(1, 10);
+    authenticateAs(PatAuthenticationFilter.AUTHORITY);
+    assertThat(call(filter).getStatus()).isEqualTo(200);
+    assertThat(call(filter).getStatus()).isEqualTo(429);
+
+    // When / Then: Der Zugang des Kits mit der Kennung 7 zählt in seinem eigenen Zahlenraum.
+    authenticateAsKitZugang(PERSON);
+    assertThat(call(filter).getStatus()).isEqualTo(200);
+    assertThat(call(filter).getStatus()).isEqualTo(429);
+  }
+
+  @Test
+  void kitZugang_zaehltNichtGegenDiePersonMitDerZahlSeinesKontos() throws Exception {
+    // Given: Der Zugang des Kits hat sein Kontingent verbraucht.
+    ThroughputFilter filter = filter(1, 10);
+    authenticateAsKitZugang(5L);
+    call(filter);
+    assertThat(call(filter).getStatus()).isEqualTo(429);
+
+    // When / Then: Eine Person, deren Kennung der Zahl des Kit-Kontos gleicht, ist frei.
+    SecurityContextHolder.getContext()
+        .setAuthentication(
+            new UsernamePasswordAuthenticationToken(
+                KIT_KONTO,
+                null,
+                List.of(new SimpleGrantedAuthority(PatAuthenticationFilter.AUTHORITY))));
+    assertThat(call(filter).getStatus()).isEqualTo(200);
+  }
+
+  @Test
+  void zweiKitZugaenge_zaehlenGetrennt() throws Exception {
+    // Given: der erste Zugang des Kits ist ausgelastet.
+    ThroughputFilter filter = filter(1, 10);
+    authenticateAsKitZugang(1L);
+    assertThat(call(filter).getStatus()).isEqualTo(200);
+    assertThat(call(filter).getStatus()).isEqualTo(429);
+
+    // When / Then: Der zweite Zugang desselben Kit-Kontos hat sein eigenes Kontingent.
+    authenticateAsKitZugang(2L);
+    assertThat(call(filter).getStatus()).isEqualTo(200);
+  }
+
+  @Test
+  void abweisungEinesKitZugangs_nenntImProtokollDasKitKonto() throws Exception {
+    ThroughputFilter filter = filter(1, 10);
+    authenticateAsKitZugang(PERSON);
+    call(filter);
+
+    call(filter);
+
+    verify(recorder, times(1)).recordRejection(KIT_KONTO);
+    verify(recorder, never()).recordRejection(PERSON);
+    verify(recorder, never()).recordRejection(-PERSON);
+  }
+
+  @Test
+  void gewoehnlicheZugaengeEinerPerson_teilenSichDenZaehlerDerPerson() throws Exception {
+    // Given: Der erste gewöhnliche Zugang der Person hat das Kontingent verbraucht.
+    ThroughputFilter filter = filter(1, 10);
+    authenticateAsGewoehnlicherZugang(1L);
+    call(filter);
+
+    // When / Then: Ein zweiter gewöhnlicher Zugang derselben Person zählt weiter je Person.
+    authenticateAsGewoehnlicherZugang(2L);
+    assertThat(call(filter).getStatus()).isEqualTo(429);
+    verify(recorder).recordRejection(PERSON);
   }
 }

@@ -31,7 +31,8 @@ import org.mwolff.manban.common.KitNamen;
  */
 // PMD.TooManyMethods: Je Regel ein Test, damit ein Verstoß beim Fehlschlag seine Regel nennt. Issue
 // #1834 bringt die Regel des Moduls deployment dazu und reißt damit die Schwelle, Plan #2272 die
-// des Moduls codeanalyse; Regeln werden nicht zusammengelegt, um eine Zahl zu drücken.
+// des Moduls codeanalyse, Issue #2317 die des Moduls publishorder; Regeln werden nicht
+// zusammengelegt, um eine Zahl zu drücken.
 @SuppressWarnings("PMD.TooManyMethods")
 class ArchitectureTest {
 
@@ -191,6 +192,22 @@ class ArchitectureTest {
           .as(
               "codeanalyse.application und codeanalyse.domain duerfen das accesstoken-Modul nicht"
                   + " kennen (die Kante bleibt auf codeanalyse.web begrenzt)");
+
+  // Die Liste der Freigabeberechtigten und der Veroeffentlichungsauftrag (Issue #2317, Plan #2310
+  // E15) bekommen spaeter Aufrufe mit Zugang. Wie bei codeanalyse bleibt die Kante zum
+  // accesstoken-Modul auf publishorder.web begrenzt: Der Dienst nimmt primitive Werte.
+  static final ArchRule PUBLISHORDER_APPLICATION_UND_DOMAIN_HAENGEN_NICHT_VON_ACCESSTOKEN_AB =
+      noClasses()
+          .that()
+          .resideInAnyPackage(
+              "org.mwolff.manban.publishorder.application..",
+              "org.mwolff.manban.publishorder.domain..")
+          .should()
+          .dependOnClassesThat()
+          .resideInAPackage("org.mwolff.manban.accesstoken..")
+          .as(
+              "publishorder.application und publishorder.domain duerfen das accesstoken-Modul"
+                  + " nicht kennen (die Kante bleibt auf publishorder.web begrenzt)");
 
   // Die Anlaeufe einer Karte (Issue #967) liest der Endpunkt im Modul nightrun, nicht in card.
   // Die Regel schuetzt keine Kante, die #967 anlegt, sondern die des verworfenen Alternativdesigns:
@@ -370,7 +387,10 @@ class ArchitectureTest {
           // KontoGesperrtEvent ist Vertrag (Issue #2104, Plan #2100 E4): accesstoken widerruft
           // darauf die Zugaenge der App, ohne dass auth das Modul kennt — analog
           // ProjectCreatedEvent.
-          "KontoGesperrtEvent");
+          "KontoGesperrtEvent",
+          // KitKontoService ist Vertrag (Issue #2313, Plan #2310 E1): accesstoken legt die Zugaenge
+          // des Kits unter dem technischen Konto an, ohne dass auth das Modul kennt.
+          "KitKontoService");
 
   // --- Modul-Grenze: project-Fassade (Issue #461, Whitelist seit #470) ------------------------
   // Die Projekt-/Mitgliedschafts-Persistenz-Ports sind modulintern. card darf vom project-Modul
@@ -408,6 +428,14 @@ class ArchitectureTest {
           // widerruft darauf die Zugaenge der App, ohne dass project das Modul kennt — analog
           // ProjectCreatedEvent.
           "MitgliedRolleVerlorenEvent",
+          // MitgliedWirdViewerEvent ist Vertrag (Issue #2318, Plan #2310 E7): publishorder nimmt
+          // darauf die Person von der Liste der Freigabeberechtigten — analog
+          // MitgliedRolleVerlorenEvent.
+          "MitgliedWirdViewerEvent",
+          // ProjektDienstzugang ist Port (Issue #2314, Plan #2310 E2): accesstoken.web.security
+          // nennt dem PermissionChecker Konto und gebundenes Projekt eines Zugangs des Kits —
+          // umgekehrt wie bei VorschauKontextLeser, damit project accesstoken nicht kennt.
+          "ProjektDienstzugang",
           "ProjectAccessDeniedException",
           // Exception-Vokabular als Vertrag, Plan #1694 (A4)
           "ProjectNotFoundException");
@@ -521,6 +549,28 @@ class ArchitectureTest {
           .as(
               "fremdboard.application ist modulintern (fremde Module fragen den Port"
                   + " project.application.BoardQuelle)");
+
+  // --- Modul-Grenze: publishorder (Issue #2317, Plan #2310 E15) --------------------------------
+  // Die Liste der Freigabeberechtigten gehoert dem Modul. Kein fremdes Modul liest oder schreibt
+  // sie: Domaene und Anwendungsschicht sind modulintern, eine Fassade gibt es erst, wenn jemand sie
+  // braucht.
+  static final ArchRule PUBLISHORDER_DOMAIN_IST_MODULINTERN =
+      noClasses()
+          .that()
+          .resideOutsideOfPackage("org.mwolff.manban.publishorder..")
+          .should()
+          .dependOnClassesThat()
+          .resideInAPackage("org.mwolff.manban.publishorder.domain..")
+          .as("publishorder.domain ist modulintern");
+
+  static final ArchRule PUBLISHORDER_APPLICATION_IST_MODULINTERN =
+      noClasses()
+          .that()
+          .resideOutsideOfPackage("org.mwolff.manban.publishorder..")
+          .should()
+          .dependOnClassesThat()
+          .resideInAPackage("org.mwolff.manban.publishorder.application..")
+          .as("publishorder.application ist modulintern (es gibt noch keine Fassade)");
 
   // --- Modul-Grenze: language ist nur ueber den Port in common erreichbar (Issue #1639) -------
   // Plan #1638 A3: Die Fachmodule (Server-Meldungen, Mails) brauchen die Sprache der Installation,
@@ -687,6 +737,21 @@ class ArchitectureTest {
   @Test
   void codeanalyseApplicationUndDomainHaengenNichtVonAccesstokenAb() {
     CODEANALYSE_APPLICATION_UND_DOMAIN_HAENGEN_NICHT_VON_ACCESSTOKEN_AB.check(PRODUKTIONSKLASSEN);
+  }
+
+  @Test
+  void publishorderApplicationUndDomainHaengenNichtVonAccesstokenAb() {
+    PUBLISHORDER_APPLICATION_UND_DOMAIN_HAENGEN_NICHT_VON_ACCESSTOKEN_AB.check(PRODUKTIONSKLASSEN);
+  }
+
+  @Test
+  void publishorderDomainIstModulintern() {
+    PUBLISHORDER_DOMAIN_IST_MODULINTERN.check(PRODUKTIONSKLASSEN);
+  }
+
+  @Test
+  void publishorderApplicationIstModulintern() {
+    PUBLISHORDER_APPLICATION_IST_MODULINTERN.check(PRODUKTIONSKLASSEN);
   }
 
   @Test

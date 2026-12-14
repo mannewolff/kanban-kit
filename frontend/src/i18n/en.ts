@@ -160,6 +160,7 @@ export const en: Woerterbuch = {
     NAV_BOARDS: 'Boards',
     NAV_VERWALTUNG: 'Management',
     NAV_MITGLIEDER: 'Members',
+    NAV_FREIGABEBERECHTIGTE: 'Approvers',
     NAV_ROLLEN: 'Roles & permissions',
     NAV_PLATTFORM_LEITSTAND: 'Platform Control Room',
     NAV_ADMIN: 'Admin',
@@ -337,6 +338,22 @@ export const en: Woerterbuch = {
     ENTFERNEN_FEHLER: 'Removing failed.',
     TRANSFER_FEHLER: 'Changing the owner failed.',
     TRANSFER_LISTE_FEHLER: 'Owner changed, but the member list could not be refreshed.',
+  },
+
+  FREIGABEBERECHTIGTE: {
+    HINWEIS: 'The confirmation of a publish order only counts if it comes from a person on this list.',
+    LEER: 'Nobody has been named. As long as the list is empty, no confirmation counts. Owners and admins of the project name the approvers on this page: select a member and press “Add”. Any member can be named except those with the role Viewer.',
+    LAEDT: 'Loading list',
+    ROLLE_UNBEKANNT: '—',
+    FORMULAR: 'Put a person on the list',
+    MITGLIED: 'Member',
+    MITGLIED_WAEHLEN: 'Select member',
+    MITGLIED_EINTRAG: (name, email) => `${name} (${email})`,
+    HINZUFUEGEN: 'Add',
+    ENTFERNEN_ARIA: (name) => `Take ${name} off the list`,
+    LADEN_FEHLGESCHLAGEN: 'The list could not be loaded.',
+    HINZUFUEGEN_FEHLER: 'The person could not be put on the list.',
+    ENTFERNEN_FEHLER: 'The person could not be taken off the list.',
   },
 
   ROLLEN: {
@@ -965,6 +982,44 @@ export const en: Woerterbuch = {
       incomplete: 'measurement incomplete',
       'not-attributable': 'findings cannot be attributed',
     },
+  },
+
+  LEITSTAND_VEROEFFENTLICHUNG: {
+    TITEL: 'Publishing',
+    ORT: (projekt, board) => `${projekt} · ${board}`,
+    STAND: 'Commit',
+    LAUF: 'Run',
+    PRODUKTIONSZWEIG: 'Production branch',
+    ZUSATZ_JA: 'included',
+    ZUSATZ_NEIN: 'not included',
+    ANGELEGT_MIT: 'Created with',
+    ZUGANG: { KIT: 'Kit access', STANDARD: 'standard access' },
+    RECHNER: 'Machine',
+    ZUSTAND: {
+      open: 'open',
+      confirmed: 'confirmed',
+      started: 'started',
+      rejected: 'rejected',
+      expired: 'expired',
+    },
+    GRUND: {
+      'confirmation-missing': 'The confirmation is still missing.',
+      'confirmation-mismatch': 'The confirmation does not match this order.',
+      'confirmer-not-eligible': 'It was confirmed by a person who is not an approver.',
+      'no-approvers': 'Nobody has been named as an approver for this project.',
+      'shared-login': 'The kit and the human use the same login. The kit needs an access of its own.',
+      expired: 'The order was not confirmed in time and has expired.',
+    },
+    BESTAETIGT_VON: (name, zeit, weg) => `Confirmed by ${name} on ${zeit} ${weg}.`,
+    WEG: { SESSION: 'on the board', APP: 'in the desktop app' },
+    WEG_GETIPPT: 'by typing the phrase in the desktop app',
+    ZAEHLT: 'The confirmation counts.',
+    ZAEHLT_NICHT: 'Does not count: the person is not an approver.',
+    FRIST_VORBEI: 'The deadline has passed. This order can no longer be confirmed.',
+    BESTAETIGEN: 'Confirm',
+    BESTAETIGEN_ARIA: (stand, lauf) => `Confirm: commit ${stand}, run ${lauf}`,
+    BESTAETIGEN_FEHLER: 'The order could not be confirmed.',
+    NEU_LADEN_FEHLER: 'The order is confirmed, but the display could not be refreshed. Please reload the page.',
   },
 
   VERBRAUCH_ZEITRAUM: {
@@ -1897,9 +1952,17 @@ export const en: Woerterbuch = {
     BOARD: 'Board',
     PROJEKT_WAEHLEN: '(Choose project)',
     BOARD_WAEHLEN: '(Choose board)',
+    NUR_PRUEFUNG: 'Only for the check in the build service (read, create and extend cards)',
     ERZEUGEN: 'Create',
     ERZEUGEN_FEHLGESCHLAGEN:
       'The token could not be created. For a board-bound token you need the permission to create cards on this board.',
+    ZUGANGSART: {
+      STANDARD: 'standard',
+      APP: 'Desktop app',
+      KIT: 'Kit',
+      PRUEFUNG: 'Build service check',
+    },
+    ZUGANGSART_ZEILE: (art) => `Type: ${art}`,
     APP_ZUGANG: {
       TITEL: 'App access',
       HINWEIS:
@@ -1929,6 +1992,21 @@ export const en: Woerterbuch = {
         `Revoke app access for ${ort}? This is final. A new access can be created afterwards.`,
       KLARTEXT_SCHLIESSEN: 'Close plaintext',
       SCHLIESSEN: 'Close',
+    },
+    KIT_ZUGANG: {
+      TITEL: 'Kit accesses',
+      HINWEIS:
+        'With such an access the kit works on a board under its own name instead of yours. There can be any number per board. Each stays valid until it is revoked, even if the person who created it leaves the project.',
+      FORMULAR: 'Create kit access',
+      KEINE: 'No kit accesses yet.',
+      LADEN_FEHLGESCHLAGEN: 'The kit accesses could not be loaded.',
+      BOARD_OHNE_NAMEN: (boardId) => `#${boardId}`,
+      ERZEUGT: (name) =>
+        `Access “${name}” created. Copy the plaintext now, it will not appear again:`,
+      WIDERRUFEN_ARIA: (name) => `Revoke access “${name}”`,
+      WIDERRUFEN_TITEL: 'Revoke kit access',
+      WIDERRUFEN_FRAGE: (name, ort) =>
+        `Revoke access “${name}” for ${ort}? This is final. The kit loses access immediately.`,
     },
     FREMDBOARD: {
       TITEL: 'Board source',
@@ -2003,6 +2081,7 @@ export const en: Woerterbuch = {
     LAEUFE_HINWEIS: 'Running, stalled and failed runs of the current and the previous night.',
     LAEUFE_LEER: 'Nothing is running right now, and nothing is stalled or has failed.',
     LAEUFE_FEHLGESCHLAGEN: 'The runs could not be loaded.',
+    AUFTRAEGE_FEHLGESCHLAGEN: 'The publish orders could not be loaded.',
     LAEUFE_ALLE_BOARDS: 'all boards',
     LAEUFE_ORT: (projekt, board) => `${projekt} · ${board}`,
     LAEUFE_BEGINN: (beginn) => `Started ${beginn}`,
@@ -2119,12 +2198,24 @@ export const en: Woerterbuch = {
   STANDARD_LABELS: {
     TITEL: 'Standard labels',
     HINWEIS:
-      'Creates the labels that the kit, run control and stage bar expect on all boards of all projects. Missing ones are added, existing ones stay as they are — the button can be pressed any number of times.',
+      'Creates the labels that the kit, run control and stage bar expect on all boards of all projects. Missing ones are added, existing ones stay as they are unless you set the default colours in the dialog — the button can be pressed any number of times.',
     KNOPF: 'Standard labels for all boards',
-    ERGEBNIS: (boards, angelegt, uebersprungen) =>
-      `On ${boards} boards: ${angelegt} labels created, ${uebersprungen} already present.`,
+    ERGEBNIS: (boards, angelegt, umgefaerbt, uebersprungen) =>
+      `On ${boards} boards: ${angelegt} labels created, ${umgefaerbt} recoloured, ${uebersprungen} unchanged.`,
     DIALOG_HINWEIS:
-      'These labels are created on all non-archived boards of all projects. Existing labels stay unchanged and are skipped.',
+      'These labels are created on all non-archived boards of all projects. Existing labels stay unchanged as long as “Set default colours” is not ticked.',
+    DEFAULTFARBEN: 'Set default colours',
+    DEFAULTFARBEN_HINWEIS:
+      'Every label in this list gets its default colour on all boards. Colours of these labels that were changed by hand are lost; other labels stay as they are.',
+    GRUPPEN: {
+      HINWEIS: 'Note: how the card came about or what is happening right now',
+      FEHLER: 'Error or disruption',
+      ERLEDIGT: 'Completed step',
+      WARTET: 'Waiting for a human',
+      FREIGABE: 'Approval for the unattended run',
+      EINSTELLUNG: 'Run setting',
+      SPERRE: 'Lock: the automation does not touch the card',
+    },
     LADEN_FEHLGESCHLAGEN: 'The standard labels could not be loaded.',
     ANLEGEN_FEHLGESCHLAGEN: 'The standard labels could not be created.',
   },
@@ -2337,6 +2428,11 @@ export const en: Woerterbuch = {
     FREIGABE_ERTEILT: 'Approval given, being published',
     NEUERE_VORSCHAU: 'Newer preview available',
     VEROEFFENTLICHT_UNTER: 'Published at',
+  },
+
+  KIT_MARKE: {
+    NAME: 'Kit',
+    MARKE: (zugang) => (zugang === null ? 'Kit access' : `Kit access · ${zugang}`),
   },
 
   GESPRAECH: {

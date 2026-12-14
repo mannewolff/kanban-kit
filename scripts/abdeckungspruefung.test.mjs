@@ -66,6 +66,7 @@ function lauf({
   diffs = {},
   karten = null,
   mitClaudeVerzeichnis = true,
+  env = {},
 } = {}) {
   const wurzel = mkdtempSync(join(tmpdir(), 'abdeckung-'));
   if (mitClaudeVerzeichnis) mkdirSync(join(wurzel, '.claude'));
@@ -78,6 +79,7 @@ function lauf({
   try {
     const code = laufen({
       cwd: wurzel,
+      env,
       ausgabe: (text) => texte.push(text),
       jetzt: () => JETZT,
       liesDatei: (pfad) => (pfad === BERICHT_PFAD ? xml : null),
@@ -288,6 +290,13 @@ test('Durchlass: Block in der Ausgabe und dieselben Angaben in der Datei', () =>
     datum: new Date(JETZT).toISOString(),
     gesamt: { zeilen: 99.5, zweige: 99.5 },
     geaendert: 100,
+    // Aus Zählung und Stellenzahl baut scripts/ci-ergebnisse.mjs denselben Block (Issue #2371).
+    zaehlung: {
+      zeilen: { gedeckt: 199, gesamt: 200 },
+      zweige: { gedeckt: 199, gesamt: 200 },
+      geaendert: { gedeckt: 1, gesamt: 1 },
+    },
+    stellen: 3,
     karten: [{ pfad: KARTE, art: 'neu', nummer: 100, neueStellen: 3 }],
   });
 });
@@ -320,6 +329,7 @@ test('Der gebildete Pfad stimmt mit dem Pfad aus git diff ueberein (echtes Repos
     const texte = [];
     const code = laufen({
       cwd: wurzel,
+      env: {},
       ausgabe: (text) => texte.push(text),
       liesDatei: (pfad) => (pfad === BERICHT_PFAD ? xml : null),
       karten: () => ({ ueberfaellig: [] }),
@@ -330,4 +340,83 @@ test('Der gebildete Pfad stimmt mit dem Pfad aus git diff ueberein (echtes Repos
   } finally {
     rmSync(wurzel, { recursive: true, force: true });
   }
+});
+
+// --- Betrieb ohne Board (Issue #2365) ---------------------------------------------------
+
+const PULL_REQUEST = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request' };
+const OHNE_BOARD = { ...PULL_REQUEST, PRUEFUNG_OHNE_BOARD: '1' };
+
+test('Ohne Board: Schwellen erreicht ist gruen, ohne Kartenmodul und Durchlass, die Stellen stehen in der Ausgabe', () => {
+  const ergebnis = lauf({ env: OHNE_BOARD });
+  assert.equal(ergebnis.code, 0);
+  assert.deepEqual(ergebnis.auftraege, []);
+  assert.equal(ergebnis.durchlass, null);
+  assert.match(ergebnis.text, /Liegezeit: nicht geprüft, Lauf ohne Board-Zugang/);
+  assert.match(ergebnis.text, /Karten: nicht geprüft, Lauf ohne Board-Zugang/);
+  assert.match(ergebnis.text, /Durchgelassene Stellen ohne Karte \(3\):\n {2}src\/main\/java\/.*CardService\.java:12 — Zeile: nicht gedeckt/);
+  assert.doesNotMatch(ergebnis.text, /Für den Abschlussbericht/);
+});
+
+test('Ohne Board: jede verfehlte Schwelle bleibt rot', () => {
+  const faelle = [
+    { xml: mitGesamt(BEISPIEL, { zeilen: [101, 9899], zweige: [0, 10000] }) },
+    { xml: mitGesamt(BEISPIEL, { zeilen: [0, 10000], zweige: [101, 9899] }) },
+    { diffs: { [KARTE]: '@@ -12 +12 @@\n' } },
+  ];
+  for (const fall of faelle) {
+    const ergebnis = lauf({ ...fall, env: OHNE_BOARD });
+    assert.equal(ergebnis.code, 1);
+    assert.deepEqual(ergebnis.auftraege, []);
+    assert.match(ergebnis.text, /UNTERSCHRITTEN/);
+    assert.match(ergebnis.text, /Liegezeit: nicht geprüft, Lauf ohne Board-Zugang/);
+    assert.doesNotMatch(ergebnis.text, /Durchgelassene Stellen/);
+  }
+});
+
+test('Ohne Board: ohne Luecke gruen, mit demselben Hinweis', () => {
+  const ergebnis = lauf({ xml: ohneLuecken(), env: OHNE_BOARD });
+  assert.equal(ergebnis.code, 0);
+  assert.match(ergebnis.text, /Karten: nicht geprüft, Lauf ohne Board-Zugang/);
+});
+
+test('Ohne Board: fehlender Bericht bleibt rot', () => {
+  assert.equal(lauf({ xml: null, env: OHNE_BOARD }).code, 1);
+});
+
+test('Ohne Board: lokal, beim Push und beim Start von Hand rot mit Grund, bevor geurteilt wird', () => {
+  const umgebungen = [
+    {},
+    { GITHUB_EVENT_NAME: 'pull_request' },
+    { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push' },
+    { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch' },
+  ];
+  for (const umgebung of umgebungen) {
+    const ergebnis = lauf({ env: { ...umgebung, PRUEFUNG_OHNE_BOARD: '1' } });
+    assert.equal(ergebnis.code, 1);
+    assert.deepEqual(ergebnis.auftraege, []);
+    assert.deepEqual(ergebnis.gitAufrufe, []);
+    assert.match(ergebnis.text, /PRUEFUNG_OHNE_BOARD=1 gilt nur in Pull Requests/);
+  }
+});
+
+test('Ohne Board: ein anderer Wert als 1 ist rot, leer heisst Betrieb mit Board', () => {
+  const falsch = lauf({ env: { ...PULL_REQUEST, PRUEFUNG_OHNE_BOARD: 'true' } });
+  assert.equal(falsch.code, 1);
+  assert.match(falsch.text, /PRUEFUNG_OHNE_BOARD='true'/);
+  const leer = lauf({ env: { ...PULL_REQUEST, PRUEFUNG_OHNE_BOARD: '' } });
+  assert.equal(leer.code, 0);
+  assert.deepEqual(leer.auftraege.map((a) => a.auftrag), ['liegezeit', 'schreiben']);
+});
+
+test('Mit Board im Pull Request: ohne die Variable bleibt ein fehlendes Token rot', () => {
+  const liegezeit = lauf({ env: PULL_REQUEST, karten: () => ({ fehler: 'Kein Board-Token' }) });
+  assert.equal(liegezeit.code, 1);
+  assert.match(liegezeit.text, /Liegezeit nicht prüfbar.*Kein Board-Token/);
+  const schreiben = lauf({
+    env: PULL_REQUEST,
+    karten: (auftrag) => (auftrag.auftrag === 'liegezeit' ? { ueberfaellig: [] } : { fehler: 'Kein Board-Token' }),
+  });
+  assert.equal(schreiben.code, 1);
+  assert.match(schreiben.text, /Board-Fehler: Kein Board-Token/);
 });

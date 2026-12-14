@@ -118,6 +118,38 @@ class SecurityActorContextTest {
   }
 
   @Test
+  void current_setztKitZugang_undZugangsartStandard_fuerDenZugangDesKits() {
+    // Given (Issue #2316, Plan #2310 E3): Der Zugang des Kits ist der Art nach gewöhnlich.
+    authenticate("AUTH_PAT", new KanbanPrincipal(9L, 3L, 1L, 2L, "Rechner im Keller", false, true));
+
+    // When
+    ActorStamp stamp = context.current();
+
+    // Then
+    assertThat(stamp.kitZugang()).isTrue();
+    assertThat(stamp.tokenName()).isEqualTo("Rechner im Keller");
+    assertThat(stamp.zugangArt()).isEqualTo(ActorStamp.ZUGANG_STANDARD);
+  }
+
+  @Test
+  void current_laesstKitZugangAus_beiGewoehnlichemToken() {
+    // Given
+    authenticate("AUTH_PAT", new KanbanPrincipal(7L, 3L, 1L, 2L, "Nachtlauf", false, false));
+
+    // When / Then
+    assertThat(context.current().kitZugang()).isFalse();
+  }
+
+  @Test
+  void current_laesstKitZugangAus_beiSession_auchMitPrincipalInDenDetails() {
+    // Given
+    authenticate("AUTH_SESSION", new KanbanPrincipal(9L, 3L, 1L, 2L, "Kit", false, true));
+
+    // When / Then
+    assertThat(context.current().kitZugang()).isFalse();
+  }
+
+  @Test
   void current_stempeltKeineZugangsart_beiSession() {
     // Given: Die Sitzung ist kein Zugang, auch mit einem Principal in den Details.
     authenticate("AUTH_SESSION", new KanbanPrincipal(7L, 3L, 1L, 2L, "Desktop-App", true));

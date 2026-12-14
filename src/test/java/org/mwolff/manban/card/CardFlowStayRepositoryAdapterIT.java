@@ -47,7 +47,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class CardFlowStayRepositoryAdapterIT extends AbstractIntegrationTest {
 
-  private static final PostgreSQLContainer<?> SAAT = new PostgreSQLContainer<>("postgres:16.15");
+  private static final PostgreSQLContainer<?> SAAT = new PostgreSQLContainer<>("postgres:16.16");
 
   private static final Instant FERTIG = Instant.parse("2026-09-30T10:00:00Z");
   private static final Instant T1 = Instant.parse("2026-10-01T08:00:00Z");

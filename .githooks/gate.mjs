@@ -47,12 +47,15 @@ export const TEXTE = Object.freeze({
     gitFehler: "{kommando} schlug fehl: {fehler}",
     pruefungEndete: "die Pruefung endete {ergebnis} ({cmd})",
     bereichslauf: "die Pruefung lief eingegrenzt auf den Bereich '{bereich}' und deckt den Commit nicht — bitte '{hilfe}' ohne --area fahren",
+    einzelnachweis: "die Pruefung lief nur als Einzelnachweis von '{cmd}' und deckt den Commit nicht — bitte '{hilfe}' ohne --only fahren",
+    festgeschrieben: "die festgeschriebenen Stellen der Karte tragen den Abschluss nicht ({stellen}) — siehe den Block 'Fuer den Abschlussbericht' von '{hilfe}'",
+    nodeAbgleich: "die Hauptversion von Node weicht von der Pruefmaschine ab (Node {lokal} hier, {fern}) — siehe die Zeile 'Umgebung weicht ab' von '{hilfe}'",
     loeschungNichtGeprueft: "Loeschung nicht geprueft",
     nichtGeprueft: "nicht geprueft",
     geaendert: "nach der Pruefung geaendert",
     einzigesKommando: "gate.mjs: Kommandos sind 'pre-commit', 'commit-msg', 'post-commit' und 'post-merge'.\n",
     nichtGestartet: "{hook}: Kartenpruefung nicht gestartet — {grund}\n",
-    inSandbox: "{hook}: Kartenpruefung aus einer Sandbox gestartet, sie endet mit 'nicht geprueft'. Naechster Schritt, als eigener Aufruf allein in der Zeile: {kommando}\n",
+    inSandbox: "{hook}: Kartenpruefung aus einer Sandbox gestartet. Den naechsten Schritt nennt die Zeile von night.mjs darueber.\n",
     inSandboxRunner: "{hook}: Kartenpruefung aus einer Sandbox gestartet, sie endet mit 'nicht geprueft'. Die echte Pruefung startet der Runner am Ende des Laufs.\n",
     exitCode: "Exit {status}",
     strengeModulFehlt: "board/strenge.mjs liegt weder unter .claude/kit/ noch unter kit/ — bitte den Installer laufen lassen",
@@ -73,12 +76,15 @@ export const TEXTE = Object.freeze({
     gitFehler: "{kommando} failed: {fehler}",
     pruefungEndete: "the check ended {ergebnis} ({cmd})",
     bereichslauf: "the check ran limited to the area '{bereich}' and does not cover the commit — please run '{hilfe}' without --area",
+    einzelnachweis: "the check ran only as the single proof of '{cmd}' and does not cover the commit — please run '{hilfe}' without --only",
+    festgeschrieben: "the pinned locations of the card do not carry the completion ({stellen}) — see the block 'For the completion report' of '{hilfe}'",
+    nodeAbgleich: "the major version of Node differs from the check machine (Node {lokal} here, {fern}) — see the line 'Environment differs' of '{hilfe}'",
     loeschungNichtGeprueft: "deletion not checked",
     nichtGeprueft: "not checked",
     geaendert: "changed after the check",
     einzigesKommando: "gate.mjs: the commands are 'pre-commit', 'commit-msg', 'post-commit' and 'post-merge'.\n",
     nichtGestartet: "{hook}: card check not started — {grund}\n",
-    inSandbox: "{hook}: card check started from a sandbox, it ends with 'not checked'. Next step, as a call of its own, alone on the line: {kommando}\n",
+    inSandbox: "{hook}: card check started from a sandbox. The line from night.mjs above names the next step.\n",
     inSandboxRunner: "{hook}: card check started from a sandbox, it ends with 'not checked'. The runner starts the real check at the end of the run.\n",
     exitCode: "exit {status}",
     strengeModulFehlt: "board/strenge.mjs is in neither .claude/kit/ nor kit/ — please run the installer",
@@ -211,6 +217,28 @@ function indexHashes() {
   return hashes;
 }
 
+/**
+ * Die festgeschriebenen Stellen der Karte (Issue #2986): Eine Datei mit `ändern`, die das Paket
+ * nicht aendert, ein Test ohne Pruefkommando oder eine unlesbare Karte machen den Abschluss rot,
+ * auch wenn jedes Kommando gruen lief. SYNC: `festgeschriebenEinsetzen` in kit/checks.mjs.
+ */
+function festgeschriebenPruefen(fest) {
+  if (fest === null || typeof fest !== "object" || fest.rot !== true) return;
+  const stellen = [...(fest.unveraendert ?? []), ...(fest.keinPruefkommando ?? []), ...(fest.nichtGelesen ? [fest.nichtGelesen] : [])];
+  ab(text("festgeschrieben", { stellen: stellen.join(", "), hilfe: HILFE }));
+}
+
+/**
+ * Der Abgleich der Hauptversion von Node mit dem Build-Dienst (Issue #3137): Weicht sie von einer
+ * Pruefmaschine ab, traegt der Abschluss den Commit nicht, auch wenn jedes Kommando gruen lief.
+ * SYNC: `nodeAbgleichErheben` in kit/checks.mjs.
+ */
+function nodeAbgleichPruefen(abgleich) {
+  if (abgleich === null || typeof abgleich !== "object" || abgleich.rot !== true) return;
+  const fern = [...new Set((abgleich.abweichend ?? []).map((m) => `Node ${m.node}`))].join(", ");
+  ab(text("nodeAbgleich", { lokal: abgleich.lokal, fern, hilfe: HILFE }));
+}
+
 function preCommit(zusammenfassungPfad) {
   const daten = leseZusammenfassung(zusammenfassungPfad(process.cwd()));
 
@@ -221,6 +249,9 @@ function preCommit(zusammenfassungPfad) {
   const rot = daten.laufen.find((e) => e.ergebnis === "rot") ?? daten.laufen.find((e) => e.ergebnis !== "gruen");
   if (rot) ab(text("pruefungEndete", { ergebnis: rot.ergebnis, cmd: rot.cmd }));
 
+  festgeschriebenPruefen(daten.festgeschrieben);
+  nodeAbgleichPruefen(daten.nodeAbgleich);
+
   // Ein Bereichslauf ist ein TEILNACHWEIS (Issue #922, Code-Review): `--area` grenzt
   // die gefahrenen Pruefungen auf einen Bereich ein, bestimmt `geaendert` und `hashes`
   // aber weiterhin aus dem Anker. Ohne diesen Zweig traegt jede geaenderte Datei einen
@@ -228,6 +259,13 @@ function preCommit(zusammenfassungPfad) {
   // liefen. Der eingegrenzte Lauf bleibt richtig; er ist nur kein Abschlussnachweis.
   if (typeof daten.bereichWahl === "string") {
     ab(text("bereichslauf", { bereich: daten.bereichWahl, hilfe: HILFE }));
+  }
+
+  // Ebenso der Einzelnachweis (Issue #2699): `--only` faehrt genau eine Pruefung, bestimmt
+  // `geaendert` und `hashes` aber aus dem Anker. Eine einzelne gruene Pruefung ist kein Nachweis
+  // fuer den ganzen Stand.
+  if (typeof daten.nurBefehl === "string") {
+    ab(text("einzelnachweis", { cmd: daten.nurBefehl, hilfe: HILFE }));
   }
 
   const geprueft = daten.hashes;
@@ -411,7 +449,8 @@ function kartenpruefungAnstossen(hook) {
   if (!res.error && res.status === 0) {
     process.stderr.write(res.stderr || "");
     if (process.env.SANDBOX_RUNTIME === "1") {
-      process.stderr.write(process.env.KIT_AGENT_MODEL ? text("inSandboxRunner", { hook }) : text("inSandbox", { hook, kommando: "node .claude/kit/night.mjs --card-check --detach" }));
+      // Den naechsten Schritt nennt night.mjs selbst, in Pro mit Build-Dienst die Uebertragung (Issue #3244).
+      process.stderr.write(process.env.KIT_AGENT_MODEL ? text("inSandboxRunner", { hook }) : text("inSandbox", { hook }));
     }
   } else {
     const grund = res.error?.message ?? [(res.stderr || "").trim(), text("exitCode", { status: res.status })].filter(Boolean).join(" — ");

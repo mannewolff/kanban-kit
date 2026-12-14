@@ -5,16 +5,19 @@ name: SonarQube Cloud
 # zusätzlicher Scan dort wäre nur eine redundante Zweitanalyse desselben Commits. Da
 # SonarCloud (Free-Tier) ohnehin nur den main-Branch kennt und der Scan dank sonar.branch.name
 # immer als main gemeldet wird, bringt die Bindung an production keinen Zusatznutzen mehr —
-# nur verzögertes Feedback bis zum nächsten Release. workflow_dispatch bleibt als manueller
-# Nachlauf.
+# nur verzögertes Feedback bis zum nächsten Release. Der Prüfzweig `kit-pruefung` gehört aus demselben
+# Grund nicht dazu (Issue #2367, Plan #2363, E7): Ein unveröffentlichter Stand erschiene als main und
+# legte Karten an. workflow_dispatch bleibt als manueller Nachlauf, die Bedingung am Job lässt ihn
+# nur auf main laufen.
 on:
   push:
-    branches: [main, kit-pruefung]
+    branches: [main]
   workflow_dispatch:
 
 jobs:
   sonarqube:
     name: SonarQube-Analyse (inkl. Coverage) + Board-Sync
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -64,10 +67,9 @@ jobs:
       # Auf Commit-SHA gepinnt statt beweglichem Tag (Supply-Chain-Härtung, siehe
       # CLAUDE-security.md) — entspricht v8.2.0.
       # sonar.branch.name=main explizit gesetzt statt dem Auto-Erkennen des Scanners
-      # überlassen: robust auch bei workflow_dispatch (kann von jedem Branch/Ref manuell
-      # gestartet werden). Die kostenlose SonarCloud-Stufe kennt ohnehin nur den main-Branch
-      # (siehe auch fetchAllIssues in scripts/sync-sonar-issues-to-board.mjs, das ebenfalls
-      # den main-Branch ausliest).
+      # überlassen; andere Zweige hält die Bedingung am Job fern. Die kostenlose SonarCloud-Stufe
+      # kennt ohnehin nur den main-Branch (siehe auch fetchAllIssues in
+      # scripts/sync-sonar-issues-to-board.mjs, das ebenfalls den main-Branch ausliest).
       - name: SonarQube-Scan
         uses: SonarSource/sonarqube-scan-action@713881670b6b3676cda39549040e2d88c70d582e # v8.2.0
         with:

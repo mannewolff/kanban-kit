@@ -17,6 +17,9 @@ import org.mwolff.manban.common.Identifiable;
  *     Admin) freigegeben
  * @param disabledAt Zeitpunkt der Sperre; {@code null} = aktiv (nicht gesperrt)
  * @param colorScheme gewähltes Erscheinungsbild der Oberfläche (Issue #1911)
+ * @param systemAccount ob es das technische Konto „Kit“ ist, das keinem Menschen gehört (Issue
+ *     #2312, Plan #2310 E1, E5): Es steht außerhalb der Personenverwaltung und lässt sich nicht
+ *     anmelden
  */
 public record AppUser(
     @Nullable Long id,
@@ -27,7 +30,8 @@ public record AppUser(
     @Nullable Instant approvedAt,
     @Nullable Long approvedBy,
     @Nullable Instant disabledAt,
-    ColorScheme colorScheme)
+    ColorScheme colorScheme,
+    boolean systemAccount)
     implements Identifiable {
 
   /**
@@ -49,6 +53,33 @@ public record AppUser(
       boolean emailVerified,
       PlatformRole platformRole) {
     this(id, email, displayName, emailVerified, platformRole, PRE_APPROVED, null, null);
+  }
+
+  /**
+   * Bequem-Konstruktor für ein Konto eines Menschen ({@code systemAccount=false}) — jedes Konto
+   * außer dem technischen Konto „Kit“.
+   */
+  public AppUser(
+      @Nullable Long id,
+      String email,
+      String displayName,
+      boolean emailVerified,
+      PlatformRole platformRole,
+      @Nullable Instant approvedAt,
+      @Nullable Long approvedBy,
+      @Nullable Instant disabledAt,
+      ColorScheme colorScheme) {
+    this(
+        id,
+        email,
+        displayName,
+        emailVerified,
+        platformRole,
+        approvedAt,
+        approvedBy,
+        disabledAt,
+        colorScheme,
+        false);
   }
 
   /**
@@ -128,7 +159,8 @@ public record AppUser(
         approvedAt,
         approvedBy,
         disabledAt,
-        colorScheme);
+        colorScheme,
+        systemAccount);
   }
 
   /** Kopie mit neuem Anzeigenamen. */
@@ -142,7 +174,8 @@ public record AppUser(
         approvedAt,
         approvedBy,
         disabledAt,
-        colorScheme);
+        colorScheme,
+        systemAccount);
   }
 
   /** Kopie mit neuer Plattform-Rolle. */
@@ -156,13 +189,23 @@ public record AppUser(
         approvedAt,
         approvedBy,
         disabledAt,
-        colorScheme);
+        colorScheme,
+        systemAccount);
   }
 
   /** Kopie mit gesetzter Freigabe (Zeitpunkt + ID des freigebenden Admins). */
   public AppUser withApproved(Instant when, @Nullable Long by) {
     return new AppUser(
-        id, email, displayName, emailVerified, platformRole, when, by, disabledAt, colorScheme);
+        id,
+        email,
+        displayName,
+        emailVerified,
+        platformRole,
+        when,
+        by,
+        disabledAt,
+        colorScheme,
+        systemAccount);
   }
 
   /** Kopie mit gesetzter/aufgehobener Sperre ({@code null} = entsperrt). */
@@ -176,7 +219,8 @@ public record AppUser(
         approvedAt,
         approvedBy,
         when,
-        colorScheme);
+        colorScheme,
+        systemAccount);
   }
 
   /** Kopie mit neuer Farbwahl. */
@@ -190,6 +234,7 @@ public record AppUser(
         approvedAt,
         approvedBy,
         disabledAt,
-        newColorScheme);
+        newColorScheme,
+        systemAccount);
   }
 }

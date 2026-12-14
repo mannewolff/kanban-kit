@@ -27,7 +27,7 @@ export function SignupPage() {
       await authApi.register(email, displayName)
       // Der Server schickt mit der Registrierung sofort einen Anmeldecode (E3): weiter in den
       // Code-Schritt der Anmeldung.
-      navigate('/login', { state: { codeFuer: email } })
+      void navigate('/login', { state: { codeFuer: email } })
     } catch (e) {
       if (e instanceof ApiError && e.status === 429) {
         // Zählbremse vor dem 409-Zweig. Die Abweisung ist herkunftsbezogen und verrät nichts

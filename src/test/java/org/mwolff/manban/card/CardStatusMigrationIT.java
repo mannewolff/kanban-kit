@@ -25,7 +25,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 class CardStatusMigrationIT {
 
   private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.15");
+      new PostgreSQLContainer<>("postgres:16.16");
 
   private static JdbcTemplate jdbc;
   private static final Map<String, Long> KARTEN = new HashMap<>();

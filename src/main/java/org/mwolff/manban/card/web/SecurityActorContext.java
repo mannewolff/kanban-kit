@@ -18,7 +18,8 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * Spring-Sicherheitskontext und die Modell-Selbstauskunft aus dem Request-Header; bei
  * Token-Herkunft dazu die Laufkennung aus {@link Laufkennung#HEADER} (Issue #1426) und das Merkmal
  * des Zugangs der App aus dem {@link KanbanPrincipal} (Plan #2100, E3). Aus ihm folgt die Art des
- * Zugangs ({@link ActorStamp#zugangArt()}, Issue #2208).
+ * Zugangs ({@link ActorStamp#zugangArt()}, Issue #2208). Das Merkmal des Zugangs des Kits kommt
+ * ebenso aus dem {@link KanbanPrincipal} (Issue #2316, Plan #2310 E3).
  *
  * <p>Die Authority-Strings entsprechen {@code SessionAuthenticationFilter.AUTHORITY} bzw. {@code
  * PatAuthenticationFilter.AUTHORITY}; als Literale gehalten, um keine Kanten auf fremde
@@ -54,7 +55,8 @@ class SecurityActorContext implements ActorContext {
             principal.tokenName(),
             agentHeader(),
             laufHeader(),
-            principal.appZugang());
+            principal.appZugang(),
+            principal.kitZugang());
       }
       return new ActorStamp(CardActivityOrigin.TOKEN, null, agentHeader(), laufHeader());
     }

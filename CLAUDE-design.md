@@ -172,6 +172,7 @@ Zu jeder darstellenden Route aus [`frontend/src/App.tsx`](frontend/src/App.tsx) 
 | `/plattform-leitstand` | Plattform-Leitstand | Kupferwarte aus den Bausteinen des Leitstands (`LeitstandBausteine.tsx`, `KupferwarteBereich`, `Platte`, `Led`, `Taste`); vier Bereiche in dieser Ordnung: Aktive Runs, Aktueller Status, Beendete Runs, Störungen; der Entwurf führt für diese Ansicht kein eigenes Mockup | #1083, #1102, #1173 |
 | `/projects/:projectId` | Boards eines Projekts | Rahmen; Boards als Platten, Zahlen in Plex Mono | #978 |
 | `/projects/:projectId/members` | Mitglieder | Rahmen; Tabelle als Platte, Zahlen in Plex Mono | #978 |
+| `/projects/:projectId/publish-approvers` | Freigabeberechtigte | wie Mitglieder: Rahmen; Tabelle als Platte; leere Liste als Info-Melder | #2325 |
 | `/projects/:projectId/nachtlauf` | Runner | Rahmen; Blöcke der Runs nach `docs/mockup-nachtlauf-lauf.html`, die ganze Seite in Kupferwarte | #978, #988, #1912 |
 | `/boards/:boardId` | Board | Board der Vorlage (Entwurf Z. 1679–1864) | #980 |
 | `/boards/:boardId/list` | Liste | Liste der Vorlage, nach Vorhaben gruppiert (Entwurf Z. 1865–2054) | #980 |

@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.AbstractIntegrationTest;
 import org.mwolff.manban.TestAnmeldung;
@@ -23,13 +24,15 @@ import org.springframework.test.web.servlet.MockMvc;
 /**
  * Standard-Labels auf allen Boards aller Projekte (Issue #1485), Ende zu Ende: aktive Boards
  * bekommen den Satz, archivierte nicht, vorhandene Labels bleiben, und jeder weitere Aufruf legt
- * nichts mehr an.
+ * nichts mehr an. Mit „Defaultfarben" bekommen vorhandene Labels des Satzes ihre Standardfarbe
+ * (Issue #2381).
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @AutoConfigureMockMvc
 class StandardLabelsIT extends AbstractIntegrationTest {
 
   private static final int SATZ = 28;
+  private static final String DEFAULTFARBEN = "{\"defaultfarben\":true}";
   private static final String ADMIN = "standardlabels-admin@example.com";
   private static final String OWNER = "standardlabels-owner@example.com";
 
@@ -39,26 +42,24 @@ class StandardLabelsIT extends AbstractIntegrationTest {
   @Autowired private JdbcTemplate jdbc;
 
   @Test
-  void derSatzNenntJedenNamenMitGruppeUndFarbe() throws Exception {
+  void derSatzNenntJedenNamenMitBedeutungUndFarbe() throws Exception {
     mvc.perform(
             get("/api/admin/standard-labels").cookie(anmeldung.anmelden(ADMIN, PlatformRole.ADMIN)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.length()").value(SATZ))
-        .andExpect(jsonPath("$[0].name").value("kit:carry-through"))
-        .andExpect(jsonPath("$[0].gruppe").value("Kit"))
-        .andExpect(jsonPath("$[0].farbe").value("#6a1b9a"))
-        .andExpect(jsonPath("$[2].name").value("kit:clarify"))
-        .andExpect(jsonPath("$[3].name").value("kit:clarified"))
-        .andExpect(jsonPath("$[10].name").value("kit:on-hold"))
-        .andExpect(jsonPath("$[10].gruppe").value("Kit"))
-        .andExpect(jsonPath("$[11].name").value("kit:repair"))
-        .andExpect(jsonPath("$[12].name").value("kit:review-finding"))
-        .andExpect(jsonPath("$[12].gruppe").value("Kit"))
-        .andExpect(jsonPath("$[13].name").value("kit:hotfix"))
-        .andExpect(jsonPath("$[13].gruppe").value("Kit"))
-        .andExpect(jsonPath("$[14].name").value("kit:manual"))
-        .andExpect(jsonPath("$[14].gruppe").value("Kit"))
-        .andExpect(jsonPath("$[27].name").value("planreview:2"));
+        .andExpect(jsonPath("$[0].name").value("run:running"))
+        .andExpect(jsonPath("$[0].gruppe").value("HINWEIS"))
+        .andExpect(jsonPath("$[0].farbe").value("#1f75cb"))
+        .andExpect(jsonPath("$[5].gruppe").value("FEHLER"))
+        .andExpect(jsonPath("$[7].gruppe").value("ERLEDIGT"))
+        .andExpect(jsonPath("$[9].name").value("kit:clarify"))
+        .andExpect(jsonPath("$[9].gruppe").value("WARTET"))
+        .andExpect(jsonPath("$[13].name").value("kit:night"))
+        .andExpect(jsonPath("$[13].gruppe").value("FREIGABE"))
+        .andExpect(jsonPath("$[20].gruppe").value("EINSTELLUNG"))
+        .andExpect(jsonPath("$[27].name").value("kit:manual"))
+        .andExpect(jsonPath("$[27].gruppe").value("SPERRE"))
+        .andExpect(jsonPath("$[27].farbe").value("#737278"));
   }
 
   @Test
@@ -90,6 +91,7 @@ class StandardLabelsIT extends AbstractIntegrationTest {
 
     assertThat(erstes.get("boards").asInt()).isEqualTo(aktive);
     assertThat(erstes.get("angelegt").asInt()).isEqualTo(aktive * SATZ - 2);
+    assertThat(erstes.get("umgefaerbt").asInt()).isZero();
     assertThat(erstes.get("uebersprungen").asInt()).isEqualTo(2);
     assertThat(labelZahl(aktivA)).isEqualTo(SATZ);
     assertThat(labelZahl(aktivB)).isEqualTo(SATZ);
@@ -149,12 +151,94 @@ class StandardLabelsIT extends AbstractIntegrationTest {
   }
 
   @Test
+  void ohneGesetztesFeldBehaeltEinVorhandenesLabelSeineFarbe() throws Exception {
+    Cookie admin = anmeldung.anmelden(ADMIN, PlatformRole.ADMIN);
+    Cookie owner = anmeldung.anmelden(OWNER, PlatformRole.USER);
+    long board = createBoard(owner, createProject(admin, "Projekt"), "Aktiv");
+    long vorhanden = createLabel(owner, board, "kit:night", "#ff0000");
+
+    for (String rumpf : List.of("{}", "{\"defaultfarben\":false}")) {
+      assertThat(anlegen(admin, rumpf).get("umgefaerbt").asInt()).isZero();
+      assertThat(farbe(vorhanden)).isEqualTo("#ff0000");
+    }
+  }
+
+  @Test
+  void mitDefaultfarbenTraegtJedesLabelDesSatzesDieStandardfarbe() throws Exception {
+    // Given: zwei umgefärbte Standard-Labels, eines mit Standardfarbe, ein eigenes Label
+    Cookie admin = anmeldung.anmelden(ADMIN, PlatformRole.ADMIN);
+    Cookie owner = anmeldung.anmelden(OWNER, PlatformRole.USER);
+    long projekt = createProject(admin, "Projekt");
+    long board = createBoard(owner, projekt, "Aktiv");
+    long night = createLabel(owner, board, "kit:night", "#ff0000");
+    createLabel(owner, board, "kit:clarify", "#00ff00");
+    createLabel(owner, board, "review:done", "#108548");
+    long eigenes = createLabel(owner, board, "Eigenes", "#123456");
+    jdbc.update("UPDATE label SET count_on_epic_tile = true WHERE id = ?", night);
+    long karte = karteMitLabel(board, night);
+
+    // Given: ein Projekt mit fremdem Board, dessen Label dieselben Namen trägt
+    long fremdesProjekt = createProject(admin, "Gespiegelt");
+    long fremdesBoard = createBoard(owner, fremdesProjekt, "Spiegel");
+    long fremdesLabel = createLabel(owner, fremdesBoard, "kit:night", "#ff0000");
+    verbindeMitFremdemBoard(fremdesProjekt, fremdesBoard);
+    // Das Standard-Board und „Aktiv" des eigenen Projekts; die des gespiegelten zählen nicht.
+    int aktive = 2;
+
+    // When
+    JsonNode erstes = anlegen(admin, DEFAULTFARBEN);
+
+    // Then
+    assertThat(erstes.get("boards").asInt()).isEqualTo(aktive);
+    assertThat(erstes.get("angelegt").asInt()).isEqualTo(aktive * SATZ - 3);
+    assertThat(erstes.get("umgefaerbt").asInt()).isEqualTo(2);
+    assertThat(erstes.get("uebersprungen").asInt()).isEqualTo(1);
+    JsonNode satz =
+        json.readTree(
+            mvc.perform(get("/api/admin/standard-labels").cookie(admin))
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+    for (JsonNode label : satz) {
+      assertThat(
+              jdbc.queryForObject(
+                  "SELECT color FROM label WHERE board_id = ? AND name = ?",
+                  String.class,
+                  board,
+                  label.get("name").asText()))
+          .isEqualTo(label.get("farbe").asText());
+    }
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count_on_epic_tile FROM label WHERE id = ?", Boolean.class, night))
+        .isTrue();
+    assertThat(
+            jdbc.queryForList(
+                "SELECT label_id FROM card_label WHERE card_id = ?", Long.class, karte))
+        .containsExactly(night);
+    assertThat(farbe(eigenes)).isEqualTo("#123456");
+    assertThat(farbe(fremdesLabel)).isEqualTo("#ff0000");
+    assertThat(labelZahl(fremdesBoard)).isEqualTo(1);
+
+    // Ein zweiter Aufruf färbt nichts mehr um.
+    JsonNode zweites = anlegen(admin, DEFAULTFARBEN);
+    assertThat(zweites.get("umgefaerbt").asInt()).isZero();
+    assertThat(zweites.get("uebersprungen").asInt()).isEqualTo(aktive * SATZ);
+  }
+
+  @Test
   void einNichtAdminErhaelt403UndEsWirdNichtsAngelegt() throws Exception {
     Cookie admin = anmeldung.anmelden(ADMIN, PlatformRole.ADMIN);
     Cookie owner = anmeldung.anmelden(OWNER, PlatformRole.USER);
     long board = createBoard(owner, createProject(admin, "Projekt"), "Aktiv");
 
     mvc.perform(post("/api/admin/standard-labels/anlegen").cookie(owner))
+        .andExpect(status().isForbidden());
+    mvc.perform(
+            post("/api/admin/standard-labels/anlegen")
+                .cookie(owner)
+                .contentType("application/json")
+                .content(DEFAULTFARBEN))
         .andExpect(status().isForbidden());
     mvc.perform(get("/api/admin/standard-labels").cookie(owner)).andExpect(status().isForbidden());
 
@@ -169,6 +253,47 @@ class StandardLabelsIT extends AbstractIntegrationTest {
             .getResponse()
             .getContentAsString();
     return json.readTree(body);
+  }
+
+  private JsonNode anlegen(Cookie admin, String rumpf) throws Exception {
+    return json.readTree(
+        mvc.perform(
+                post("/api/admin/standard-labels/anlegen")
+                    .cookie(admin)
+                    .contentType("application/json")
+                    .content(rumpf))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString());
+  }
+
+  private String farbe(long label) {
+    return jdbc.queryForObject("SELECT color FROM label WHERE id = ?", String.class, label);
+  }
+
+  /** Eine Karte in der ersten Spalte des Boards, die genau dieses Label trägt. */
+  private long karteMitLabel(long board, long label) {
+    Long karte =
+        jdbc.queryForObject(
+            "INSERT INTO card (board_id, column_id, number, title, position_in_column)"
+                + " SELECT ?, min(id), 1, 'Karte', 0 FROM board_column WHERE board_id = ?"
+                + " RETURNING id",
+            Long.class,
+            board,
+            board);
+    jdbc.update("INSERT INTO card_label (card_id, label_id) VALUES (?, ?)", karte, label);
+    return karte == null ? 0L : karte;
+  }
+
+  private void verbindeMitFremdemBoard(long projekt, long board) {
+    jdbc.update(
+        "INSERT INTO fremdboard_verbindung (project_id, art, basis_url, projekt_pfad,"
+            + " zugang_verschluesselt, statuslabels, board_id, angebunden_am)"
+            + " VALUES (?, 'GITLAB', 'https://gitlab.com', 'gruppe/projekt', 'geheim',"
+            + " '{\"ready\":\"Ready\"}'::jsonb, ?, now())",
+        projekt,
+        board);
   }
 
   private int namenszahl(long board, String name) {

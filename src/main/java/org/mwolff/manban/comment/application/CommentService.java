@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -124,10 +125,11 @@ public class CommentService {
     String authorName = users.findById(userId).map(UserSummary::displayName).orElse(UNBEKANNT);
     Instant now = clock.instant();
     String zugangArt = stamp.zugangArt();
-    // Der Absender entscheidet, nicht eine Zeile im Text (Kriterium 11, E6).
+    // Der Absender entscheidet, nicht eine Zeile im Text (Kriterium 11, E6). Der Zugang des Kits
+    // ist der Art nach gewöhnlich und stets ein Beitrag der KI (Issue #2316, Plan #2310 E3).
     boolean vonKi =
         ActorStamp.ZUGANG_STANDARD.equals(zugangArt)
-            && permissions.istEchterOwnerOderAdmin(userId, projectId);
+            && (stamp.kitZugang() || permissions.istEchterOwnerOderAdmin(userId, projectId));
     Comment saved =
         comments.save(
             new Comment(
@@ -147,7 +149,7 @@ public class CommentService {
                 null,
                 zugangArt,
                 vonKi));
-    return view(saved);
+    return view(saved, new KitKonten());
   }
 
   /**
@@ -283,9 +285,10 @@ public class CommentService {
     permissions.requireMembership(userId, projectId);
     anbieter.requireSichtbar(userId, cardId);
     boolean stoerungen = anbieter.siehtStoerungen(userId, projectId);
+    KitKonten kitKonten = new KitKonten();
     return comments.findByCardId(cardId).stream()
         .filter(c -> stoerungen || !Kartenpruefung.istVerborgen(c.body()))
-        .map(CommentService::view)
+        .map(c -> view(c, kitKonten))
         .toList();
   }
 
@@ -305,9 +308,14 @@ public class CommentService {
     boolean stoerungen = anbieter.siehtStoerungen(userId, projectId);
     Set<Long> verborgeneKarten = anbieter.verborgeneKartenIds(userId, projectId);
     Map<Long, List<CommentView>> jeKarte = new LinkedHashMap<>();
+    KitKonten kitKonten = new KitKonten();
     comments.findKettenKommentare(cardIds).stream()
         .filter(c -> !verborgen(stoerungen, verborgeneKarten, c.cardId(), c.body()))
-        .forEach(c -> jeKarte.computeIfAbsent(c.cardId(), k -> new ArrayList<>()).add(view(c)));
+        .forEach(
+            c ->
+                jeKarte
+                    .computeIfAbsent(c.cardId(), k -> new ArrayList<>())
+                    .add(view(c, kitKonten)));
     return jeKarte;
   }
 
@@ -353,7 +361,8 @@ public class CommentService {
     ActorStamp stamp = actor.current();
     pruefeKeineAntwortDesRechenzentrums(stamp, body);
     return view(
-        comments.save(comment.withBody(body, laufStart, stamp.originName(), clock.instant())));
+        comments.save(comment.withBody(body, laufStart, stamp.originName(), clock.instant())),
+        new KitKonten());
   }
 
   @Transactional
@@ -411,6 +420,7 @@ public class CommentService {
       long userId, long projectId, Collection<Long> cardIds) {
     boolean stoerungen = anbieter.siehtStoerungen(userId, projectId);
     Set<Long> verborgeneKarten = anbieter.verborgeneKartenIds(userId, projectId);
+    KitKonten kitKonten = new KitKonten();
     return comments.findKettenKommentare(cardIds).stream()
         .filter(c -> !verborgen(stoerungen, verborgeneKarten, c.cardId(), c.body()))
         .map(
@@ -425,7 +435,8 @@ public class CommentService {
                     c.tokenName(),
                     c.agent(),
                     c.vonHandGeaendertAm(),
-                    c.vonHandKopfzeile()))
+                    c.vonHandKopfzeile(),
+                    kitKonten.ist(c.authorUserId())))
         .toList();
   }
 
@@ -463,7 +474,21 @@ public class CommentService {
         .toList();
   }
 
-  private static CommentView view(Comment c) {
+  /**
+   * Merkt sich je Autor, ob er das Kit-Konto ist (Issue #2316, Plan #2310 E3): beim Lesen bestimmt,
+   * je Autor genau ein Nachschlagen. Am Anzeigenamen hängt es nie — ein Mensch namens „Kit“ bekommt
+   * das Kennzeichen nicht.
+   */
+  private final class KitKonten {
+
+    private final Map<Long, Boolean> bekannt = new HashMap<>();
+
+    boolean ist(@Nullable Long authorUserId) {
+      return authorUserId != null && bekannt.computeIfAbsent(authorUserId, users::istSystemkonto);
+    }
+  }
+
+  private CommentView view(Comment c, KitKonten kitKonten) {
     return new CommentView(
         c.requireId(),
         c.cardId(),
@@ -476,7 +501,8 @@ public class CommentService {
         c.tokenName(),
         c.agent(),
         c.zugangArt(),
-        c.vonKi());
+        c.vonKi(),
+        kitKonten.ist(c.authorUserId()));
   }
 
   /** Kommentardarstellung. */
@@ -520,9 +546,46 @@ public class CommentService {
       @Schema(
               description =
                   "Ob der Kommentar ein Beitrag der KI ist: angelegt über einen STANDARD-Zugang,"
-                      + " dessen Inhaber dabei Owner oder Admin des Projekts war.",
+                      + " dessen Inhaber dabei Owner oder Admin des Projekts war, oder über einen"
+                      + " Zugang des Kits.",
               example = "false")
-          boolean vonKi) {
+          boolean vonKi,
+      @Schema(
+              description =
+                  "Ob ein Zugang des Kits den Kommentar schrieb, vom Leitstand geprüft; der Name"
+                      + " des Zugangs steht dann in tokenName, zugangArt bleibt STANDARD.",
+              example = "false")
+          boolean kitZugang) {
+
+    /** Ohne Kennzeichen des Kits: die Parameterliste vor Issue #2316. */
+    public CommentView(
+        Long id,
+        Long cardId,
+        @Nullable Long authorUserId,
+        String authorName,
+        String body,
+        Instant createdAt,
+        Instant updatedAt,
+        @Nullable String origin,
+        @Nullable String tokenName,
+        @Nullable String agent,
+        @Nullable String zugangArt,
+        boolean vonKi) {
+      this(
+          id,
+          cardId,
+          authorUserId,
+          authorName,
+          body,
+          createdAt,
+          updatedAt,
+          origin,
+          tokenName,
+          agent,
+          zugangArt,
+          vonKi,
+          false);
+    }
 
     /** Ein Kommentar ohne Zugangsart, nicht von der KI — die bisherige Parameterliste (#2208). */
     public CommentView(
@@ -594,6 +657,7 @@ public class CommentService {
    * @param agent Modell-Selbstauskunft des Werkzeugs
    * @param vonHandGeaendertAm letzte Änderung von Hand; {@code null} ohne Änderung von Hand
    * @param vonHandKopfzeile erste nichtleere Zeile der Fassung des Kits vor der Änderung von Hand
+   * @param kitZugang ob das Kit-Konto den Kommentar schrieb (Issue #2316, Plan #2310 E4)
    */
   public record KettenKommentarView(
       long id,
@@ -605,7 +669,35 @@ public class CommentService {
       @Nullable String tokenName,
       @Nullable String agent,
       @Nullable Instant vonHandGeaendertAm,
-      @Nullable String vonHandKopfzeile) {}
+      @Nullable String vonHandKopfzeile,
+      boolean kitZugang) {
+
+    /** Ohne Kennzeichen des Kits: die Parameterliste vor Issue #2316. */
+    public KettenKommentarView(
+        long id,
+        long cardId,
+        String authorName,
+        String body,
+        Instant createdAt,
+        @Nullable String origin,
+        @Nullable String tokenName,
+        @Nullable String agent,
+        @Nullable Instant vonHandGeaendertAm,
+        @Nullable String vonHandKopfzeile) {
+      this(
+          id,
+          cardId,
+          authorName,
+          body,
+          createdAt,
+          origin,
+          tokenName,
+          agent,
+          vonHandGeaendertAm,
+          vonHandKopfzeile,
+          false);
+    }
+  }
 
   /**
    * Der erste passende Kommentar einer Karte in der Textsuche (Plan #1574, E16).

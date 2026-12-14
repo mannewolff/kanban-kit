@@ -13,6 +13,7 @@ import org.mwolff.manban.card.domain.Label;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Adapter-Test für Labels (LabelRepository) und die Zuordnung (card_label). */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -21,6 +22,7 @@ class LabelPersistenceIT extends AbstractIntegrationTest {
   @Autowired private LabelRepository labels;
   @Autowired private CardLabelRepository cardLabels;
   @Autowired private JdbcTemplate jdbc;
+  @Autowired private TransactionTemplate transaktion;
 
   private long boardId;
   private long columnId;
@@ -98,6 +100,32 @@ class LabelPersistenceIT extends AbstractIntegrationTest {
     assertThat(labels.findByBoardId(boardId))
         .extracting(Label::countOnEpicTile)
         .containsExactly(true);
+  }
+
+  /** Nur die Farbe ändert sich, und gemeldet wird nur eine tatsächliche Änderung (Issue #2381). */
+  @Test
+  void setzeFarbeAendertNurDieFarbeUndMeldetNurEineAenderung() {
+    long zweitesBoard =
+        insert(
+            "INSERT INTO board (project_id, name) SELECT project_id, 'C' FROM board WHERE id = "
+                + boardId
+                + " RETURNING id");
+    long bug = labels.save(new Label(null, boardId, "Bug", "#f00", true)).requireId();
+    long ux = labels.save(new Label(null, boardId, "Ux", "#0f0", false)).requireId();
+    long andererBug = labels.save(new Label(null, zweitesBoard, "Bug", "#f00", false)).requireId();
+
+    assertThat(setzeFarbe("Bug", "#00f")).isTrue();
+    assertThat(setzeFarbe("Bug", "#00f")).isFalse();
+    assertThat(setzeFarbe("Fehlt", "#00f")).isFalse();
+
+    assertThat(labels.findById(bug)).contains(new Label(bug, boardId, "Bug", "#00f", true));
+    assertThat(labels.findById(ux)).get().extracting(Label::color).isEqualTo("#0f0");
+    assertThat(labels.findById(andererBug)).get().extracting(Label::color).isEqualTo("#f00");
+  }
+
+  private boolean setzeFarbe(String name, String farbe) {
+    return Boolean.TRUE.equals(
+        transaktion.execute(status -> labels.setzeFarbe(boardId, name, farbe)));
   }
 
   @Test

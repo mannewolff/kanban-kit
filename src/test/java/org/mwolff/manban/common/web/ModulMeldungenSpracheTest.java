@@ -83,6 +83,8 @@ class ModulMeldungenSpracheTest {
         .isEqualTo("Access token not found");
     assertThat(englischesDetail(InvalidTokenBindingException.boardGehoertNichtZuProjekt(1234, 56)))
         .isEqualTo("Board 1234 does not belong to project 56");
+    assertThat(englischesDetail(InvalidTokenBindingException.artMitEigenemWeg("APP")))
+        .isEqualTo("An access of kind APP is created under its own endpoint, not here.");
   }
 
   @Test

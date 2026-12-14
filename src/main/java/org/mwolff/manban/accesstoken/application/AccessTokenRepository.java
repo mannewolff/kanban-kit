@@ -35,6 +35,12 @@ public interface AccessTokenRepository {
   List<AccessToken> findWirksameAppZugaenge(Collection<Long> boardIds);
 
   /**
+   * Die Zugänge des Kits an den Boards dieses Projekts, auch widerrufene, in der Reihenfolge ihrer
+   * Anlage (Issue #2313).
+   */
+  List<AccessToken> findKitZugaenge(long projectId);
+
+  /**
    * Stempelt die Nutzung, sofern das Token nicht widerrufen ist — schreibt nur {@code lastUsedAt},
    * und zwar in einer <strong>eigenen, kurzen</strong> Transaktion (Issue #997).
    *

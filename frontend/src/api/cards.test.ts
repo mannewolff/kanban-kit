@@ -128,6 +128,15 @@ describe('cardsApi', () => {
     expect(result).toEqual(activity)
   })
 
+  it('getActivity liefert Kennzeichen und Namen des Kit-Zugangs (Issue #2324)', async () => {
+    spyFetch(JSON.stringify([
+      { id: 1, actorUserId: 9, type: 'MOVED', detail: 'Verschoben', createdAt: '2026-01-01', origin: 'TOKEN', tokenName: 'nachtlauf', agent: null, kitZugang: true },
+    ]))
+    const [eintrag] = await cardsApi.getActivity(1)
+    expect(eintrag.kitZugang).toBe(true)
+    expect(eintrag.tokenName).toBe('nachtlauf')
+  })
+
   it('listTrash ruft GET /api/boards/{id}/trash', async () => {
     const f = spyFetch()
     await cardsApi.listTrash(3)

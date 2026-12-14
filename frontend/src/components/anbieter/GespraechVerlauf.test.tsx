@@ -15,8 +15,10 @@ function kommentar(id: number, body: string, ueber: Partial<Comment> = {}): Comm
     body,
     createdAt: `2026-11-22T10:0${id}:00Z`,
     updatedAt: `2026-11-22T10:0${id}:00Z`,
+    tokenName: null,
     zugangArt: null,
     vonKi: false,
+    kitZugang: false,
     ...ueber,
   }
 }
@@ -78,6 +80,27 @@ describe('GespraechVerlauf', () => {
     )
     const absender = screen.getAllByTestId('gespraech-absender').map((e) => e.textContent)
     expect(absender).toEqual(['Kunde', 'KI', 'Mallory'])
+  })
+
+  it('nennt bei kitZugang „Kit“ mit der Marke des Zugangs, auch wenn vonKi gesetzt ist (Issue #2324)', () => {
+    renderMitSprache(
+      <GespraechVerlauf
+        cardId={7}
+        comments={[
+          kommentar(1, '## Gespräch\nFrage', { authorName: 'Kit' }),
+          kommentar(2, '## Gespräch\nAntwort', {
+            vonKi: true, kitZugang: true, tokenName: 'nachtlauf', authorName: 'Manfred', zugangArt: 'STANDARD',
+          }),
+        ]}
+        api={apiMit(new Error())}
+      />,
+    )
+    const absender = screen.getAllByTestId('gespraech-absender').map((e) => e.textContent)
+    expect(absender).toEqual(['Kit', 'Kit'])
+    // Genau eine Marke: Der Mensch namens „Kit“ bekommt keine.
+    expect(screen.getAllByTestId('kit-zugang-marke').map((e) => e.textContent)).toEqual(['Kit-Zugang · nachtlauf'])
+    expect(screen.queryByText('Manfred')).not.toBeInTheDocument()
+    expect(screen.queryByText('KI')).not.toBeInTheDocument()
   })
 
   it('zeigt an einer Karte ohne Gespräch nur „Gespräch beginnen“, danach das Eingabefeld', async () => {

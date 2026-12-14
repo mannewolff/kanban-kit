@@ -12,7 +12,11 @@ import java.util.Optional;
  */
 public interface UserLookup {
 
-  /** Benutzer zu einer E-Mail-Adresse; leer, wenn keiner registriert ist. */
+  /**
+   * Benutzer zu einer E-Mail-Adresse; leer, wenn keiner registriert ist. Das technische Konto „Kit“
+   * findet die Suche nie (Issue #2312, Plan #2310 E5): Einladen und Owner-Zuordnung erreichen es so
+   * nicht.
+   */
   Optional<UserSummary> findByEmail(String email);
 
   /** Benutzer zu einer technischen ID; leer, wenn unbekannt. */
@@ -24,4 +28,10 @@ public interface UserLookup {
    * Konto ist nicht aktiv.
    */
   boolean istAktiv(long userId);
+
+  /**
+   * Ob die ID das technische Konto „Kit“ ist (Issue #2312, Plan #2310 E1); ein unbekanntes Konto
+   * ist es nicht.
+   */
+  boolean istSystemkonto(long userId);
 }

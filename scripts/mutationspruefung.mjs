@@ -16,7 +16,7 @@
  * die Paketpruefung beim Kartenabschluss (Issue #1522, Plan #1521): Sie misst gegen den Anker
  * `HEAD` nur, ob jeder geaenderte Test einer Quelle zuzuordnen ist, und startet kein Werkzeug.
  *
- * Vier Festlegungen, die sich aus dem Bestand und aus Plan #1528 ergeben:
+ * Fuenf Festlegungen, die sich aus dem Bestand und aus Plan #1528 ergeben:
  *
  * 1. Der Umfang wird IMMER gegen den Hauptzweig bestimmt (`git merge-base HEAD origin/<main>`),
  *    auch wenn `checks.mjs` an der Paketstufe gegen `HEAD` auswaehlt: Ein Push traegt oft mehrere
@@ -35,6 +35,9 @@
  *    jedem Lauf die Liegezeit aller offenen Karten beider Seiten. Ein Board-Fehler und eine
  *    ueberfaellige Karte faerben den Lauf rot. Bei Durchlass endet die Ausgabe mit dem Block fuer
  *    den Abschlussbericht von `push main`, derselbe Inhalt steht in `.claude/mutationsdurchlass.json`.
+ *    Einzige Ausnahme ist der Betrieb ohne Board in Pull Requests (`boardBetrieb`, Issue #2365).
+ * 5. Fehlt im Build-Dienst bei `aenderung backend` die Gedaechtnisdatei, traegt kein
+ *    Altlast-Vermerk (`vermerkeGelten`, Issue #2365).
  *
  * Eigene Glob- und Diff-Auswertung statt eines Imports aus `.claude/kit/checks.mjs`: Das Kit ist
  * nicht versioniert (`.gitignore`: `.claude/*`), ein versioniertes Werkzeug darf nicht von
@@ -702,6 +705,16 @@ export function vollaufSchluessel(datei, zeile, mutator) {
   return `${datei}|${zeile}|${mutator}`;
 }
 
+/**
+ * Ob ein Altlast-Vermerk ueberhaupt tragen kann (Plan #2363, E11). Ohne Gedaechtnis entfaellt die
+ * vierte Bedingung, der Vermerk truege also auch an einem neuen Ueberlebenden. Lokal ist das
+ * hingenommen; im Build-Dienst fehlt die Datei, sobald ihr Artefakt abgelaufen ist, und dort saenke
+ * es die Strenge unbemerkt. Das Frontend hat dieses Gedaechtnis auch lokal nicht und bleibt, wie es ist.
+ */
+export function vermerkeGelten({ env, seite, vollauf }) {
+  return !(env.GITHUB_ACTIONS === 'true' && seite === 'backend' && !vollauf);
+}
+
 // --- Auswertung -------------------------------------------------------------
 
 /** Die Stellen, die im letzten Vollauf ueberlebten, oder `null`, wenn es keine Gedaechtnisdatei gibt. */
@@ -735,6 +748,7 @@ export function bezugsmengeLeser({ zeileGeaendert, testBeruehrt, vollaufStellen 
  * - Gezaehlt wird nur die Bezugsmenge (`zaehlt`); alles andere steht getrennt nach getoetet und
  *   ueberlebt in `zaehlung.ausserhalb`, damit ein verengter Lauf nicht wie ein vollstaendiger
  *   aussieht.
+ * - Mit `vermerkeGelten: false` traegt kein Vermerk (Funktion gleichen Namens).
  * - Ein tragender Altlast-Vermerk zaehlt als getoetet (E4). Er traegt nur, wenn ALLE vier
  *   Bedingungen zugleich erfuellt sind; die verletzte steht als `vermerkGrund` an der Stelle, damit
  *   die Meldung sagen kann, warum der Vermerk diesmal nicht trug.
@@ -743,6 +757,7 @@ export function bezugsmengeLeser({ zeileGeaendert, testBeruehrt, vollaufStellen 
  */
 export function auswerten({
   mutanten, quellen, zaehlt, zeileGeaendert, dateiGeaendert, vollauf, sperrschwelle = SPERRSCHWELLE,
+  vermerkeGelten: gelten = true,
 }) {
   const vollaufStellen = vollaufStellenAus(vollauf);
 
@@ -770,7 +785,7 @@ export function auswerten({
     }
 
     const stelle = { ...mutant, altlast: null, vermerkGrund: altlastHindernis(mutant, quellen, {
-      zeileGeaendert, dateiGeaendert, vollaufStellen,
+      zeileGeaendert, dateiGeaendert, vollaufStellen, gelten,
     }) };
     ueberlebende.push(stelle);
     if (stelle.vermerkGrund) {
@@ -795,8 +810,9 @@ export function auswerten({
 }
 
 /** Die erste verletzte Bedingung des Altlast-Vermerks als Satz, oder `null`, wenn er traegt. */
-function altlastHindernis(mutant, quellen, { zeileGeaendert, dateiGeaendert, vollaufStellen }) {
+function altlastHindernis(mutant, quellen, { zeileGeaendert, dateiGeaendert, vollaufStellen, gelten }) {
   if (!altlastVermerkAn(quellen.get(mutant.datei), mutant.zeile)) return 'kein Altlast-Vermerk an dieser Stelle';
+  if (!gelten) return 'ohne Gedächtnis des letzten Vollaufs gilt der Altlast-Vermerk im Build-Dienst nicht';
   if (zeileGeaendert(mutant.datei, mutant.zeile)) return 'die Zeile des Mutanten ist gegenüber dem Anker geändert';
   const deckend = [...new Set([...mutant.deckendeTests, ...konventionsTests(mutant.datei)])];
   const geaenderterTest = deckend.find((pfad) => dateiGeaendert(pfad));
@@ -1209,6 +1225,7 @@ export function meldungBauen({
   seite,
   bereich,
   ankerSatz,
+  gedaechtnisSatz = null,
   dateien = [],
   ganzeSeite = false,
   ohneZuordnung = [],
@@ -1233,6 +1250,7 @@ export function meldungBauen({
   for (const zeile of bereich.zeilen) zeilen.push(`  ${zeile}`);
   zeilen.push('');
   zeilen.push(ankerSatz);
+  if (gedaechtnisSatz) zeilen.push(gedaechtnisSatz);
 
   if (kommando === 'aenderung') {
     if (ganzeSeite) {
@@ -1316,6 +1334,44 @@ export function meldungBauen({
     zeilen.push(...abschluss);
   }
   return `${zeilen.join('\n')}\n`;
+}
+
+// --- Betrieb ohne Board (Issue #2365, Plan #2363, E6) -------------------------
+
+const OHNE_BOARD_TEXT = 'nicht geprüft, Lauf ohne Board-Zugang';
+
+/**
+ * Die eine Regel beider Treiber, wann ein Lauf ohne Board urteilen darf: nur mit
+ * `PRUEFUNG_OHNE_BOARD=1` in einem Pull Request bei GitHub. Solche Laeufe (Forks,
+ * Aktualisierungs-Bot) bekommen keinen Board-Zugang, und Liegezeit und Karten prueft der Push auf
+ * `main` ohnehin. Ueberall sonst ist die gesetzte Variable ein Fehler statt einer Abkuerzung, und
+ * ein Wert ausser `1` ebenso: Beides schaltete sonst Liegezeit und Karten unbemerkt ab.
+ */
+export function boardBetrieb(env) {
+  const wert = env.PRUEFUNG_OHNE_BOARD ?? '';
+  if (wert === '') return { ohneBoard: false, fehler: null };
+  if (wert !== '1') {
+    return { ohneBoard: false, fehler: `PRUEFUNG_OHNE_BOARD='${wert}' ist ungültig — erlaubt ist nur 1. Geprüft wurde deshalb nichts.` };
+  }
+  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_EVENT_NAME !== 'pull_request') {
+    return {
+      ohneBoard: false,
+      fehler: 'PRUEFUNG_OHNE_BOARD=1 gilt nur in Pull Requests bei GitHub (GITHUB_ACTIONS=true und '
+        + `GITHUB_EVENT_NAME=pull_request), hier: GITHUB_ACTIONS='${env.GITHUB_ACTIONS ?? ''}', `
+        + `GITHUB_EVENT_NAME='${env.GITHUB_EVENT_NAME ?? ''}'. Geprüft wurde deshalb nichts.`,
+    };
+  }
+  return { ohneBoard: true, fehler: null };
+}
+
+/** Was ein Lauf ohne Board nicht prueft, samt der Stellen, die sonst auf Karten kaemen. */
+export function ohneBoardZeilen(stellen) {
+  const zeilen = [`Liegezeit: ${OHNE_BOARD_TEXT}.`, `Karten: ${OHNE_BOARD_TEXT}.`];
+  if (stellen.length > 0) {
+    zeilen.push(`Durchgelassene Stellen ohne Karte (${stellen.length}):`);
+    for (const s of stellen) zeilen.push(`  ${stellenText(s)}`);
+  }
+  return zeilen;
 }
 
 // --- Karten (Issue #1533) -----------------------------------------------------
@@ -1440,20 +1496,30 @@ function durchlassPfad(wurzel) {
   return join(wurzel, '.claude', 'mutationsdurchlass.json');
 }
 
+export const DURCHLASS_KOPF = 'Für den Abschlussbericht von push main:';
+
+/** Der Name einer Pruefung im Bericht. */
+export function pruefungsName(kommando, seite) {
+  return `${kommando === 'aenderung' ? 'Änderungsprüfung' : 'Vollauf'} ${seite}`;
+}
+
+/** Die Zeilen eines Durchlasses fuer den Abschlussbericht; auch `scripts/ci-ergebnisse.mjs` nutzt sie. */
+export function durchlassZeilen({ kommando, seite, quote, sperrschwelle, stellen, karten }) {
+  return [
+    `- ${pruefungsName(kommando, seite)}: Quote ${prozentText(quote.toFixed(2))} % (Ziel ${ZIEL} %, Sperrschwelle `
+      + `${prozentText(sperrschwelle)} %), ${anzahlText(stellen.length, 'überlebende Stelle', 'überlebende Stellen')} durchgelassen`,
+    ...stellen.map((s) => `- durchgelassen: ${stellenText(s)}`),
+    ...karten.map((k) => `- ${kartenText(k)}`),
+  ];
+}
+
 /**
  * Der Block fuer den Abschlussbericht von `push main` und derselbe Inhalt in der Durchlassdatei.
  * Ein gescheitertes Schreiben der Datei aendert das Urteil nicht — die Karten tragen die Maengel,
  * der Block steht in der Ausgabe —, wird aber im Block genannt.
  */
 function durchlassMelden({ wurzel, git, jetzt, kommando, seite, quote, sperrschwelle, stellen, karten }) {
-  const titel = kommando === 'aenderung' ? 'Änderungsprüfung' : 'Vollauf';
-  const block = [
-    'Für den Abschlussbericht von push main:',
-    `- ${titel} ${seite}: Quote ${prozentText(quote.toFixed(2))} % (Ziel ${ZIEL} %, Sperrschwelle `
-      + `${prozentText(sperrschwelle)} %), ${anzahlText(stellen.length, 'überlebende Stelle', 'überlebende Stellen')} durchgelassen`,
-    ...stellen.map((s) => `- durchgelassen: ${stellenText(s)}`),
-    ...karten.map((k) => `- ${kartenText(k)}`),
-  ];
+  const block = [DURCHLASS_KOPF, ...durchlassZeilen({ kommando, seite, quote, sperrschwelle, stellen, karten })];
   const bisher = jsonLesen(durchlassPfad(wurzel));
   const inhalt = {
     ...(bisher && typeof bisher === 'object' && !Array.isArray(bisher) ? bisher : {}),
@@ -1726,7 +1792,8 @@ function fehlenderBericht(teile, ergebnis) {
  * Der Vollauf einer Seite: der volle Umfang des Werkzeugs, die Schwelle und die Gedaechtnisdatei.
  * Das Frontend misst je Ausschnitt gegen `SCHWELLEN`, das Backend wie die Aenderungspruefung gegen
  * die Sperrschwelle, mit Altlast-Vermerk als getoetet (Issue #1532). Der Rueckgabewert des
- * Werkzeugs selbst wird nicht uebernommen — geurteilt wird ueber den Bericht.
+ * Werkzeugs selbst wird nicht uebernommen — geurteilt wird ueber den Bericht. `karten` ist `null`
+ * im Betrieb ohne Board; dann entfallen Liegezeit und Karten, das Urteil der Schwelle bleibt.
  */
 function vollaufLaufen({
   wurzel, seite, bereich, starte, git, ausgabe, liesDatei, jetzt, beginn, vollauf, stufe, schwelle, sperrschwelle, karten,
@@ -1745,9 +1812,10 @@ function vollaufLaufen({
   } else {
     const { ergebnis, xml } = pitLaufen({ wurzel, starte, args: pitVollaufArgumente(), teile: PIT_VOLLAUF_BERICHT_TEILE });
     // Die Liegezeit gilt unabhaengig vom PIT-Lauf (E9): Auch ein Lauf ohne Bericht nennt sie.
-    liegezeit = liegezeitPruefen(karten);
+    liegezeit = karten === null ? null : liegezeitPruefen(karten);
     if (xml === null) {
-      ausgabe(`${fehlenderBericht(PIT_VOLLAUF_BERICHT_TEILE, ergebnis)}\n${liegezeit.zeilen.join('\n')}\n`);
+      const zeilen = liegezeit?.zeilen ?? ohneBoardZeilen([]);
+      ausgabe(`${fehlenderBericht(PIT_VOLLAUF_BERICHT_TEILE, ergebnis)}\n${zeilen.join('\n')}\n`);
       return 1;
     }
     mutanten = pitMutanten(xml);
@@ -1793,7 +1861,7 @@ function vollaufLaufen({
   const durchgelassen = seite === 'backend' && halt.haltende.length === 0
     ? ueberlebende.filter((m) => !m.altlast)
     : [];
-  const geschrieben = durchgelassen.length > 0
+  const geschrieben = durchgelassen.length > 0 && karten !== null
     ? kartenSchreiben({ karten, herkunft: `Vollauf ${seite}`, stellen: durchgelassen })
     : null;
   const gruen = halt.haltende.length === 0 && ausgewertet.ohneAusschnitt.length === 0 && !fehler
@@ -1815,7 +1883,9 @@ function vollaufLaufen({
     ausschnittsBericht: mehrere
       ? ausschnittsZeilen({ ausschnitte: ausgewertet.ausschnitte, halt, schwelle, quote, ohneAusschnitt: ausgewertet.ohneAusschnitt })
       : null,
-    kartenBericht: [...(geschrieben?.zeilen ?? []), ...(liegezeit?.zeilen ?? [])],
+    kartenBericht: seite === 'backend' && karten === null
+      ? ohneBoardZeilen(durchgelassen)
+      : [...(geschrieben?.zeilen ?? []), ...(liegezeit?.zeilen ?? [])],
     schluss: fehler ?? undefined,
     abschluss: gruen && geschrieben
       ? durchlassMelden({
@@ -1841,7 +1911,8 @@ function gedaechtnisAusschnitt(a, halt) {
 /**
  * Ein Lauf, vollstaendig ueber `umgebung` steuerbar: `cwd` (Projektwurzel), `git` (Aufruf mit
  * Rueckgabe wie spawnSync), `starte` (Mutationswerkzeug), `ausgabe` (Schreiben), `jetzt` (Uhr) und
- * `karten` (Auftrag ans Kartenmodul → Antwort, synchron; Vorgabe ist der Kindprozess).
+ * `karten` (Auftrag ans Kartenmodul → Antwort, synchron; Vorgabe ist der Kindprozess) und `env`
+ * (Umgebungsvariablen; Vorgabe ist `process.env`).
  * Rueckgabe ist der Exitcode.
  */
 export function laufen(argv, umgebung = {}) {
@@ -1859,7 +1930,7 @@ export function laufen(argv, umgebung = {}) {
   const git = umgebung.git ?? ((...args) => spawnSync('git', args, { cwd: wurzel, encoding: 'utf-8' }));
   const starte = umgebung.starte
     ?? mitLebenszeichen((befehl, args, optionen) => spawnSync(befehl, args, { encoding: 'utf-8', ...optionen }));
-  const karten = umgebung.karten ?? kartenProzess(wurzel);
+  const env = umgebung.env ?? process.env;
   const beginn = jetzt();
 
   const [kommando, seite, ...rest] = argv;
@@ -1880,6 +1951,12 @@ export function laufen(argv, umgebung = {}) {
       + `--stufe ${STUFEN.join('|')}.\n`);
     return 2;
   }
+  const betrieb = boardBetrieb(env);
+  if (betrieb.fehler) {
+    ausgabe(`${betrieb.fehler}\n`);
+    return 1;
+  }
+  const karten = betrieb.ohneBoard ? null : (umgebung.karten ?? kartenProzess(wurzel));
   if (stufeArgument !== null) {
     const geltend = geltendeStufe(jsonLesen(dauerPfad(wurzel, seite)));
     if (geltend.stufe !== stufeArgument) {
@@ -1935,11 +2012,16 @@ export function laufen(argv, umgebung = {}) {
     return 1;
   }
 
+  const gelten = vermerkeGelten({ env, seite, vollauf });
   const grundmeldung = {
     kommando,
     seite,
     bereich,
     ankerSatz: satz,
+    gedaechtnisSatz: gelten
+      ? null
+      : `Ohne Gedächtnis des letzten Vollaufs geprüft (.claude/mutationsvollauf-${seite}.json fehlt oder ist nicht `
+        + 'lesbar) — Altlast-Vermerke gelten darum in diesem Lauf nicht.',
     dateien: gemessen.dateien,
     ganzeSeite: gemessen.ganzeSeite,
     ohneZuordnung: gemessen.ohneZuordnung,
@@ -1948,7 +2030,9 @@ export function laufen(argv, umgebung = {}) {
   };
 
   if (!gemessen.ganzeSeite && gemessen.dateien.length === 0) {
-    ausgabe(meldungBauen({ ...grundmeldung, dauerMs: jetzt() - beginn }));
+    ausgabe(meldungBauen({
+      ...grundmeldung, dauerMs: jetzt() - beginn, kartenBericht: karten === null ? ohneBoardZeilen([]) : [],
+    }));
     return 0;
   }
   // Bei ganzer Seite gilt jede Datei des Pruefbereichs als beruehrt: Der Umfang ist genau dann
@@ -1962,7 +2046,7 @@ export function laufen(argv, umgebung = {}) {
   // Ausstiege dauern Sekunden, und der Median maesse sonst sie statt der Laeufe (Issue #1280).
   const code = aenderungMitWerkzeug({
     wurzel, seite, starte, git, ausgabe, liesDatei, jetzt, beginn, anker, vollerUmfang, stand, gemessen,
-    beruehrt, geaendert, dateienDesLaufs, vollauf, grundmeldung, sperrschwelle, karten,
+    beruehrt, geaendert, dateienDesLaufs, vollauf, grundmeldung, sperrschwelle, karten, gelten,
   });
   dauerProtokollieren({
     wurzel, seite, datum: new Date(beginn).toISOString(), dauerMs: jetzt() - beginn, ausgabe,
@@ -2003,7 +2087,7 @@ function zuordnungPruefen({ wurzel, seite, bereich, git, ausgabe, existiert, vol
 
 function aenderungMitWerkzeug({
   wurzel, seite, starte, git, ausgabe, liesDatei, jetzt, beginn, anker, vollerUmfang, stand, gemessen,
-  beruehrt, geaendert, dateienDesLaufs, vollauf, grundmeldung, sperrschwelle, karten,
+  beruehrt, geaendert, dateienDesLaufs, vollauf, grundmeldung, sperrschwelle, karten, gelten,
 }) {
   let mutanten;
   let quellen;
@@ -2041,12 +2125,13 @@ function aenderungMitWerkzeug({
     dateiGeaendert: (pfad) => vollerUmfang || geaendert.has(pfad),
     vollauf,
     sperrschwelle,
+    vermerkeGelten: gelten,
   });
 
   // Karten nur fuer die Bezugsmenge: Alte Luecken ausserhalb der geaenderten Zeilen erscheinen hier
   // nur als Zahl, sie erfasst der Backend-Vollauf (Plan #1528, E14).
   const durchgelassen = ausgewertet.durchgelassen;
-  const geschrieben = durchgelassen.length > 0
+  const geschrieben = durchgelassen.length > 0 && karten !== null
     ? kartenSchreiben({ karten, herkunft: `Änderungsprüfung ${seite}`, stellen: durchgelassen })
     : null;
   const gruen = ausgewertet.haltende.length === 0 && !geschrieben?.fehler;
@@ -2058,7 +2143,7 @@ function aenderungMitWerkzeug({
     quote: ausgewertet.quote,
     sperrschwelle,
     dauerMs: jetzt() - beginn,
-    kartenBericht: geschrieben?.zeilen ?? [],
+    kartenBericht: karten === null ? ohneBoardZeilen(durchgelassen) : (geschrieben?.zeilen ?? []),
     abschluss: gruen && geschrieben
       ? durchlassMelden({
         wurzel, git, jetzt, kommando: 'aenderung', seite, quote: ausgewertet.quote, sperrschwelle,

@@ -59,6 +59,10 @@ class KanbanAccessTokenEntity {
   @Column(name = "art", nullable = false)
   private AccessTokenArt art;
 
+  /** Person, die einen Zugang des Kits angelegt hat (V84, Issue #2313); sonst {@code null}. */
+  @Column(name = "created_by", updatable = false)
+  private @Nullable Long createdBy;
+
   protected KanbanAccessTokenEntity() {
     // für JPA
   }
@@ -76,6 +80,7 @@ class KanbanAccessTokenEntity {
     this.lastUsedAt = t.lastUsedAt();
     this.revoked = t.revoked();
     this.art = t.art();
+    this.createdBy = t.createdBy();
   }
 
   @Nullable Long getId() {
@@ -120,5 +125,9 @@ class KanbanAccessTokenEntity {
 
   AccessTokenArt getArt() {
     return art;
+  }
+
+  @Nullable Long getCreatedBy() {
+    return createdBy;
   }
 }

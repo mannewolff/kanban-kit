@@ -24,16 +24,18 @@ class ZugangsNutzungAdapterTest {
   private static final long OWNER = 10L;
   private static final long ADMIN = 11L;
   private static final long MITGLIED = 12L;
+  private static final long KIT_KONTO = 13L;
   private static final Instant FRUEH = Instant.parse("2026-11-22T10:00:00Z");
   private static final Instant SPAET = Instant.parse("2026-11-22T10:05:00Z");
 
   private KanbanAccessTokenJpaRepository jpa;
+  private PermissionChecker permissions;
   private ZugangsNutzungAdapter adapter;
 
   @BeforeEach
   void setUp() {
     jpa = mock(KanbanAccessTokenJpaRepository.class);
-    PermissionChecker permissions = mock(PermissionChecker.class);
+    permissions = mock(PermissionChecker.class);
     when(permissions.istEchterOwnerOderAdmin(OWNER, PROJEKT)).thenReturn(true);
     when(permissions.istEchterOwnerOderAdmin(ADMIN, PROJEKT)).thenReturn(true);
     adapter = new ZugangsNutzungAdapter(jpa, permissions);
@@ -41,6 +43,15 @@ class ZugangsNutzungAdapterTest {
 
   private static KanbanAccessTokenEntity zugang(
       long inhaber, @Nullable Long projekt, long board, @Nullable Instant genutzt) {
+    return zugang(inhaber, projekt, board, genutzt, AccessTokenArt.STANDARD);
+  }
+
+  private static KanbanAccessTokenEntity zugang(
+      long inhaber,
+      @Nullable Long projekt,
+      long board,
+      @Nullable Instant genutzt,
+      AccessTokenArt art) {
     return new KanbanAccessTokenEntity(
         new AccessToken(
             null,
@@ -53,7 +64,11 @@ class ZugangsNutzungAdapterTest {
             FRUEH,
             genutzt,
             false,
-            AccessTokenArt.STANDARD));
+            art));
+  }
+
+  private static KanbanAccessTokenEntity kitZugang(long board, @Nullable Instant genutzt) {
+    return zugang(KIT_KONTO, PROJEKT, board, genutzt, AccessTokenArt.KIT);
   }
 
   @Test
@@ -89,6 +104,43 @@ class ZugangsNutzungAdapterTest {
     when(jpa.findByBoardIdInAndArtAndRevokedFalse(List.of(BOARD), AccessTokenArt.STANDARD))
         .thenReturn(
             List.of(zugang(OWNER, PROJEKT, BOARD, null), zugang(OWNER, null, BOARD, SPAET)));
+
+    // When / Then
+    assertThat(adapter.juengsteNutzungDesRechenzentrums(List.of(BOARD))).isEmpty();
+  }
+
+  @Test
+  void genutzterKitZugangDesBoardsZaehltOhneRollenpruefung() {
+    // Given: Das Kit-Konto hat im Projekt keine Rolle (Issue #2315, Plan #2310 E17).
+    List<Long> boards = List.of(BOARD, ANDERES_BOARD);
+    when(jpa.findByBoardIdInAndArtAndRevokedFalse(boards, AccessTokenArt.KIT))
+        .thenReturn(List.of(kitZugang(BOARD, SPAET), kitZugang(ANDERES_BOARD, FRUEH)));
+
+    // When / Then
+    assertThat(adapter.juengsteNutzungDesRechenzentrums(boards))
+        .containsExactlyInAnyOrderEntriesOf(Map.of(BOARD, SPAET, ANDERES_BOARD, FRUEH));
+    verifyNoInteractions(permissions);
+  }
+
+  @Test
+  void kitZugangUndGewoehnlicherZugangGebenGemeinsamDenJuengstenZeitpunkt() {
+    // Given
+    List<Long> boards = List.of(BOARD);
+    when(jpa.findByBoardIdInAndArtAndRevokedFalse(boards, AccessTokenArt.STANDARD))
+        .thenReturn(List.of(zugang(OWNER, PROJEKT, BOARD, SPAET)));
+    when(jpa.findByBoardIdInAndArtAndRevokedFalse(boards, AccessTokenArt.KIT))
+        .thenReturn(List.of(kitZugang(BOARD, FRUEH)));
+
+    // When / Then: Der spätere gewöhnliche Zugang bleibt, der frühere Kit-Zugang ersetzt ihn nicht.
+    assertThat(adapter.juengsteNutzungDesRechenzentrums(boards))
+        .containsExactlyEntriesOf(Map.of(BOARD, SPAET));
+  }
+
+  @Test
+  void ungenutzterKitZugangZaehltNicht() {
+    // Given
+    when(jpa.findByBoardIdInAndArtAndRevokedFalse(List.of(BOARD), AccessTokenArt.KIT))
+        .thenReturn(List.of(kitZugang(BOARD, null)));
 
     // When / Then
     assertThat(adapter.juengsteNutzungDesRechenzentrums(List.of(BOARD))).isEmpty();

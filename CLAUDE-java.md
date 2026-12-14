@@ -316,7 +316,7 @@ Wenn eine Implementierungsaufgabe gestellt wird, gehe **exakt** in dieser Reihen
    - PIT-Report: 100 % Mutation Score (`mvn -Ppit test`).
    - ArchUnit: grün.
    - Spotless, Checkstyle, SpotBugs, PMD: keine Findings.
-   - **CI erzwingt dieselben Gates** (`.github/workflows/ci.yml`): verify-Job mit dem Abdeckungs-Treiber (dort Gesamtstand und Liegezeit, die geänderten Zeilen nur lokal) + eigener PIT-Job (`-Ppit`) + Frontend-Job. Was lokal grün sein muss, ist auch in CI ein Pflicht-Gate.
+   - **CI erzwingt dieselben Gates** (`.github/workflows/ci.yml`): verify-Job mit dem Abdeckungs-Treiber (dort Gesamtstand und Liegezeit) + eigener PIT-Job (`-Ppit`) + Frontend-Job. Die geänderten Zeilen prüft `ci.yml` nicht, wohl aber der Build-Dienst auf dem Prüfzweig (`.github/workflows/pruefung.yml`) und der lokale Lauf der Push-Stufe. Was lokal grün sein muss, ist auch in CI ein Pflicht-Gate.
 9. **Zusammenfassung** an den Nutzer im Format aus [CLAUDE-workflow.md](.claude/CLAUDE-workflow.md): was getestet wurde, welche Coverage erreicht wurde, was bewusst nicht abgedeckt ist (mit Begründung).
 
 ### 8.1 Wenn du versucht bist, abzukürzen

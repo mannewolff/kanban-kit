@@ -32,7 +32,7 @@ export function BootstrapAdminPage({ api = defaultAdminApi }: Readonly<Props>) {
     try {
       await api.bootstrap(token.trim())
       await refresh()
-      navigate('/admin')
+      void navigate('/admin')
     } catch (e) {
       setError(
         e instanceof ApiError && e.status === 409

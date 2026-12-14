@@ -1,11 +1,13 @@
 package org.mwolff.manban.auth.infrastructure.persistence;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.mwolff.manban.auth.application.AppUserRepository;
 import org.mwolff.manban.auth.domain.AppUser;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Adapter, der den {@link AppUserRepository}-Port auf Spring Data JPA abbildet. */
 @Component
@@ -51,6 +53,24 @@ class AppUserRepositoryAdapter implements AppUserRepository {
   }
 
   @Override
+  public Optional<AppUser> findSystemAccount() {
+    return jpa.findBySystemAccountTrue().map(AppUserRepositoryAdapter::toDomain);
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>{@code REQUIRED}: Die native Einfügung braucht eine Transaktion und läuft in der des
+   * Aufrufers mit, wenn es eine gibt. {@code ON CONFLICT DO NOTHING} wirft bei einer Kollision am
+   * Teilindex keinen Fehler, die umschließende Transaktion bleibt deshalb benutzbar.
+   */
+  @Override
+  @Transactional
+  public void insertSystemAccountIfAbsent(String email, String displayName, Instant approvedAt) {
+    jpa.insertSystemAccountIfAbsent(email, displayName, approvedAt);
+  }
+
+  @Override
   public List<Long> lockActivePlatformAdminIds() {
     return jpa.lockActiveIdsByPlatformRole(PlatformRole.ADMIN.name());
   }
@@ -69,6 +89,7 @@ class AppUserRepositoryAdapter implements AppUserRepository {
         e.getApprovedAt(),
         e.getApprovedBy(),
         e.getDisabledAt(),
-        e.getColorScheme());
+        e.getColorScheme(),
+        e.isSystemAccount());
   }
 }

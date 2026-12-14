@@ -41,6 +41,16 @@ describe('commentsApi', () => {
     expect(beitrag.vonKi).toBe(true)
   })
 
+  it('list liefert Kennzeichen und Namen des Kit-Zugangs (Issue #2324)', async () => {
+    spyFetch(JSON.stringify([{
+      id: 1, cardId: 7, authorUserId: 9, authorName: 'Kit', body: 'Hallo',
+      createdAt: '2026-01-01', updatedAt: '2026-01-01', tokenName: 'nachtlauf', zugangArt: 'STANDARD', vonKi: true, kitZugang: true,
+    }]))
+    const [kommentar] = await commentsApi.list(7)
+    expect(kommentar.kitZugang).toBe(true)
+    expect(kommentar.tokenName).toBe('nachtlauf')
+  })
+
   it('create ruft POST /api/cards/{id}/comments mit dem Text', async () => {
     const f = spyFetch()
     await commentsApi.create(7, 'Neuer Kommentar')

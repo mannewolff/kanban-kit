@@ -142,6 +142,10 @@ public class CardIngestService {
    */
   @Transactional(readOnly = true)
   public void requireOnBoard(long userId, long cardId, long boardId) {
+    karteAufBoard(userId, cardId, boardId);
+  }
+
+  private Card karteAufBoard(long userId, long cardId, long boardId) {
     Card card = cards.findById(cardId).orElseThrow(CardNotFoundException::new);
     // Wertvergleich der Board-IDs (Long): '!=' würde Referenzen vergleichen und bei IDs
     // jenseits des Long-Caches (> 127) falsch schlagen.
@@ -149,6 +153,19 @@ public class CardIngestService {
       throw new CardNotFoundException();
     }
     anbieter.pruefeSichtbar(userId, card);
+    return card;
+  }
+
+  /**
+   * Der Bestand einer Karte des Boards, mit derselben Grenze wie {@link #requireOnBoard} (Issue
+   * #2366): In der Transaktion eines Schreibwegs misst die Regel des Zugangs der Prüfung daran, ob
+   * der Aufruf nur ergänzt.
+   *
+   * @throws CardNotFoundException wie bei {@link #requireOnBoard}
+   */
+  @Transactional(readOnly = true)
+  public BoardItemView itemOnBoard(long userId, long cardId, long boardId) {
+    return item(karteAufBoard(userId, cardId, boardId));
   }
 
   /**
@@ -201,17 +218,22 @@ public class CardIngestService {
     grundlage.aktivitaet(
         cardId, userId, CardActivityType.UPDATED, "Karte bearbeitet", clock.instant());
     grundlage.publishChanged(saved.boardId(), ActivityType.UPDATED, cardId);
+    return item(saved);
+  }
+
+  /** Die Board-Projektion einer einzelnen Karte. */
+  private BoardItemView item(Card card) {
     return new BoardItemView(
-        saved.requireId(),
-        saved.number(),
-        saved.title(),
-        saved.description(),
-        saved.columnId(),
-        saved.positionInColumn(),
-        saved.type() == CardType.EPIC,
-        saved.externalKey(),
-        sicht.herkunftsnummer(saved),
-        statusName(saved));
+        card.requireId(),
+        card.number(),
+        card.title(),
+        card.description(),
+        card.columnId(),
+        card.positionInColumn(),
+        card.type() == CardType.EPIC,
+        card.externalKey(),
+        sicht.herkunftsnummer(card),
+        statusName(card));
   }
 
   /**

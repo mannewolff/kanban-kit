@@ -65,6 +65,9 @@ frontend/.stryker-tmp/
 # den Bereich, der ihn ausgeloest hat.
 frontend/reports/
 
+# Urteil je Prüfung aus scripts/ci-pruefung.mjs (Issue #2368) — der Build-Dienst lädt es als Artefakt hoch.
+/pruefergebnis/
+
 chain.sh
 check.sh
 checkrun.sh
@@ -75,3 +78,4 @@ runner.sh
 /update-all.sh
 /update.sh
 /pacer.sh
+/publish-run.sh

@@ -557,7 +557,7 @@ function Rahmen() {
   const handleLogout = async () => {
     try {
       await logout()
-      navigate('/login')
+      void navigate('/login')
     } catch (e) {
       notify(apiErrorMessage(e, t.RAHMEN.ABMELDEN_FEHLGESCHLAGEN), 'error')
     }
@@ -584,7 +584,7 @@ function Rahmen() {
       return
     }
     event.preventDefault()
-    navigate(pfad)
+    void navigate(pfad)
     setNavOffen(false)
   }
 
@@ -828,7 +828,7 @@ function Rahmen() {
                 <MenuItem
                   onClick={() => {
                     setKontoAnker(null)
-                    navigate('/profil')
+                    void navigate('/profil')
                   }}
                 >
                   <ListItemIcon>

@@ -2,9 +2,21 @@ name: CI
 
 on:
   push:
-    branches: [main, kit-pruefung]
+    branches: [main]
   pull_request:
 
+# Board-Zugang (Issue #2367, Plan #2363, E5, E6): `TBX_TOKEN` bekommt nur ein Push auf `main` und der
+# Release-PR `main` -> `production` aus diesem Repository. In jedem anderen Pull Request — Fork,
+# Aktualisierungs-Bot, Hotfix, beliebiger Zweig — laufen dieselben Treiber mit `PRUEFUNG_OHNE_BOARD`:
+# gleiche Schwellen, Liegezeit und Karten ausdruecklich ungeprueft. Die Bedingung steht ausgeschrieben
+# am Schritt und nicht in `env:` des Workflows, weil jeder fruehere Schritt ueber GITHUB_ENV eine
+# Umgebungsvariable umsetzen kann, auch Code aus dem Pull Request.
+#
+# Uebertragungszweige (E14): Auf `transfer/…` legt das Kit fertige, ungepruefte Karten ab, und es
+# uebertraegt nur, wenn kein Workflow darauf anspringt. Darum schliesst jeder Job sie als Quellzweig
+# aus, als reine Und-Bedingung, denn nur die liest das Kit. scripts/ci-ausloeser.test.mjs haelt
+# beides fest.
+#
 # Hotfix (Issue #1975): Ein Pull Request aus einem Zweig `hotfix/…` prueft in `backend` und
 # `mutation` verkuerzt mit `node .claude/kit/checks.mjs run --stage push --hotfix` statt voll. Die
 # Job-Namen bleiben, weil das Ruleset von `production` genau diese Namen verlangt
@@ -16,6 +28,7 @@ env:
 jobs:
   backend:
     name: Backend (mvn verify)
+    if: ${{ !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,12 +53,11 @@ jobs:
       - name: Abdeckungsprüfung (Gesamtstand, Liegezeit 7 Tage)
         if: env.HOTFIX != 'true'
         env:
-          TBX_TOKEN: ${{ secrets.KANBAN_KIT_TOKEN }}
+          TBX_TOKEN: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && secrets.KANBAN_KIT_TOKEN || '' }}
+          PRUEFUNG_OHNE_BOARD: ${{ github.event_name == 'pull_request' && !(github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}
         run: node scripts/abdeckungspruefung.mjs
       - name: Verkürzte Prüfung (Hotfix)
         if: env.HOTFIX == 'true'
-        env:
-          TBX_TOKEN: ${{ secrets.KANBAN_KIT_TOKEN }}
         run: node .claude/kit/checks.mjs run --stage push --hotfix
 
   # Mutationsprüfung (CLAUDE-java.md §5, Issue #1567): Der Treiber fährt den Backend-Vollauf mit PIT
@@ -55,6 +67,7 @@ jobs:
   # zum verify-Job; das Board-Token braucht der Treiber für Liegezeit und Überlebenden-Karten.
   mutation:
     name: Backend (PIT Mutation, Sperrschwelle 80 %)
+    if: ${{ !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -71,8 +84,21 @@ jobs:
       - name: Mutationsprüfung (Sperrschwelle 80 %, Liegezeit 7 Tage)
         if: env.HOTFIX != 'true'
         env:
-          TBX_TOKEN: ${{ secrets.KANBAN_KIT_TOKEN }}
+          TBX_TOKEN: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && secrets.KANBAN_KIT_TOKEN || '' }}
+          PRUEFUNG_OHNE_BOARD: ${{ github.event_name == 'pull_request' && !(github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}
         run: node scripts/mutationspruefung.mjs vollauf backend
+      # Das Gedaechtnis des Vollaufs (E11) nennt der Aenderungspruefung auf dem Pruefzweig die alten
+      # Luecken. Auch ein roter Vollauf schreibt es. Der Ordner ist versteckt, ohne
+      # `include-hidden-files` faende der Schritt nichts.
+      - name: Gedächtnis des Vollaufs ablegen
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutationsvollauf-backend
+          path: .claude/mutationsvollauf-backend.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 90
       # Fuer einen Hotfix entscheidet die verkuerzte Pruefung im Job `backend`, ob und was mutiert
       # wird; derselbe Aufruf hier liefe ein zweites Mal ueber denselben Stand.
       - name: Verkürzte Prüfung (Hotfix, im Job Backend)
@@ -81,6 +107,7 @@ jobs:
 
   frontend:
     name: Frontend (npm build)
+    if: ${{ !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -103,6 +130,7 @@ jobs:
   # Mutations- und Frontend-Job jede Woche mit, ohne dass sich Code geaendert hat.
   bezug:
     name: Bezugsquellen (anonym beziehbar)
+    if: ${{ !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -126,6 +154,7 @@ jobs:
   # damit derselbe Bauweg geprueft wird (Issue #1321).
   abbilder:
     name: Abbild bauen (${{ matrix.name }})
+    if: ${{ !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -158,6 +187,7 @@ jobs:
   # koppelte beide Jobs. Die Backend-Abhaengigkeiten kommen als CycloneDX-Stueckliste (E5, E6).
   sicherheit:
     name: Sicherheit
+    if: ${{ !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

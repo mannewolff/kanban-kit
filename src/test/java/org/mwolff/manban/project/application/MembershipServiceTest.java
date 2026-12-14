@@ -692,8 +692,8 @@ class MembershipServiceTest {
     // When
     service.changeRole(1L, 9L, 2L, neu);
 
-    // Then
-    verify(events, never()).publishEvent(any(Object.class));
+    // Then: MEMBER → VIEWER meldet nur den Wechsel auf Viewer (Issue #2318), keinen Rollenverlust.
+    verify(events, never()).publishEvent(any(MitgliedRolleVerlorenEvent.class));
   }
 
   @ParameterizedTest
@@ -731,6 +731,85 @@ class MembershipServiceTest {
 
     // When
     service.invite(1L, 9L, "guest@x.de", ProjectRole.MEMBER);
+
+    // Then
+    verify(events, never()).publishEvent(any(Object.class));
+  }
+
+  // --- Wechsel auf Viewer (Issue #2318, Plan #2310 E7) ------------------------
+
+  @ParameterizedTest
+  @EnumSource(
+      value = ProjectRole.class,
+      names = {"OWNER", "ADMIN", "MEMBER", "CUSTOMER"})
+  void changeRole_meldetDenWechselAufViewer(ProjectRole vorher) {
+    // Given
+    givenMitglied(vorher);
+
+    // When
+    service.changeRole(1L, 9L, 2L, ProjectRole.VIEWER);
+
+    // Then
+    verify(events).publishEvent(new MitgliedWirdViewerEvent(9L, 2L));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = ProjectRole.class,
+      names = {"OWNER", "ADMIN", "MEMBER", "CUSTOMER"})
+  void invite_meldetDenWechselAufViewer(ProjectRole vorher) {
+    // Given
+    givenEingeladenWird(vorher);
+
+    // When
+    service.invite(1L, 9L, "guest@x.de", ProjectRole.VIEWER);
+
+    // Then
+    verify(events).publishEvent(new MitgliedWirdViewerEvent(9L, 2L));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "VIEWER,VIEWER",
+    "VIEWER,MEMBER",
+    "ADMIN,MEMBER",
+    "OWNER,ADMIN",
+    "MEMBER,CUSTOMER",
+    "CUSTOMER,MEMBER"
+  })
+  void changeRole_meldetKeinenWechselAufViewer_ohneNeueRolleViewer(
+      ProjectRole vorher, ProjectRole neu) {
+    // Given
+    givenMitglied(vorher);
+
+    // When
+    service.changeRole(1L, 9L, 2L, neu);
+
+    // Then
+    verify(events, never()).publishEvent(any(MitgliedWirdViewerEvent.class));
+  }
+
+  @Test
+  void invite_meldetKeinenWechselAufViewer_beiNeuerMitgliedschaftAlsViewer() {
+    // Given: Wer neu dazukommt, stand nie auf der Liste.
+    when(memberships.findByProjectIdAndUserId(9L, 2L)).thenReturn(Optional.empty());
+    when(projects.findById(9L)).thenReturn(Optional.of(project()));
+    givenRegisteredUser(2L, "guest@x.de");
+
+    // When
+    service.invite(1L, 9L, "guest@x.de", ProjectRole.VIEWER);
+
+    // Then
+    verify(events, never()).publishEvent(any(Object.class));
+  }
+
+  @Test
+  void invite_meldetKeinenWechselAufViewer_wennSchonViewer() {
+    // Given
+    givenEingeladenWird(ProjectRole.VIEWER);
+
+    // When
+    service.invite(1L, 9L, "guest@x.de", ProjectRole.VIEWER);
 
     // Then
     verify(events, never()).publishEvent(any(Object.class));

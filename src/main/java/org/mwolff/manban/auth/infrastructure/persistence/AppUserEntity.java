@@ -52,6 +52,14 @@ class AppUserEntity {
   @Column(name = "color_scheme", nullable = false)
   private ColorScheme colorScheme;
 
+  /**
+   * Kennzeichen des technischen Kontos „Kit“ (Issue #2312, Plan #2310 E1). Nicht änderbar: Kein
+   * Speichern über JPA kann ein Konto nachträglich zum Kit-Konto machen oder es ihm nehmen;
+   * angelegt wird das Konto allein über {@link AppUserJpaRepository#insertSystemAccountIfAbsent}.
+   */
+  @Column(name = "system_account", nullable = false, updatable = false)
+  private boolean systemAccount;
+
   protected AppUserEntity() {
     // für JPA
   }
@@ -67,6 +75,7 @@ class AppUserEntity {
     this.approvedBy = u.approvedBy();
     this.disabledAt = u.disabledAt();
     this.colorScheme = u.colorScheme();
+    this.systemAccount = u.systemAccount();
   }
 
   @Nullable Long getId() {
@@ -103,5 +112,9 @@ class AppUserEntity {
 
   ColorScheme getColorScheme() {
     return colorScheme;
+  }
+
+  boolean isSystemAccount() {
+    return systemAccount;
   }
 }
