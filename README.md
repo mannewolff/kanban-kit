@@ -4,7 +4,7 @@
 
 Auf dem **Board** wird Arbeit beschrieben: Projekte, Boards mit konfigurierbaren Spalten, Karten
 mit Markdown, Vorhaben, Datei-Anhänge (Bild-/PDF-Vorschau) und eine rollenbasierte
-Rechteverwaltung (Projekt- und Plattform-Rollen).
+Rechteverwaltung (Projekt- und Plattform-Rollen) .
 
 Im **Leitstand** steht, was die KI daraus gemacht hat:
 
