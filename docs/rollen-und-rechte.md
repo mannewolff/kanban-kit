@@ -283,12 +283,14 @@ mit denen das Kit Einstellungen des Projekts meldet (`X-Kit-Strictness`, `X-Kit-
 bleiben bei ihm ohne Wirkung.
 
 Eine freigegebene Karte ist für ihn gesperrt, denn ihre Beschreibung ist der Auftrag, den das Kit
-ausführt. Findet die Prüfung zu derselben Datei später neue Stellen, legt sie dafür eine neue Karte im
-Backlog an.
+ausführt. Das gilt auch, wenn Freigabe und Ergänzung gleichzeitig eintreffen: Die zweite wartet auf die
+erste, und nach der Freigabe ändert dieser Zugang die Beschreibung nicht mehr. Findet die Prüfung zu
+derselben Datei später neue Stellen, legt sie dafür eine neue Karte im Backlog an.
 
 **Was die Grenze nicht leistet:** Ergänzen heißt, die Beschreibung einer Karte zu **ersetzen**. Wer den
-Klartext hat, kann also Prüfkarten im Backlog anlegen und überschreiben. Lies eine solche Karte, bevor du
-sie freigibst. Der Klartext gehört nur in das Secret `KANBAN_KIT_TOKEN`, siehe
+Klartext hat, kann also Prüfkarten im Backlog anlegen und überschreiben, auch noch unmittelbar
+vor deiner Freigabe. Lies eine solche Karte, bevor du sie freigibst, und zwar in dem Stand, den das Board
+gerade zeigt. Der Klartext gehört nur in das Secret `KANBAN_KIT_TOKEN`, siehe
 [GitHub-Actions-Secrets](deployment-hostinger.md#github-actions-secrets).
 
 ### Zugang der Desktop-App

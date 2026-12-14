@@ -178,10 +178,13 @@ final class CardServiceAufbau {
         actor,
         events,
         clock,
-        KEIN_FREMDES_BOARD);
+        KEIN_FREMDES_BOARD,
+        mock(KartenSperre.class));
   }
 
-  /** Wie die Signatur davor, mit eigener {@link BoardQuelle} (Issue #2161). */
+  /**
+   * Wie die Signatur davor, mit eigener {@link BoardQuelle} (Issue #2161) und {@link KartenSperre}.
+   */
   static CardIngestService ingestAusPorts(
       CardRepository cards,
       CardDependencyRepository dependencies,
@@ -193,7 +196,8 @@ final class CardServiceAufbau {
       ActorContext actor,
       ApplicationEventPublisher events,
       Clock clock,
-      BoardQuelle quelle) {
+      BoardQuelle quelle,
+      KartenSperre sperre) {
     Bausteine b =
         bausteine(
             cards,
@@ -216,7 +220,8 @@ final class CardServiceAufbau {
         b.grundlage(),
         b.sicht(),
         clock,
-        b.anbieter());
+        b.anbieter(),
+        sperre);
   }
 
   static EpicService epicAusPorts(

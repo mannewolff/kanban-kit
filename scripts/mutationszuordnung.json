@@ -101,6 +101,7 @@
   "src/test/java/org/mwolff/manban/kanbancompat/KanbanCompatDirectColumnIT.java": ["src/main/java/org/mwolff/manban/kanbancompat/application/KanbanCompatService.java"],
   "src/test/java/org/mwolff/manban/kanbancompat/KanbanCompatExternalKeyIT.java": ["src/main/java/org/mwolff/manban/kanbancompat/application/KanbanCompatService.java"],
   "src/test/java/org/mwolff/manban/kanbancompat/KanbanCompatExternalKeyReadIT.java": ["src/main/java/org/mwolff/manban/kanbancompat/application/KanbanCompatService.java"],
+  "src/test/java/org/mwolff/manban/kanbancompat/KanbanCompatFreigabeRaceIT.java": ["src/main/java/org/mwolff/manban/kanbancompat/application/KanbanCompatService.java", "src/main/java/org/mwolff/manban/card/infrastructure/persistence/CardRepositoryAdapter.java"],
   "src/test/java/org/mwolff/manban/kanbancompat/KanbanCompatGivenNumberIT.java": ["src/main/java/org/mwolff/manban/kanbancompat/application/KanbanCompatService.java"],
   "src/test/java/org/mwolff/manban/kanbancompat/KanbanCompatIT.java": ["src/main/java/org/mwolff/manban/kanbancompat/application/KanbanCompatService.java", "src/main/java/org/mwolff/manban/kanbancompat/web/KanbanCompatController.java"],
   "src/test/java/org/mwolff/manban/kanbancompat/KanbanCompatIdempotencyIT.java": ["src/main/java/org/mwolff/manban/kanbancompat/application/IdempotencyGuard.java", "src/main/java/org/mwolff/manban/kanbancompat/application/KanbanCompatService.java"],

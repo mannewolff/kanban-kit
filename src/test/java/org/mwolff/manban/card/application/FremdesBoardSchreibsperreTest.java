@@ -165,7 +165,8 @@ class FremdesBoardSchreibsperreTest {
         actor,
         events,
         clock,
-        quelle);
+        quelle,
+        mock(KartenSperre.class));
   }
 
   private CardArchiveService archiveService() {

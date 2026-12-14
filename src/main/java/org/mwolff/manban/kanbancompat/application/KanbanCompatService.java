@@ -385,7 +385,9 @@ public class KanbanCompatService {
    * antworten mit 404.
    *
    * <p>Der Zugang der Prüfung darf nur ergänzen (Issue #2366, Plan #2363 E8), und das nur an nicht
-   * freigegebenen Prüfkarten im Backlog (Issue #2382) — siehe {@link #pruefeNurErgaenzt}.
+   * freigegebenen Prüfkarten im Backlog (Issue #2382) — siehe {@link #pruefeNurErgaenzt}. Für ihn
+   * steht die Kartensperre vor dem ersten Lesen: Eine gleichzeitige Freigabe ist damit entweder
+   * schon sichtbar und weist ihn ab, oder sie wartet, bis sein Text feststeht (Issue #2425).
    *
    * @throws PruefZugangRegelException der Zugang der Prüfung schreibt mehr als die Beschreibung
    *     einer nicht freigegebenen Prüfkarte (403)
@@ -393,6 +395,9 @@ public class KanbanCompatService {
   @Transactional
   public Item update(KanbanPrincipal principal, long cardId, String title, @Nullable String body) {
     long boardId = requireBound(principal);
+    if (principal.pruefZugang()) {
+      ingest.sperreGegenFreigabe(cardId, boardId);
+    }
     ingest.requireOnBoard(principal.userId(), cardId, boardId);
     pruefeSchreibbar(boardId);
     if (principal.pruefZugang()) {

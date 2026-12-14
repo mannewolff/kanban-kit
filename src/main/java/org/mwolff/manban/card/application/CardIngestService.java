@@ -29,6 +29,10 @@ import org.springframework.transaction.annotation.Transactional;
  * {@code kanbancompat}-Ingest. Rechte über den {@link PermissionChecker} bzw. {@link
  * KartenGrundlage#requireCardOp}, Abhängigkeiten über {@link KartenAbhaengigkeiten}.
  */
+// PMD.CouplingBetweenObjects: Mit Issue #2425 kommt der Port KartenSperre dazu. Die Sperre gehört
+// neben den Board-Guard, weil der Ingest sie unmittelbar davor nimmt; ein eigener Dienst dafür
+// wäre eine weitere Fassade des Moduls mit einer einzigen durchgereichten Methode.
+@SuppressWarnings("PMD.CouplingBetweenObjects")
 @Service
 public class CardIngestService {
 
@@ -40,6 +44,7 @@ public class CardIngestService {
   private final KartenSicht sicht;
   private final Clock clock;
   private final Anbietersicht anbieter;
+  private final KartenSperre sperre;
 
   public CardIngestService(
       CardRepository cards,
@@ -49,7 +54,8 @@ public class CardIngestService {
       KartenGrundlage grundlage,
       KartenSicht sicht,
       Clock clock,
-      Anbietersicht anbieter) {
+      Anbietersicht anbieter,
+      KartenSperre sperre) {
     this.cards = cards;
     this.abhaengigkeiten = abhaengigkeiten;
     this.boardService = boardService;
@@ -58,6 +64,7 @@ public class CardIngestService {
     this.sicht = sicht;
     this.clock = clock;
     this.anbieter = anbieter;
+    this.sperre = sperre;
   }
 
   /**
@@ -154,6 +161,16 @@ public class CardIngestService {
     }
     anbieter.pruefeSichtbar(userId, card);
     return card;
+  }
+
+  /**
+   * Sperrt die Karte bis zum Ende der Transaktion gegen eine gleichzeitige Freigabe (Issue #2425) —
+   * aufzurufen vor dem ersten Lesen der Karte, siehe {@link KartenSperre#lockAgainstRelease}. Ob es
+   * die Karte auf dem Board gibt, prüft erst {@link #requireOnBoard}.
+   */
+  @Transactional
+  public void sperreGegenFreigabe(long cardId, long boardId) {
+    sperre.lockAgainstRelease(cardId, boardId);
   }
 
   /**

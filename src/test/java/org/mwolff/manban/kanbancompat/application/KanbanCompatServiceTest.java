@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -30,6 +31,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.InOrder;
 import org.mwolff.manban.accesstoken.application.KanbanPrincipal;
 import org.mwolff.manban.board.application.BoardNotFoundException;
 import org.mwolff.manban.board.application.BoardService;
@@ -1155,6 +1157,37 @@ class KanbanCompatServiceTest {
     when(ingest.updateContent(1L, 7L, "T", "neu")).thenReturn(ready);
 
     assertThat(service.update(bound(), 7L, "T", "neu").column()).isEqualTo("READY");
+  }
+
+  /**
+   * Issue #2425: Die Kartensperre steht vor dem ersten Lesen. Danach genommen, prüfte die Regel den
+   * Stand von vor einer gleichzeitigen Freigabe.
+   */
+  @Test
+  void update_mitPruefZugang_sperrtDieKarteVorDemLesen() {
+    BoardItemView bestand = bestandskarte(PRUEFKARTE, 100L, BACKLOG_KEY);
+    when(boardService.listColumns(BOARD)).thenReturn(standardColumns());
+    when(ingest.itemOnBoard(1L, 7L, BOARD)).thenReturn(bestand);
+    when(ingest.updateContent(1L, 7L, PRUEFKARTE, "neu")).thenReturn(bestand);
+
+    service.update(pruefung(), 7L, PRUEFKARTE, "neu");
+
+    InOrder reihenfolge = inOrder(ingest);
+    reihenfolge.verify(ingest).sperreGegenFreigabe(7L, BOARD);
+    reihenfolge.verify(ingest).requireOnBoard(1L, 7L, BOARD);
+    reihenfolge.verify(ingest).itemOnBoard(1L, 7L, BOARD);
+    reihenfolge.verify(ingest).updateContent(1L, 7L, PRUEFKARTE, "neu");
+  }
+
+  /** Issue #2425: Das gewöhnliche Token misst nicht an der Freigabe und braucht keine Sperre. */
+  @Test
+  void update_mitGewoehnlichemToken_sperrtNicht() {
+    when(boardService.listColumns(BOARD)).thenReturn(standardColumns());
+    when(ingest.updateContent(1L, 7L, "T", "neu")).thenReturn(item(7L, 100L, 42));
+
+    service.update(bound(), 7L, "T", "neu");
+
+    verify(ingest, never()).sperreGegenFreigabe(anyLong(), anyLong());
   }
 
   /** Eine fremde Karte endet mit 404, bevor die Regel etwas über sie verrät. */
