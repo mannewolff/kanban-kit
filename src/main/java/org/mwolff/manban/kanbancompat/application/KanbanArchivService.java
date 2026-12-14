@@ -198,8 +198,8 @@ public class KanbanArchivService {
       @Schema(description = "Titel der Karte.", example = "[Fachlich] Export als CSV") String title,
       @Schema(
               description =
-                  "Art der Karte: FACHLICH, PLAN, IDEE, TASK oder MENSCH nach dem Titel-Präfix,"
-                      + " ARBEITSPAKET ohne Präfix, VORHABEN für ein Vorhaben.",
+                  "Art der Karte: FACHLICH, PLAN, IDEE, INTAKE, TASK oder MENSCH nach dem"
+                      + " Titel-Präfix, ARBEITSPAKET ohne Präfix, VORHABEN für ein Vorhaben.",
               example = "FACHLICH")
           String kind,
       @Schema(

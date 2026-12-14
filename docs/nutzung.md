@@ -48,7 +48,7 @@
   „Backlog“, auch wenn sie aus Ready zurückkommt. Das gilt bei jedem Verschieben, Anlegen und
   Übertragen auf ein anderes Board und ersetzt einen von Hand gesetzten Status. Wer die Spalten
   umsortiert, ändert den Status liegender Karten nicht. Vorhaben und Karten mit `[Idee]`,
-  `[Fachlich]` oder `[Plan]` im Titel tragen keinen Status.
+  `[Fachlich]`, `[Plan]` oder `[Intake]` im Titel tragen keinen Status.
 - **Knopf `kit:nightrun` in Ready:** Führt das Board das Label `kit:nightrun`, trägt der Kopf der
   Spalte Ready neben Kartenzahl und Sortier-Symbol einen kleinen Knopf mit diesem Namen. Ein Druck
   setzt das Label ohne Rückfrage an alle Karten, die die Spalte gerade zeigt — bei aktivem Filter

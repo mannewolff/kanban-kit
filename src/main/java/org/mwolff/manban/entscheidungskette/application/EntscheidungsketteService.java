@@ -76,6 +76,9 @@ public class EntscheidungsketteService {
   /** Anfang des Namens eines Zugangs des Kits in der Kette (Plan #2310 E4). */
   static final String KIT_PRAEFIX = "Kit · ";
 
+  /** Arten, an denen es keine Kette gibt: Sie stehen vor ihr oder über ihr (Issue #2387). */
+  private static final Set<Art> OHNE_KETTE = Set.of(Art.IDEE, Art.INTAKE, Art.VORHABEN);
+
   private final CardService cards;
   private final PermissionChecker permissions;
   private final KartenKetteLeser leser;
@@ -107,8 +110,8 @@ public class EntscheidungsketteService {
   /**
    * Die Kette der Karte.
    *
-   * @return {@link EntscheidungsketteView#UNSICHTBAR} in einem Projekt ohne Kit, an einer Idee und
-   *     an einem Vorhaben
+   * @return {@link EntscheidungsketteView#UNSICHTBAR} in einem Projekt ohne Kit, an einer Idee, an
+   *     der Karte eines Stapels ({@code [Intake]}) und an einem Vorhaben
    * @throws CardNotFoundException wenn es die Karte nicht gibt, sie im Papierkorb liegt, der
    *     Aufrufer kein Mitglied ihres Projekts ist oder sie ihm verborgen ist — alles gleich, damit
    *     ein Fremder nichts über die Existenz erfährt
@@ -125,7 +128,7 @@ public class EntscheidungsketteService {
     KartenKette kette =
         ohneVerborgene(leser.lade(cardId), anbieter.verborgeneNummern(userId, projekt));
     Art art = Art.valueOf(kette.karte().art());
-    if (art == Art.IDEE || art == Art.VORHABEN || !arbeitetMitKit(projekt)) {
+    if (OHNE_KETTE.contains(art) || !arbeitetMitKit(projekt)) {
       return EntscheidungsketteView.UNSICHTBAR;
     }
     Map<Long, Boolean> kitKonten = new HashMap<>();

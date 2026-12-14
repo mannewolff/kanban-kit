@@ -213,7 +213,8 @@ class CardServiceStatusTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"[Idee] Einfall", "[Fachlich] Anforderung", "  [plan] Entwurf"})
+  @ValueSource(
+      strings = {"[Idee] Einfall", "[Fachlich] Anforderung", "  [plan] Entwurf", "[Intake] Audit"})
   void create_dokumentkarte_bekommtKeinenStatus(String titel) {
     stubAnlegen("Ready");
 
@@ -327,6 +328,41 @@ class CardServiceStatusTest {
 
     assertThat(gespeichert().status()).isNull();
     assertThat(gespeichert().movedToDoneAt()).isEqualTo(FIXED);
+  }
+
+  /** Die Karte eines Stapels wandert über die Spalte, nicht über einen Status (Issue #2387). */
+  @Test
+  void move_intakeKarte_nachInReview_bleibtOhneStatusUndUnerledigt() {
+    when(cards.findById(1L)).thenReturn(Optional.of(paket(1L, 20L, "[Intake] Audit", null, null)));
+    when(boardService.requireColumn(21L, BOARD)).thenReturn(column(21L, "In Review", 3));
+
+    moveService.move(1L, 1L, 21L, 0);
+
+    verify(cards).move(1L, 21L, 0);
+    assertThat(gespeichert().status()).isNull();
+    assertThat(gespeichert().movedToDoneAt()).isNull();
+  }
+
+  @Test
+  void move_intakeKarte_nachDone_bleibtOhneStatusUndGiltAlsErledigt() {
+    when(cards.findById(1L)).thenReturn(Optional.of(paket(1L, 20L, "[Intake] Audit", null, null)));
+    when(boardService.requireColumn(22L, BOARD)).thenReturn(column(22L, "Done", 4));
+
+    moveService.move(1L, 1L, 22L, 0);
+
+    verify(cards).move(1L, 22L, 0);
+    assertThat(gespeichert().status()).isNull();
+    assertThat(gespeichert().movedToDoneAt()).isEqualTo(FIXED);
+  }
+
+  @Test
+  void setStatus_intakeKarte_wirdAbgewiesen() {
+    when(cards.findById(5L)).thenReturn(Optional.of(paket(5L, 20L, "[Intake] Audit", null, null)));
+
+    assertThatThrownBy(() -> moveService.setStatus(1L, 5L, "IN_REVIEW"))
+        .isInstanceOf(InvalidStatusException.class)
+        .hasMessageContaining("keinen eigenen Status");
+    verify(cards, never()).save(any());
   }
 
   @Test

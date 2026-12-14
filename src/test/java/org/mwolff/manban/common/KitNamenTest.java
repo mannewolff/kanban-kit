@@ -312,7 +312,9 @@ class KitNamenTest {
         "[HUMAN] x | MENSCH",
         "[plan] x | PLAN",
         "[TASK] x | TASK",
-        "[Task]ohne Leerraum | TASK"
+        "[Task]ohne Leerraum | TASK",
+        "[Intake] Audit vom 13.12. | INTAKE",
+        "[intake] x | INTAKE"
       })
   void artAusTitel_erkenntDasPraefixInBeliebigerSchreibung(String titel, Art art) {
     assertThat(KitNamen.artAusTitel(titel)).contains(art);
@@ -322,6 +324,7 @@ class KitNamenTest {
   void artAusTitel_erlaubtFuehrendenLeerraum() {
     assertThat(KitNamen.artAusTitel("  \t[Requirement] x")).contains(Art.FACHLICH);
     assertThat(KitNamen.artAusTitel("\n[Plan] x")).contains(Art.PLAN);
+    assertThat(KitNamen.artAusTitel("  [Intake] x")).contains(Art.INTAKE);
   }
 
   @ParameterizedTest
@@ -346,8 +349,15 @@ class KitNamenTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"FACHLICH, true", "IDEE, true", "PLAN, true", "MENSCH, false", "TASK, false"})
-  void istDokument_nurDieDreiDokumentarten(Art art, boolean dokument) {
+  @CsvSource({
+    "FACHLICH, true",
+    "IDEE, true",
+    "INTAKE, true",
+    "PLAN, true",
+    "MENSCH, false",
+    "TASK, false"
+  })
+  void istDokument_nurDieVierDokumentarten(Art art, boolean dokument) {
     assertThat(art.istDokument()).isEqualTo(dokument);
   }
 
@@ -357,6 +367,7 @@ class KitNamenTest {
         .containsExactly(
             Map.entry(Art.FACHLICH, List.of("[Fachlich]", "[Requirement]")),
             Map.entry(Art.IDEE, List.of("[Idee]", "[Idea]")),
+            Map.entry(Art.INTAKE, List.of("[Intake]")),
             Map.entry(Art.MENSCH, List.of("[Mensch]", "[Human]")),
             Map.entry(Art.PLAN, List.of("[Plan]")),
             Map.entry(Art.TASK, List.of("[Task]")));

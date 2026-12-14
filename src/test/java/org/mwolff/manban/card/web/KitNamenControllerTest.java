@@ -70,7 +70,7 @@ class KitNamenControllerTest {
     // Then
     assertThat(antwort.titelPraefixe())
         .extracting(ArtView::art)
-        .containsExactly("FACHLICH", "IDEE", "MENSCH", "PLAN", "TASK");
+        .containsExactly("FACHLICH", "IDEE", "INTAKE", "MENSCH", "PLAN", "TASK");
     assertThat(antwort.titelPraefixe().getFirst().namen())
         .containsExactly("[Fachlich]", "[Requirement]");
     assertThat(antwort.titelPraefixe())
@@ -78,6 +78,12 @@ class KitNamenControllerTest {
             a ->
                 assertThat(a.namen())
                     .isEqualTo(KitNamen.titelPraefixe().get(Art.valueOf(a.art()))));
+  }
+
+  @Test
+  void titelPraefixe_nennenIntakeMitEinemNamen() {
+    // Then
+    assertThat(antwort.titelPraefixe()).contains(new ArtView("INTAKE", List.of("[Intake]")));
   }
 
   @Test

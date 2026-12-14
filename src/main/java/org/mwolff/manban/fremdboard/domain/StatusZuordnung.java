@@ -32,7 +32,7 @@ public final class StatusZuordnung {
     this.labels = labels;
   }
 
-  /** Ob eine Karte dieses Titels einen Status trägt: alles außer Idee, Anforderung und Plan. */
+  /** Ob eine Karte dieses Titels einen Status trägt: alles außer den Dokumentarten. */
   public static boolean statusfaehig(String titel) {
     return KitNamen.artAusTitel(titel).filter(Art::istDokument).isEmpty();
   }

@@ -77,6 +77,7 @@ export const de = {
   KARTENART: {
     FACHLICH: 'Fachliche Anforderung',
     IDEE: 'Idee',
+    INTAKE: 'Intake',
     MENSCH: 'Mensch',
     PLAN: 'Plan',
     TASK: 'Task',

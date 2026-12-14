@@ -13,7 +13,8 @@ import type { Woerterbuch } from './de'
  * - „Karte“ → „Card“
  * - Rollen VIEWER, MEMBER, ADMIN, OWNER bleiben unverändert.
  *
- * Kartenarten (A11): FACHLICH „Requirement“, IDEE „Idea“, MENSCH „Human“, PLAN „Plan“, TASK „Task“.
+ * Kartenarten (A11): FACHLICH „Requirement“, IDEE „Idea“, INTAKE „Intake“, MENSCH „Human“,
+ * PLAN „Plan“, TASK „Task“.
  */
 /** Die Namen der Stufen einer Kette — Wegleiste und Zustandssatz teilen sie (Plan #1882 E4). */
 const STUFENNAMEN: Woerterbuch['NACHTLAUF_LAGE']['STUFE'] = {
@@ -72,6 +73,7 @@ export const en: Woerterbuch = {
   KARTENART: {
     FACHLICH: 'Requirement',
     IDEE: 'Idea',
+    INTAKE: 'Intake',
     MENSCH: 'Human',
     PLAN: 'Plan',
     TASK: 'Task',

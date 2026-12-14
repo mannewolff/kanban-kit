@@ -59,6 +59,7 @@ public record KettenEingabe(
     FACHLICH,
     PLAN,
     IDEE,
+    INTAKE,
     TASK,
     MENSCH,
     ARBEITSPAKET,

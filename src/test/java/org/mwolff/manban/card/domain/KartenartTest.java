@@ -16,7 +16,8 @@ class KartenartTest {
     "'[Plan] Archiv lesen', PLAN",
     "'[Idee] Archiv lesen', IDEE",
     "'[Task] Archiv lesen', TASK",
-    "'[Mensch] Token anlegen', MENSCH"
+    "'[Mensch] Token anlegen', MENSCH",
+    "'[Intake] Audit vom 13.12.', INTAKE"
   })
   void praefix_bestimmtDieArt(String titel, Kartenart erwartet) {
     assertThat(Kartenart.von(CardType.CARD, titel)).isEqualTo(erwartet);
@@ -28,7 +29,10 @@ class KartenartTest {
     "'[plan] leise', PLAN",
     "'[iDeE] gemischt', IDEE",
     "'[TASK] laut', TASK",
-    "'[mensch] leise', MENSCH"
+    "'[mensch] leise', MENSCH",
+    "'[intake] leise', INTAKE",
+    "'[INTAKE] laut', INTAKE",
+    "'[iNtAkE] gemischt', INTAKE"
   })
   void praefix_ohneRuecksichtAufGrossUndKleinschreibung(String titel, Kartenart erwartet) {
     assertThat(Kartenart.von(CardType.CARD, titel)).isEqualTo(erwartet);

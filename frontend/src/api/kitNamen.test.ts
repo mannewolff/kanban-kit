@@ -13,6 +13,7 @@ const DATEN: KitNamen = {
   titelPraefixe: [
     { art: 'FACHLICH', namen: ['[Fachlich]', '[Requirement]'] },
     { art: 'IDEE', namen: ['[Idee]', '[Idea]'] },
+    { art: 'INTAKE', namen: ['[Intake]'] },
     { art: 'MENSCH', namen: ['[Mensch]', '[Human]'] },
     { art: 'PLAN', namen: ['[Plan]'] },
     { art: 'TASK', namen: ['[Task]'] },
@@ -248,6 +249,8 @@ describe('artAusTitel', () => {
     ['[Human] Schritt', 'MENSCH'],
     ['[Plan] Umbau', 'PLAN'],
     ['[Task] Kleinkram', 'TASK'],
+    ['[Intake] Audit vom 13.12.', 'INTAKE'],
+    ['  [intake] klein', 'INTAKE'],
     ['   [human] mit Leerraum', 'MENSCH'],
     ['\t[IDEE] groß', 'IDEE'],
   ])('%s → %s', async (titel, art) => {

@@ -99,17 +99,20 @@ public final class KitNamen {
   public enum Art {
     FACHLICH,
     IDEE,
+    /** Karte eines Stapels, an der die Aufgaben aus {@code /intake} hängen (Issue #2387). */
+    INTAKE,
     MENSCH,
     PLAN,
     TASK;
 
     /**
-     * Ob die Art eines der drei Dokumente ist (Plan #1294 E3): Idee, fachliche Anforderung, Plan.
-     * Menschenkarte und Task sind Arbeitspakete (E4). Einzige Liste dieser Arten, damit {@code
-     * card} und {@code fremdboard} dieselbe Statusregel lesen (Issue #2158).
+     * Ob die Art eines der vier Dokumente ist (Plan #1294 E3, Issue #2387): Idee, fachliche
+     * Anforderung, Plan und die Karte eines Stapels. Menschenkarte und Task sind Arbeitspakete
+     * (E4). Einzige Liste dieser Arten, damit {@code card} und {@code fremdboard} dieselbe
+     * Statusregel lesen (Issue #2158).
      */
     public boolean istDokument() {
-      return this == FACHLICH || this == IDEE || this == PLAN;
+      return this == FACHLICH || this == IDEE || this == INTAKE || this == PLAN;
     }
   }
 
@@ -265,6 +268,7 @@ public final class KitNamen {
     Map<Art, List<String>> praefixe = new EnumMap<>(Art.class);
     praefixe.put(Art.FACHLICH, List.of("[Fachlich]", "[Requirement]"));
     praefixe.put(Art.IDEE, List.of("[Idee]", "[Idea]"));
+    praefixe.put(Art.INTAKE, List.of("[Intake]"));
     praefixe.put(Art.MENSCH, List.of("[Mensch]", "[Human]"));
     praefixe.put(Art.PLAN, List.of("[Plan]"));
     praefixe.put(Art.TASK, List.of("[Task]"));

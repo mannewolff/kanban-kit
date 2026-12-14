@@ -830,8 +830,8 @@ class KanbanCompatController {
           @Nullable String q,
       @Parameter(
               description =
-                  "Art der Karte, mehrfach erlaubt (ODER): FACHLICH, PLAN, IDEE, TASK, MENSCH,"
-                      + " ARBEITSPAKET oder VORHABEN. Fehlt der Parameter, zählt jede Art.",
+                  "Art der Karte, mehrfach erlaubt (ODER): FACHLICH, PLAN, IDEE, INTAKE, TASK,"
+                      + " MENSCH, ARBEITSPAKET oder VORHABEN. Fehlt der Parameter, zählt jede Art.",
               example = "FACHLICH")
           @RequestParam(name = "kind", required = false)
           @Nullable List<String> kind,

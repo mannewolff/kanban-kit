@@ -157,6 +157,38 @@ class EntscheidungsketteServiceTest {
     verify(comments, never()).kettenKommentare(anyLong(), anyLong(), anyCollection());
   }
 
+  /** Die Karte eines Stapels hat keine Kette; ihre Art ist der Rechnung bekannt (Issue #2387). */
+  @Test
+  void anEinerIntakeKarteGibtEsKeinenAbschnitt() {
+    when(leser.lade(98L)).thenReturn(kette(karte(98, 98, "[Intake] Audit", "INTAKE")));
+
+    assertThat(service.kette(NUTZER, 98L)).isEqualTo(EntscheidungsketteView.UNSICHTBAR);
+    verify(comments, never()).kettenKommentare(anyLong(), anyLong(), anyCollection());
+  }
+
+  /** Als Vorfahr eines Pakets wird sie übergangen, statt die Kette scheitern zu lassen. */
+  @Test
+  void eineIntakeKarteAlsVorfahrLaesstDieKetteDesPaketsStehen() {
+    KettenKarte paket = karte(PAKET, 30, "Paket", "ARBEITSPAKET");
+    KettenKarte stapel = karte(98, 98, "[Intake] Audit", "INTAKE");
+    when(leser.lade(PAKET))
+        .thenReturn(
+            new KartenKette(
+                paket,
+                List.of(new KettenGlied(GliedZustand.VORHANDEN, 98, stapel)),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of()));
+
+    EntscheidungsketteView sicht = service.kette(NUTZER, PAKET);
+
+    assertThat(sicht.sichtbar()).isTrue();
+    assertThat(glieder(sicht, Dokumentart.PLAN, Gliedart.HERKUNFT))
+        .extracting(g -> g.quelle().nummer(), GliedView::zustand)
+        .containsExactly(tuple(null, Zustand.NICHT_ERFASST));
+  }
+
   /**
    * Alle Karten der Kette im Bestand liefern ihre Kommentare; eine Karte im Papierkorb nicht. Die
    * Einstellung zur Prüfung vor Ready geht in die Rechnung ein.

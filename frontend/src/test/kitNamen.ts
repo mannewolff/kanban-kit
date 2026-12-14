@@ -42,6 +42,7 @@ export const KIT_NAMEN: KitNamen = {
   titelPraefixe: [
     { art: 'FACHLICH', namen: ['[Fachlich]', '[Requirement]'] },
     { art: 'IDEE', namen: ['[Idee]', '[Idea]'] },
+    { art: 'INTAKE', namen: ['[Intake]'] },
     { art: 'MENSCH', namen: ['[Mensch]', '[Human]'] },
     { art: 'PLAN', namen: ['[Plan]'] },
     { art: 'TASK', namen: ['[Task]'] },
