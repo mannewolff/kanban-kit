@@ -19,7 +19,9 @@
  * 2. Aus den Artefakten kommen nur Daten. Sie koennen von einer manipulierten Abhaengigkeit stammen,
  *    darum geht nichts ungeprueft ans Board: Jede Stelle nennt eine versionierte Quelldatei der
  *    geprueften Seite, Text ist einzeilig und begrenzt, und ein Eintrag wird aus den geprueften
- *    Feldern neu gebaut. Passt etwas nicht, ist die Pruefung rot und schreibt keine Karte.
+ *    Feldern neu gebaut. Passt etwas nicht, ist die Pruefung rot und schreibt keine Karte. Freien
+ *    Text uebernimmt keine Karte: Die Ersetzung einer Mutationsstelle wird durch `ERSETZUNG_FEST`
+ *    ersetzt (Issue #2427), die einer Abdeckungsluecke muss einer der beiden festen Wortlaute sein.
  * 3. Das Urteil ist dasselbe wie lokal: Liegezeit und Karten laufen ueber die Funktionen der beiden
  *    Treiber. Eine ueberfaellige Karte und ein Board-Fehler sind rot.
  *
@@ -55,6 +57,13 @@ import {
 /** Die Pruefungen, die ci.yml einzeln uebergibt, unter dem Wort der Kommandozeile. */
 const EINZELN = new Map(PRUEFUNGEN.filter((p) => ['abdeckung', 'vollauf'].includes(p.art)).map((p) => [p.art, p]));
 
+/**
+ * Was eine Stelle der Mutationspruefung an Stelle der gemeldeten Ersetzung traegt (Issue #2427). Die
+ * Ersetzung ist freier Text aus PIT oder Stryker und damit aus dem Lauf fremden Codes; auf der Karte
+ * stuende sie unter „Aufgabe“ und ginge nach der Freigabe als Auftrag an ein Sprachmodell.
+ */
+export const ERSETZUNG_FEST = 'Ersetzung nicht übernommen (Text aus dem Build-Dienst)';
+
 const STELLEN_HOECHSTENS = 5000;
 const ERSETZUNG_LAENGE = 2000;
 const QUELLORDNER = { backend: 'src/main/java/', frontend: 'frontend/src/' };
@@ -86,8 +95,10 @@ function stellePruefen(stelle, nr, { pruefung, bestand }) {
   verlangen(ersetzung.length <= ERSETZUNG_LAENGE, `${wo} hat eine Ersetzung über ${ERSETZUNG_LAENGE} Zeichen`);
   if (pruefung.art === 'abdeckung') {
     verlangen(LUECKEN.get(mutator) === ersetzung, `${wo} nennt keine Abdeckungslücke`);
+    return { datei, zeile, mutator, ersetzung };
   }
-  return { datei, zeile, mutator, ersetzung };
+  // Nur Gepruefte und Festes: Die gemeldete Ersetzung wird nicht weitergegeben (Issue #2427).
+  return { datei, zeile, mutator, ersetzung: ERSETZUNG_FEST };
 }
 
 function stellenPruefen(stellen, rahmen) {
