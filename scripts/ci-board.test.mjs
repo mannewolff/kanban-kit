@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { ERSETZUNG_FEST, ausfallHuelle, laufen } from './ci-board.mjs';
-import { kartenBody } from './mutationskarten.mjs';
+import { ausfuehren, kartenBody } from './mutationskarten.mjs';
 import { ABDECKUNG_PFAD, MUTATION_PFAD, PRUEFUNGEN, laufen as abholen } from './ci-ergebnisse.mjs';
 import { BERICHT_KOPF, ERGEBNIS_PFAD, JOBS, ergebnisSchreiben, jobPruefungen } from './ci-pruefung.mjs';
 import { BOARD_AUSFALL_ZUSATZ } from './mutationspruefung.mjs';
@@ -276,6 +276,66 @@ test('ausfallHuelle: eine eigene Frist gilt, und nur boardAusfall: true sperrt w
   assert.deepEqual(zweite('a'), { ok: true });
   uhr = 22;
   assert.equal(zweite('b').boardAusfall, true);
+});
+
+test('ausfallHuelle: jeder Auftrag bekommt die gemeinsame Frist als absoluten Zeitpunkt (Issue #2443)', () => {
+  let uhr = 1000;
+  const rahmen = [];
+  const huelle = ausfallHuelle((a, r) => { rahmen.push(r); return { ok: a }; }, { jetzt: () => uhr, fristMs: 50 });
+  huelle('a');
+  uhr = 1040;
+  huelle('b');
+  assert.deepEqual(rahmen, [{ frist: 1050 }, { frist: 1050 }]);
+});
+
+/**
+ * Ein langsames Board (Issue #2443): Jede Anfrage braucht 20 Sekunden und scheitert zehnmal mit 503, bevor
+ * sie gelingt. Eine Zeitgrenze unter 20 Sekunden bricht den Versuch an ihr ab. Die Uhr ist eingespeist.
+ */
+function langsamesBoard() {
+  let t = JETZT;
+  let grenze = Infinity;
+  const versuche = new Map();
+  const uhr = {
+    jetzt: () => t,
+    schlaf: async (ms) => { t += ms; },
+    zufall: () => 0,
+    melde: () => {},
+    zeitgrenze: (ms) => { grenze = ms; return undefined; },
+  };
+  const fetchImpl = async (url) => {
+    const dauer = Math.min(20_000, grenze);
+    grenze = Infinity;
+    t += dauer;
+    if (dauer < 20_000) throw new DOMException('timed out', 'TimeoutError');
+    const pfad = new URL(url).pathname;
+    versuche.set(pfad, (versuche.get(pfad) ?? 0) + 1);
+    if (versuche.get(pfad) <= 10) return new Response('{}', { status: 503 });
+    const body = pfad === '/api/kanban/items'
+      ? { BACKLOG: [1, 2].map((id) => ({ id, number: id, title: `Mutations-Überlebende in ${JAVA}`, type: 'card' })) }
+      : [{ type: 'CREATED', createdAt: '2026-12-13T00:00:00Z' }];
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  return { uhr, fetchImpl, zeit: () => t };
+}
+
+test('ausfallHuelle: ein laufender Auftrag endet spätestens mit der Gesamtfrist, nicht erst nach seinen Anfragen (Issue #2443)', async (t) => {
+  const login = mkdtempSync(join(tmpdir(), 'ci-board-login-'));
+  t.after(() => rmSync(login, { recursive: true, force: true }));
+  writeFileSync(join(login, 'config.json'), JSON.stringify({ host: 'https://board.test' }));
+  const board = langsamesBoard();
+  const karten = (auftrag, rahmen) => ausfuehren(JSON.stringify({ ...auftrag, ...rahmen }), {
+    env: { TBX_TOKEN: 'tk_test', TBX_BUDGET_MS: '300000' }, baseDir: login, projektDir: login,
+    fetchImpl: board.fetchImpl, uhr: board.uhr, jetzt: new Date(JETZT),
+  });
+  const huelle = ausfallHuelle(karten, { jetzt: board.uhr.jetzt });
+
+  const { code, ausgabe } = await huelle({ auftrag: 'liegezeit', tage: 7 });
+
+  assert.ok(board.zeit() - JETZT <= 360_000, `verstrichen: ${(board.zeit() - JETZT) / 1000} s`);
+  assert.equal(code, 1);
+  assert.equal(ausgabe.boardAusfall, true);
+  assert.match(ausgabe.fehler, /Gesamtfrist/);
 });
 
 test('eine rote Prüfung bekommt keine Karte und hier keine zweite Ursache, die anderen schreiben', (t) => {

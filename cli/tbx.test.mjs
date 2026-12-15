@@ -28,6 +28,7 @@ import {
   resolveIsMainModule,
   RUECKMELDUNG,
   BUDGET_MS,
+  GESAMTFRIST_ERREICHT,
   budgetMs,
   versuchMs,
   UEBERLAST_TYPE,
@@ -800,6 +801,34 @@ test('Budget: ohne TBX_BUDGET_MS endet derselbe Zeitablauf nach 30 Sekunden', as
   );
   assert.ok(uhr.zeit() <= 30_000 + 10_000, `verstrichen: ${uhr.zeit()}`);
   assert.match(zeilen[0], /\(Frist 30 s\)/);
+});
+
+test('Gesamtfrist: ist sie vor einem Versuch erreicht, geht keine Anfrage ab (Issue #2443)', async () => {
+  const uhr = fakeUhr();
+  const fetchImpl = haengendesFetch(uhr, 1);
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', {}, fetchImpl, { uhr, env: {}, frist: 0 }),
+    (e) => e instanceof CliError && e.boardAusfall === true && e.rueckmeldung === RUECKMELDUNG.NICHT_AUSGEFUEHRT
+      && e.message.includes(GESAMTFRIST_ERREICHT),
+  );
+  assert.equal(fetchImpl.aufrufe.length, 0);
+});
+
+test('Gesamtfrist: kein Versuch dauert über sie hinaus, und die Meldung nennt sie (Issue #2443)', async () => {
+  const uhr = fakeUhr();
+  const grenzen = [];
+  uhr.zeitgrenze = (ms) => { grenzen.push(ms); return undefined; };
+  const fetchImpl = async () => {
+    uhr.vor(grenzen.at(-1));
+    throw new DOMException('timed out', 'TimeoutError');
+  };
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', {}, fetchImpl, { uhr, env: { TBX_BUDGET_MS: '300000' }, frist: 45_000 }),
+    (e) => e instanceof CliError && e.boardAusfall === true && e.message.includes(GESAMTFRIST_ERREICHT),
+  );
+  assert.equal(grenzen[0], 30_000);
+  assert.ok(grenzen.at(-1) < 30_000, `Grenzen: ${grenzen.join(', ')}`);
+  assert.equal(uhr.zeit(), 45_000);
 });
 
 test('Board-Ausfall: dauerhaftes 503 wirft mit ausfallWerfen, ohne kommt die Antwort wie bisher', async () => {

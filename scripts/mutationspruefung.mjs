@@ -1490,13 +1490,14 @@ const TBX_ZEILE = 'tbx: ';
  * Die Zeilen seiner Fehlerausgabe, die mit `tbx: ` beginnen, gehen an `melden` (Vorgabe: die eigene
  * Fehlerausgabe), bei Erfolg wie bei Fehler — so stehen die Wiederholungen eines Board-Aufrufs auch
  * im Protokoll des Build-Diensts (Plan #2434, E5). Die Fehlerausgabe selbst bleibt fuer die
- * Fehlermeldung von `kartenAntwort` unveraendert.
+ * Fehlermeldung von `kartenAntwort` unveraendert. Eine `frist` im zweiten Argument geht als Feld
+ * des Auftrags mit (Issue #2443).
  */
 export function kartenProzess(wurzel, melden = (zeile) => process.stderr.write(`${zeile}\n`)) {
-  return (auftrag) => {
+  return (auftrag, { frist } = {}) => {
     const res = spawnSync(process.execPath, [join(wurzel, 'scripts', 'mutationskarten.mjs')], {
       cwd: wurzel,
-      input: JSON.stringify(auftrag),
+      input: JSON.stringify(frist === undefined ? auftrag : { ...auftrag, frist }),
       encoding: 'utf-8',
     });
     for (const zeile of String(res?.stderr ?? '').split('\n')) {

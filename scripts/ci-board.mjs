@@ -168,8 +168,11 @@ const GESAMTFRIST_MS = 360_000;
  * Umhuellt das Kartenmodul (Plan #2434, E3): Hat ein Auftrag mit `boardAusfall: true` geendet (E10) oder
  * ist seit dem ersten Auftrag des Laufs mehr als `fristMs` vergangen, beantwortet sie jeden weiteren
  * Auftrag sofort als Board-Ausfall, ohne das Board zu fragen. Gemessen wird die verstrichene Zeit mit
- * der eingespeisten Uhr vor jedem Auftrag; ohne Ausfall braucht ein Auftrag Sekunden, die Zeit ist also
- * praktisch die Wartezeit auf das Board. Sonst warteten bis zu sechs Auftraege je ihr volles Budget.
+ * der eingespeisten Uhr vor jedem Auftrag. Sonst warteten bis zu sechs Auftraege je ihr volles Budget.
+ *
+ * Auch ein laufender Auftrag endet mit der Frist (Issue #2443): Er bekommt ihr Ende als `{ frist }` im
+ * zweiten Argument, und das Kartenmodul reicht es bis zu jeder Board-Anfrage durch. Sonst bekaeme jede
+ * seiner Anfragen ein eigenes volles Budget, und ein einziger Auftrag ueberschritte die Frist um Minuten.
  */
 export function ausfallHuelle(karten, { jetzt = Date.now, fristMs = GESAMTFRIST_MS } = {}) {
   let beginn = null;
@@ -186,7 +189,7 @@ export function ausfallHuelle(karten, { jetzt = Date.now, fristMs = GESAMTFRIST_
         boardAusfall: true,
       };
     }
-    const antwort = karten(auftrag);
+    const antwort = karten(auftrag, { frist: beginn + fristMs });
     ausgefallen = antwort?.boardAusfall === true;
     return antwort;
   };

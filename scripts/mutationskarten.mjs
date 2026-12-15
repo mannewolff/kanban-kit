@@ -11,6 +11,8 @@
  *     → {"ueberfaellig":[{"nummer","titel","angelegt"}]}
  *   {"auftrag":"schreiben"[, "pruefung":"mutation"|"abdeckung"],"herkunft":"…","stellen":[{"datei","zeile","mutator","ersetzung"}]}
  *     → {"karten":[{"pfad","art":"neu"|"ergaenzt","nummer","neueStellen"}]}
+ * Beide nehmen ein optionales `"frist"`: den Zeitpunkt in Millisekunden seit 1970, bis zu dem alle
+ * Board-Anfragen des Auftrags zusammen enden (Issue #2443); danach endet er als Board-Ausfall.
  * Ohne `pruefung` gilt `mutation`. Eine Stelle der Abdeckung traegt als `mutator` `Zeile` oder
  * `Zweig` und als `ersetzung` `nicht gedeckt` bzw. `nicht vollständig gedeckt`, ohne Zahlen, weil
  * der Dublettenschluessel den Text enthaelt.
@@ -171,10 +173,10 @@ export function ueberfaellig({ angelegt, jetzt, tage }) {
 /**
  * Ein Board-Aufruf. `ausfallWerfen` laesst `tokenFetch` auch nach einer 5xx- oder Ueberlast-Antwort,
  * die bis zum Ende des Budgets blieb, mit dem Merkmal `boardAusfall` werfen (Plan #2434, E10);
- * `uhr` und `env` sind injizierbar wie dort.
+ * `uhr` und `env` sind injizierbar wie dort. `frist` ist die Gesamtfrist des Auftrags (Issue #2443).
  */
-async function aufruf({ host, token, fetchImpl, uhr, env }, pfad, options = {}) {
-  const res = await tokenFetch(host, token, pfad, options, fetchImpl, { uhr, env, ausfallWerfen: true });
+async function aufruf({ host, token, fetchImpl, uhr, env, frist }, pfad, options = {}) {
+  const res = await tokenFetch(host, token, pfad, options, fetchImpl, { uhr, env, frist, ausfallWerfen: true });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     const method = (options.method || 'GET').toUpperCase();
@@ -378,7 +380,9 @@ export function zugangLesen({ env = process.env, baseDir, projektDir = process.c
 export async function ausfuehren(eingabe, { env = process.env, baseDir, projektDir, fetchImpl = fetch, jetzt = new Date(), uhr } = {}) {
   try {
     const auftrag = JSON.parse(eingabe);
-    const zugang = { ...zugangLesen({ env, baseDir, projektDir }), fetchImpl, uhr, env };
+    // Die Gesamtfrist des Aufrufers gilt fuer alle Board-Anfragen des Auftrags zusammen (Issue #2443).
+    const frist = Number.isFinite(auftrag?.frist) ? auftrag.frist : undefined;
+    const zugang = { ...zugangLesen({ env, baseDir, projektDir }), fetchImpl, uhr, env, frist };
     if (auftrag?.auftrag === 'liegezeit') {
       return { code: 0, ausgabe: await liegezeit({ ...zugang, jetzt, tage: auftrag.tage ?? LIEGEZEIT_TAGE, pruefung: auftrag.pruefung }) };
     }

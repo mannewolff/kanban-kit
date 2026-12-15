@@ -219,6 +219,8 @@ const VERSUCH_MS = 10_000;
 const VERSUCH_LANG_MS = 30_000;
 /** Ab diesem Budget gilt die lange Zeitgrenze je Versuch — wie TOOLBOX_BUDGET_NACHT_MS im Zwilling. */
 const VERSUCH_LANG_AB_MS = 120_000;
+/** Was eine Meldung anhaengt, die an der Gesamtfrist des Aufrufers endet (`umgebung.frist`, Issue #2443). */
+export const GESAMTFRIST_ERREICHT = 'Gesamtfrist des Laufs erreicht, nicht erneut gefragt';
 /** Vorgabe fuer das Gesamtbudget einer Wiederholschleife (einstellbar ueber TBX_BUDGET_MS). */
 export const BUDGET_MS = 30_000;
 const WARTE_BASIS_MS = 500;
@@ -467,6 +469,12 @@ function weiterleitungsFehler(host, res, method, path, schluessel, argv) {
  * `tokenFetch` auch nach einer 5xx- oder Ueberlast-429-Antwort, die bis zum Ende des
  * Budgets blieb, statt sie zurueckzugeben. Jeder Wurf wegen eines Board-Ausfalls traegt
  * `boardAusfall: true` (Plan #2434, E10); 4xx ausser 429 bleibt eine Antwort.
+ *
+ * `umgebung.frist` ist eine Gesamtfrist als absoluter Zeitpunkt der Uhr (Issue #2443): Ein
+ * Aufrufer mit mehreren Anfragen begrenzt damit alle zusammen. Kein Versuch dauert ueber sie
+ * hinaus, keine Wiederholung beginnt nach ihr, und ist sie vor einem Versuch erreicht, geht er
+ * nicht mehr ab. Was an ihr endet, ist ein Board-Ausfall und nennt sie. `uhr.zeitgrenze` baut
+ * das Abbruchsignal eines Versuchs (Vorgabe `AbortSignal.timeout`).
  */
 export async function tokenFetch(host, token, path, options = {}, fetchImpl = fetch, umgebung = {}) {
   pruefeTransport(host);
@@ -481,9 +489,16 @@ export async function tokenFetch(host, token, path, options = {}, fetchImpl = fe
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
   const budget = budgetMs(umgebung.env ?? process.env);
   const versuchDauer = versuchMs(budget);
-  const frist = jetzt() + budget;
+  const gesamtfrist = Number.isFinite(umgebung.frist) ? umgebung.frist : Infinity;
+  const frist = Math.min(jetzt() + budget, gesamtfrist);
+  const zeitgrenze = uhr.zeitgrenze ?? ((ms) => AbortSignal.timeout(ms));
 
   for (let versuch = 1; ; versuch++) {
+    const uebrig = gesamtfrist - jetzt();
+    if (uebrig <= 0) {
+      throw new CliError(`Board nicht erreichbar (${host}): ${method} ${path} nicht gesendet — ${GESAMTFRIST_ERREICHT}`,
+        RUECKMELDUNG.NICHT_AUSGEFUEHRT, { boardAusfall: true });
+    }
     let res = null;
     let wurf = null;
     try {
@@ -491,7 +506,7 @@ export async function tokenFetch(host, token, path, options = {}, fetchImpl = fe
         ...rest,
         headers,
         redirect: 'manual',
-        signal: AbortSignal.timeout(versuchDauer),
+        signal: zeitgrenze(Math.min(versuchDauer, uebrig)),
       });
     } catch (e) {
       wurf = e;
@@ -503,21 +518,23 @@ export async function tokenFetch(host, token, path, options = {}, fetchImpl = fe
     const netz = wurf ? netzfehlerArt(wurf) : null;
     const { grund, typ, retryAfter } = await fehlerlage(res, wurf);
     const warte = wartezeitMs(versuch, retryAfter, zufall);
-    const nochmal = darfWiederholen({ method, status, typ, hatSchluessel: Boolean(idempotencyKey), netz })
-      && jetzt() + warte <= frist;
+    const wiederholbar = darfWiederholen({ method, status, typ, hatSchluessel: Boolean(idempotencyKey), netz });
+    const nochmal = wiederholbar && jetzt() + warte <= frist;
     if (!nochmal) {
       const rueckmeldung = rueckmeldungFuer({ status, netz, method });
       const boardAusfall = Boolean(wurf) || status >= 500 || (status === 429 && typ === UEBERLAST_TYPE);
+      const amFristende = jetzt() >= gesamtfrist || (wiederholbar && jetzt() + warte > gesamtfrist);
+      const zusatz = amFristende ? ` — ${GESAMTFRIST_ERREICHT}` : '';
       if (rueckmeldung === RUECKMELDUNG.AUSGANG_UNKLAR) {
-        const basis = wurf ? `Board nicht erreichbar (${host}): ${wurf.message}` : `Board-Fehler: ${grund}`;
+        const basis = wurf ? `Board nicht erreichbar (${host}): ${wurf.message}${zusatz}` : `Board-Fehler: ${grund}${zusatz}`;
         throw new CliError(`${basis}\n${unklarHinweis(method, path, idempotencyKey, umgebung.argv)}`, rueckmeldung, {
           boardAusfall,
         });
       }
-      if (wurf) throw new CliError(`Board nicht erreichbar (${host}): ${wurf.message}`, rueckmeldung, { boardAusfall });
+      if (wurf) throw new CliError(`Board nicht erreichbar (${host}): ${wurf.message}${zusatz}`, rueckmeldung, { boardAusfall });
       if (boardAusfall && umgebung.ausfallWerfen) {
         throw new CliError(
-          `Board nicht erreichbar (${host}): ${grund} — Wiederholbudget von ${Math.round(budget / 1000)} s erschoepft`,
+          `Board nicht erreichbar (${host}): ${grund}${zusatz || ` — Wiederholbudget von ${Math.round(budget / 1000)} s erschoepft`}`,
           rueckmeldung,
           { boardAusfall },
         );
