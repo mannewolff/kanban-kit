@@ -28,6 +28,8 @@ import {
   resolveIsMainModule,
   RUECKMELDUNG,
   BUDGET_MS,
+  budgetMs,
+  versuchMs,
   UEBERLAST_TYPE,
   darfWiederholen,
   rueckmeldungFuer,
@@ -71,6 +73,10 @@ function fakeUhr(zeilen = []) {
     melde: (zeile) => zeilen.push(zeile),
     schlaefe,
     zeit: () => t,
+    /** Rueckt die Zeit ohne Schlafen vor — fuer einen Versuch, der selbst Zeit verbraucht. */
+    vor: (ms) => {
+      t += ms;
+    },
   };
 }
 
@@ -722,7 +728,7 @@ test('Rueckmeldungen: lesender Abbruch nach Budget ist nicht ausgefuehrt', async
   );
 });
 
-test('Budget: fest 30 Sekunden, auch mit gesetztem KIT_AGENT_MODEL', async () => {
+test('Budget: Vorgabe 30 Sekunden, auch mit gesetztem KIT_AGENT_MODEL', async () => {
   const vorher = process.env.KIT_AGENT_MODEL;
   process.env.KIT_AGENT_MODEL = 'claude-opus-5';
   try {
@@ -738,6 +744,128 @@ test('Budget: fest 30 Sekunden, auch mit gesetztem KIT_AGENT_MODEL', async () =>
     if (vorher === undefined) delete process.env.KIT_AGENT_MODEL;
     else process.env.KIT_AGENT_MODEL = vorher;
   }
+});
+
+test('Budget: TBX_BUDGET_MS setzt das Gesamtbudget, ungueltige Werte fallen auf die Vorgabe', () => {
+  assert.equal(budgetMs({ TBX_BUDGET_MS: '300000' }), 300_000);
+  assert.equal(budgetMs({ TBX_BUDGET_MS: ' 45000 ' }), 45_000);
+  for (const ungueltig of ['', '0', '-5', 'abc', '1.5']) {
+    assert.equal(budgetMs({ TBX_BUDGET_MS: ungueltig }), 30_000, `Wert ${JSON.stringify(ungueltig)}`);
+  }
+  assert.equal(budgetMs({}), 30_000);
+  assert.equal(budgetMs({ KIT_AGENT_MODEL: 'claude-opus-5' }), 30_000);
+  assert.equal(typeof budgetMs(), 'number');
+});
+
+test('Budget: Zeitgrenze je Versuch folgt dem Budget wie im Zwilling', () => {
+  assert.equal(versuchMs(300_000), 30_000);
+  assert.equal(versuchMs(120_000), 30_000);
+  assert.equal(versuchMs(119_999), 10_000);
+  assert.equal(versuchMs(30_000), 10_000);
+});
+
+/** Ein Versuch, der seine volle Zeitgrenze verbraucht und dann abbricht. */
+function haengendesFetch(uhr, versuchDauer) {
+  const aufrufe = [];
+  const impl = async (url, opts) => {
+    aufrufe.push({ url, opts });
+    uhr.vor(versuchDauer);
+    throw new DOMException('timed out', 'TimeoutError');
+  };
+  impl.aufrufe = aufrufe;
+  return impl;
+}
+
+test('Budget: mit TBX_BUDGET_MS=300000 wird ein Zeitablauf ueber 60 Sekunden hinaus wiederholt und endet als Board-Ausfall', async () => {
+  const zeilen = [];
+  const uhr = fakeUhr(zeilen);
+  const fetchImpl = haengendesFetch(uhr, 30_000);
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', {}, fetchImpl, { uhr, env: { TBX_BUDGET_MS: '300000' } }),
+    (e) => e instanceof CliError && e.boardAusfall === true && /nicht erreichbar/.test(e.message),
+  );
+  assert.ok(uhr.zeit() > 60_000, `verstrichen: ${uhr.zeit()}`);
+  assert.ok(uhr.zeit() <= 300_000 + 30_000, `verstrichen: ${uhr.zeit()}`);
+  assert.ok(fetchImpl.aufrufe.length > 2, `Versuche: ${fetchImpl.aufrufe.length}`);
+  assert.match(zeilen[0], /\(Frist 300 s\)/);
+});
+
+test('Budget: ohne TBX_BUDGET_MS endet derselbe Zeitablauf nach 30 Sekunden', async () => {
+  const zeilen = [];
+  const uhr = fakeUhr(zeilen);
+  const fetchImpl = haengendesFetch(uhr, 10_000);
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', {}, fetchImpl, { uhr, env: {} }),
+    (e) => e instanceof CliError && e.boardAusfall === true,
+  );
+  assert.ok(uhr.zeit() <= 30_000 + 10_000, `verstrichen: ${uhr.zeit()}`);
+  assert.match(zeilen[0], /\(Frist 30 s\)/);
+});
+
+test('Board-Ausfall: dauerhaftes 503 wirft mit ausfallWerfen, ohne kommt die Antwort wie bisher', async () => {
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', {}, folge(jsonResponse(503, { message: 'Neustart' })), {
+      uhr: fakeUhr(),
+      env: {},
+      ausfallWerfen: true,
+    }),
+    (e) =>
+      e instanceof CliError
+      && e.boardAusfall === true
+      && e.rueckmeldung === RUECKMELDUNG.NICHT_AUSGEFUEHRT
+      && /HTTP 503: Neustart/.test(e.message),
+  );
+  const res = await tokenFetch('https://h', 'tk', '/p', {}, folge(jsonResponse(503, {})), { uhr: fakeUhr(), env: {} });
+  assert.equal(res.status, 503);
+});
+
+test('Board-Ausfall: dauerhaftes 429 mit Ueberlast-Typ wirft mit ausfallWerfen', async () => {
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', { method: 'POST' }, folge(jsonResponse(429, UEBERLAST)), {
+      uhr: fakeUhr(),
+      env: {},
+      ausfallWerfen: true,
+    }),
+    (e) => e instanceof CliError && e.boardAusfall === true && e.rueckmeldung === RUECKMELDUNG.NICHT_AUSGEFUEHRT,
+  );
+});
+
+test('Board-Ausfall: 403, 404 und ein fremdes 429 bleiben auch mit ausfallWerfen eine Antwort', async () => {
+  for (const status of [403, 404]) {
+    const res = await tokenFetch('https://h', 'tk', '/p', {}, folge(jsonResponse(status, {})), {
+      uhr: fakeUhr(),
+      env: {},
+      ausfallWerfen: true,
+    });
+    assert.equal(res.status, status);
+    assert.equal(res.boardAusfall, undefined);
+  }
+  const fremd = await tokenFetch('https://h', 'tk', '/p', {}, folge(jsonResponse(429, { type: 'urn:anders' })), {
+    uhr: fakeUhr(),
+    env: {},
+    ausfallWerfen: true,
+  });
+  assert.equal(fremd.status, 429);
+});
+
+test('Board-Ausfall: Netzfehler tragen das Merkmal, andere CliErrors nicht', async () => {
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', {}, folge(netzfehler('ECONNREFUSED')), { uhr: fakeUhr(), env: {} }),
+    (e) => e instanceof CliError && e.boardAusfall === true,
+  );
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', { method: 'POST', idempotencyKey: 'k' }, folge(netzfehler('ECONNRESET')), {
+      uhr: fakeUhr(),
+      env: {},
+    }),
+    (e) => e.rueckmeldung === RUECKMELDUNG.AUSGANG_UNKLAR && e.boardAusfall === true,
+  );
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', { method: 'PUT' }, folge(jsonResponse(502, {})), { uhr: fakeUhr(), env: {} }),
+    (e) => e.rueckmeldung === RUECKMELDUNG.AUSGANG_UNKLAR && e.boardAusfall === true,
+  );
+  assert.equal(new CliError('x').boardAusfall, false);
+  assert.equal(new CliError('x', RUECKMELDUNG.NICHT_AUSGEFUEHRT, { boardAusfall: true }).boardAusfall, true);
 });
 
 test('Zeitgrenze: jeder Versuch traegt ein eigenes Abbruchsignal', async () => {
