@@ -1533,7 +1533,8 @@ function kartenText(k) {
  * Schreibt die durchgelassenen Stellen ans Board (Auftrag `schreiben`, Plan #1528, E6). Eine Stelle,
  * deren Datei in der Antwort keine Karte hat, gilt als nicht erfasst — bei einem Fehler also alle:
  * Das Modul bricht beim ersten Fehler ab und sagt nicht, welche Dateien es vorher schon schrieb.
- * Rueckgabe sind die Karten, der Fehler (oder `null`) und die Zeilen fuer die Meldung.
+ * Rueckgabe sind die Karten, der Fehler (oder `null`), `boardAusfall` (nur bei `true` der Antwort,
+ * Plan #2434, E6) und die Zeilen fuer die Meldung.
  */
 export function kartenSchreiben({ karten, herkunft, stellen }) {
   const antwort = kartenAuftrag(karten, {
@@ -1552,7 +1553,7 @@ export function kartenSchreiben({ karten, herkunft, stellen }) {
     zeilen.push(`Diese Stellen kamen auf keine Karte (${ohneKarte.length}):`);
     for (const s of ohneKarte) zeilen.push(`  ${stellenText(s)}`);
   }
-  return { karten: ergebnis, fehler, zeilen };
+  return { karten: ergebnis, fehler, boardAusfall: antwort.boardAusfall === true, zeilen };
 }
 
 /**

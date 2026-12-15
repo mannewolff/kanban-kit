@@ -13,6 +13,7 @@ import {
   SPERRSCHWELLE_GESAMT,
   ZIEL,
   berichtLesen,
+  kartenSchreiben,
   laufen,
   lueckenStellen,
 } from './abdeckungspruefung.mjs';
@@ -277,6 +278,13 @@ test('Liegezeit nicht pruefbar: bei boardAusfall traegt die Zeile den Zusatz, oh
   assert.equal(gewoehnlich.code, 1);
   assert.match(gewoehnlich.text, /Liegezeit nicht prüfbar — Board-Fehler: GET \/api\/kanban\/items: HTTP 404\. Eine nicht prüfbare Liegezeit gilt nicht als erfüllt\./);
   assert.doesNotMatch(gewoehnlich.text, /Das Board war nicht erreichbar/);
+});
+
+test('kartenSchreiben: reicht boardAusfall nur bei true durch (Plan #2434, E6)', () => {
+  const stellen = [{ datei: KARTE, zeile: 3, mutator: 'Zeile', ersetzung: 'nicht gedeckt' }];
+  assert.equal(kartenSchreiben(() => ({ fehler: 'weg', boardAusfall: true }), stellen).boardAusfall, true);
+  assert.equal(kartenSchreiben(() => ({ fehler: 'HTTP 404' }), stellen).boardAusfall, false);
+  assert.equal(kartenSchreiben(() => ({ fehler: 'x', boardAusfall: 'ja' }), stellen).boardAusfall, false);
 });
 
 test('Board-Fehler beim Schreiben: rot, ohne Durchlass, die Stellen stehen in der Meldung', () => {

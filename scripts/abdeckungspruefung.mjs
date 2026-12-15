@@ -217,7 +217,10 @@ export function liegezeitPruefen(karten) {
   };
 }
 
-/** Eine Stelle, deren Datei in der Antwort keine Karte hat, gilt als nicht erfasst. */
+/**
+ * Eine Stelle, deren Datei in der Antwort keine Karte hat, gilt als nicht erfasst. `boardAusfall` ist
+ * nur bei `true` der Antwort gesetzt (Plan #2434, E6).
+ */
 export function kartenSchreiben(karten, stellen) {
   const antwort = kartenAuftrag(karten, { auftrag: 'schreiben', pruefung: PRUEFUNG, herkunft: 'JaCoCo-Bericht des Backends', stellen });
   const ergebnis = !antwort.fehler && Array.isArray(antwort.karten) ? antwort.karten : [];
@@ -230,7 +233,7 @@ export function kartenSchreiben(karten, stellen) {
     zeilen.push(`Diese Stellen kamen auf keine Karte (${ohneKarte.length}):`);
     for (const s of ohneKarte) zeilen.push(`  ${stellenText(s)}`);
   }
-  return { karten: ergebnis, fehler, zeilen };
+  return { karten: ergebnis, fehler, boardAusfall: antwort.boardAusfall === true, zeilen };
 }
 
 /**

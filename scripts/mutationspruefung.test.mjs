@@ -63,6 +63,7 @@ import {
   boardFehlerZeile,
   BOARD_AUSFALL_ZUSATZ,
   boardBetrieb,
+  kartenSchreiben,
   vermerkeGelten,
 } from './mutationspruefung.mjs';
 
@@ -3172,6 +3173,14 @@ test('liegezeitPruefen: haengt den Zusatz nur bei boardAusfall an, nicht bei ein
   const gewoehnlich = liegezeitPruefen(() => ({ fehler: 'GET /api/kanban/items: HTTP 404' }));
   assert.equal(gewoehnlich.rot, true);
   assert.ok(!gewoehnlich.zeilen[0].includes(BOARD_AUSFALL_ZUSATZ));
+});
+
+test('kartenSchreiben: reicht boardAusfall nur bei true durch (Plan #2434, E6)', () => {
+  const stellen = [{ datei: 'src/main/java/A.java', zeile: 1, mutator: 'M', ersetzung: 'r' }];
+  const schreiben = (antwort) => kartenSchreiben({ karten: () => antwort, herkunft: 'Vollauf backend', stellen });
+  assert.equal(schreiben({ fehler: 'weg', boardAusfall: true }).boardAusfall, true);
+  assert.equal(schreiben({ fehler: 'HTTP 404' }).boardAusfall, false);
+  assert.equal(schreiben({ fehler: 'x', boardAusfall: 'ja' }).boardAusfall, false);
 });
 
 // --- Ausgabe-Limit der Werkzeugstarts (Issue #2123) --------------------------

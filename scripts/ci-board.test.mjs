@@ -9,10 +9,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { ERSETZUNG_FEST, laufen } from './ci-board.mjs';
+import { ERSETZUNG_FEST, ausfallHuelle, laufen } from './ci-board.mjs';
 import { kartenBody } from './mutationskarten.mjs';
 import { ABDECKUNG_PFAD, MUTATION_PFAD, PRUEFUNGEN, laufen as abholen } from './ci-ergebnisse.mjs';
 import { BERICHT_KOPF, ERGEBNIS_PFAD, JOBS, ergebnisSchreiben, jobPruefungen } from './ci-pruefung.mjs';
+import { BOARD_AUSFALL_ZUSATZ } from './mutationspruefung.mjs';
 
 const CONFIG = JSON.parse(readFileSync(new URL('../.claude/workflow.config.json', import.meta.url), 'utf-8'));
 const STAND = 'a'.repeat(40);
@@ -65,9 +66,9 @@ function schreiben(wurzel, pfad, inhalt) {
 /**
  * Fährt den Job über die drei Artefakte. `dateien` legt je Job Durchlassdateien hinein, `rot` nennt
  * rote Kommandos, `messungen` je Kommando abweichende Felder, `karten` antwortet für das Board,
- * `vorher(ordner, wurzel)` verändert den Aufbau, `wort` beschränkt den Lauf auf eine Prüfung.
+ * `vorher(ordner, wurzel)` verändert den Aufbau, `wort` beschränkt den Lauf auf eine Prüfung, `jetzt` ist die Uhr.
  */
-function fahren(t, { dateien = {}, rot = [], messungen = {}, karten = jedeKarte, vorher = () => {}, wort } = {}) {
+function fahren(t, { dateien = {}, rot = [], messungen = {}, karten = jedeKarte, vorher = () => {}, wort, jetzt = () => JETZT } = {}) {
   const basis = mkdtempSync(join(tmpdir(), 'ci-board-'));
   t.after(() => rmSync(basis, { recursive: true, force: true }));
   const ordner = join(basis, 'artefakte');
@@ -91,7 +92,7 @@ function fahren(t, { dateien = {}, rot = [], messungen = {}, karten = jedeKarte,
   const exit = laufen(wort === undefined ? [ordner] : [ordner, wort], {
     wurzel,
     ausgabe: (stueck) => { text += stueck; },
-    jetzt: () => JETZT,
+    jetzt,
     env: { GITHUB_RUN_ID: LAUF },
     git: (kommando) => ({ status: 0, stdout: kommando === 'rev-parse' ? `${STAND}\n` : `${JAVA}\0${TSX}\0` }),
     karten: (auftrag) => {
@@ -185,6 +186,96 @@ test('ein Board-Fehler beim Schreiben und bei der Liegezeit ist rot und benannt'
   assert.equal(block.filter((z) => z.endsWith('→ rot')).length, 4);
   assert.ok(block.includes(`Verursacher (${AENDERUNG_FRONTEND}): Board-Fehler: HTTP 503`), block.join('\n'));
   assert.equal(lesen(MUTATION_PFAD), null);
+});
+
+// --- Board-Ausfall: nicht erneut warten (Plan #2434, E3, E6, E10) ---------------------------------
+
+const AUSFALL = { fehler: 'Board nicht erreichbar (h): fetch failed', boardAusfall: true };
+
+/** Prüft die Folgen einer ausgelösten Hülle: alle vier Prüfungen rot, Ergebnis abgelegt, Exit 1. */
+function alleRotUndAbgelegt({ exit, block, lesen, text }) {
+  assert.equal(exit, 1, text);
+  assert.equal(block.filter((z) => z.endsWith('→ rot')).length, 4, block.join('\n'));
+  for (const { kommando } of PRUEFUNGEN) {
+    const ursache = block.find((z) => z.startsWith(`Verursacher (${kommando}): `));
+    assert.ok(ursache?.endsWith(BOARD_AUSFALL_ZUSATZ), `${kommando}: ${ursache}`);
+  }
+  assert.deepEqual(Object.values(urteile(lesen(ERGEBNIS_PFAD))), ['rot', 'rot', 'rot', 'rot']);
+}
+
+test('nach dem ersten Board-Ausfall wird das Kartenmodul im Lauf nicht mehr gerufen; alles rot, abgelegt', (t) => {
+  const lauf = fahren(t, { dateien: ALLES, karten: () => AUSFALL });
+  assert.deepEqual(lauf.auftraege.map((a) => a.auftrag), ['liegezeit']);
+  alleRotUndAbgelegt(lauf);
+  assert.match(lauf.text, /nach einem Ausfall in diesem Lauf nicht erneut gefragt/);
+});
+
+test('nach überschrittener Gesamtfrist von 360 Sekunden wird das Kartenmodul nicht mehr gerufen', (t) => {
+  let uhr = JETZT;
+  const lauf = fahren(t, {
+    dateien: ALLES,
+    jetzt: () => uhr,
+    karten: (a) => {
+      uhr += 360_001;
+      return jedeKarte(a);
+    },
+  });
+  assert.deepEqual(lauf.auftraege.map((a) => a.auftrag), ['liegezeit']);
+  alleRotUndAbgelegt(lauf);
+  assert.match(lauf.text, /Gesamtfrist von 360 Sekunden/);
+});
+
+test('ein gewöhnlicher Fehler ohne boardAusfall löst die Hülle nicht aus, und seine Ursache trägt keinen Zusatz', (t) => {
+  const { exit, auftraege, block } = fahren(t, {
+    dateien: ALLES,
+    karten: (a) => (a.auftrag === 'liegezeit' ? { ueberfaellig: [] } : { fehler: 'HTTP 404' }),
+  });
+  assert.equal(exit, 1);
+  assert.equal(auftraege.length, 6);
+  assert.ok(block.includes(`Verursacher (${AENDERUNG_FRONTEND}): Board-Fehler: HTTP 404`), block.join('\n'));
+  assert.ok(!block.some((z) => z.includes(BOARD_AUSFALL_ZUSATZ)), block.join('\n'));
+});
+
+test('ein gescheitertes Schreiben mit boardAusfall trägt in der Ursache den Zusatz', (t) => {
+  const { exit, auftraege, block } = fahren(t, {
+    dateien: ALLES,
+    karten: (a) => (a.auftrag === 'liegezeit' ? { ueberfaellig: [] } : AUSFALL),
+  });
+  assert.equal(exit, 1);
+  assert.deepEqual(auftraege.map((a) => a.auftrag), ['liegezeit', 'schreiben']);
+  assert.ok(block.includes(`Verursacher (${ABDECKUNG}): Board-Fehler: ${AUSFALL.fehler} ${BOARD_AUSFALL_ZUSATZ}`), block.join('\n'));
+});
+
+test('ausfallHuelle: die Frist gilt ab dem ersten Auftrag und erst jenseits von 360 Sekunden', () => {
+  let uhr = 1000;
+  const gerufen = [];
+  const huelle = ausfallHuelle((a) => { gerufen.push(a); return { ok: a }; }, { jetzt: () => uhr });
+  assert.deepEqual(huelle(1), { ok: 1 });
+  uhr += 360_000;
+  assert.deepEqual(huelle(2), { ok: 2 });
+  uhr += 1;
+  const spaet = huelle(3);
+  assert.equal(spaet.boardAusfall, true);
+  assert.match(spaet.fehler, /^Board nicht erreichbar — Gesamtfrist von 360 Sekunden/);
+  assert.deepEqual(gerufen, [1, 2]);
+});
+
+test('ausfallHuelle: eine eigene Frist gilt, und nur boardAusfall: true sperrt weitere Aufträge', () => {
+  let uhr = 0;
+  const antworten = [{ fehler: 'x', boardAusfall: 'ja' }, AUSFALL, { ok: true }];
+  const gerufen = [];
+  const huelle = ausfallHuelle((a) => { gerufen.push(a); return antworten.shift(); }, { jetzt: () => uhr, fristMs: 10 });
+  assert.deepEqual(huelle('a'), { fehler: 'x', boardAusfall: 'ja' });
+  assert.deepEqual(huelle('b'), AUSFALL);
+  assert.deepEqual(huelle('c'), {
+    fehler: 'Board nicht erreichbar — nach einem Ausfall in diesem Lauf nicht erneut gefragt', boardAusfall: true,
+  });
+  assert.deepEqual(gerufen, ['a', 'b']);
+  uhr = 11;
+  const zweite = ausfallHuelle(() => ({ ok: true }), { jetzt: () => uhr, fristMs: 10 });
+  assert.deepEqual(zweite('a'), { ok: true });
+  uhr = 22;
+  assert.equal(zweite('b').boardAusfall, true);
 });
 
 test('eine rote Prüfung bekommt keine Karte und hier keine zweite Ursache, die anderen schreiben', (t) => {

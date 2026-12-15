@@ -23,7 +23,8 @@
  *    Text uebernimmt keine Karte: Die Ersetzung einer Mutationsstelle wird durch `ERSETZUNG_FEST`
  *    ersetzt (Issue #2427), die einer Abdeckungsluecke muss einer der beiden festen Wortlaute sein.
  * 3. Das Urteil ist dasselbe wie lokal: Liegezeit und Karten laufen ueber die Funktionen der beiden
- *    Treiber. Eine ueberfaellige Karte und ein Board-Fehler sind rot.
+ *    Treiber. Eine ueberfaellige Karte und ein Board-Fehler sind rot. Nach einem Board-Ausfall oder nach der
+ *    Gesamtfrist fragt der Lauf das Board nicht erneut (`ausfallHuelle`, Plan #2434, E3).
  *
  * 4. Eine behaltene Pruefung (Issue #2419, Plan #2414) bekommt keine neue Karte, ihr Eintrag reist mit Commit,
  *    Quote und Karten seiner Messung weiter. Die Frist der Karten gilt trotzdem: Ist sie verletzt, sind
@@ -48,6 +49,7 @@ import {
 import { BOARD_JOB, PRUEFUNGEN, durchlassLesen, messCommit, urteileLesen } from './ci-ergebnisse.mjs';
 import { berichtsblock, ergebnisSchreiben } from './ci-pruefung.mjs';
 import {
+  BOARD_AUSFALL_ZUSATZ,
   SPERRSCHWELLE,
   kartenProzess,
   kartenSchreiben as mutationSchreiben,
@@ -159,6 +161,37 @@ function behaltenenPruefen(eintrag, { pruefung, bestand, stand }) {
 
 // --- Der Teil am Board ----------------------------------------------------------
 
+/** Die Gesamtfrist eines Laufs fuer das Warten auf das Board (Plan #2434, E3). */
+const GESAMTFRIST_MS = 360_000;
+
+/**
+ * Umhuellt das Kartenmodul (Plan #2434, E3): Hat ein Auftrag mit `boardAusfall: true` geendet (E10) oder
+ * ist seit dem ersten Auftrag des Laufs mehr als `fristMs` vergangen, beantwortet sie jeden weiteren
+ * Auftrag sofort als Board-Ausfall, ohne das Board zu fragen. Gemessen wird die verstrichene Zeit mit
+ * der eingespeisten Uhr vor jedem Auftrag; ohne Ausfall braucht ein Auftrag Sekunden, die Zeit ist also
+ * praktisch die Wartezeit auf das Board. Sonst warteten bis zu sechs Auftraege je ihr volles Budget.
+ */
+export function ausfallHuelle(karten, { jetzt = Date.now, fristMs = GESAMTFRIST_MS } = {}) {
+  let beginn = null;
+  let ausgefallen = false;
+  return (auftrag) => {
+    const nun = jetzt();
+    beginn ??= nun;
+    if (ausgefallen) {
+      return { fehler: 'Board nicht erreichbar — nach einem Ausfall in diesem Lauf nicht erneut gefragt', boardAusfall: true };
+    }
+    if (nun - beginn > fristMs) {
+      return {
+        fehler: `Board nicht erreichbar — Gesamtfrist von ${fristMs / 1000} Sekunden in diesem Lauf überschritten, nicht erneut gefragt`,
+        boardAusfall: true,
+      };
+    }
+    const antwort = karten(auftrag);
+    ausgefallen = antwort?.boardAusfall === true;
+    return antwort;
+  };
+}
+
 /**
  * Was ein Lauf mit Board zusaetzlich urteilt, wie in den Treibern: Die Abdeckungspruefung und der
  * Vollauf pruefen die Liegezeit, auch wenn sie selbst rot sind. Ist sie bei der Abdeckung verletzt,
@@ -206,7 +239,10 @@ function pruefungFahren(pruefung, quelle, { ordner, karten, bestand, stand, datu
   }
   const geschrieben = schreiben(pruefung, karten, durchlass.stellen);
   melden(...geschrieben.zeilen);
-  if (geschrieben.fehler) return { ...ergebnis, ursache: ergebnis.ursache ?? `Board-Fehler: ${einzeilig(geschrieben.fehler)}` };
+  if (geschrieben.fehler) {
+    const zusatz = geschrieben.boardAusfall === true ? ` ${BOARD_AUSFALL_ZUSATZ}` : '';
+    return { ...ergebnis, ursache: ergebnis.ursache ?? `Board-Fehler: ${einzeilig(geschrieben.fehler)}${zusatz}` };
+  }
   return { ...ergebnis, eintrag: ergebnis.ursache === null ? durchlass.bauen(geschrieben.karten) : null };
 }
 
@@ -285,8 +321,9 @@ export function laufen(argv, umgebung = {}) {
   const ausgabe = umgebung.ausgabe ?? ((text) => process.stdout.write(text));
   const git = umgebung.git
     ?? ((...args) => spawnSync('git', args, { cwd: wurzel, encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 }));
-  const karten = umgebung.karten ?? kartenProzess(wurzel);
-  const datum = new Date((umgebung.jetzt ?? Date.now)()).toISOString();
+  const jetzt = umgebung.jetzt ?? Date.now;
+  const karten = ausfallHuelle(umgebung.karten ?? kartenProzess(wurzel), { jetzt });
+  const datum = new Date(jetzt()).toISOString();
   const melden = (...zeilen) => { if (zeilen.length > 0) ausgabe(`${zeilen.join('\n')}\n`); };
 
   const [ordner, wort] = argv;
