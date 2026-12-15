@@ -753,6 +753,32 @@
     },
     "abgekuendigtSeit" : null
   }, {
+    "pfad" : "/api/kanban/publish-orders/{id}/phrase-confirmation",
+    "methode" : "POST",
+    "parameter" : [ {
+      "in" : "path",
+      "name" : "id",
+      "required" : true,
+      "schema" : {
+        "format" : "int64",
+        "type" : "integer"
+      }
+    } ],
+    "rumpf" : {
+      "content" : {
+        "application/json" : {
+          "schema" : {
+            "$ref" : "#/components/schemas/PhraseConfirmationRequest"
+          }
+        }
+      },
+      "required" : true
+    },
+    "erfolg" : {
+      "204" : { }
+    },
+    "abgekuendigtSeit" : null
+  }, {
     "pfad" : "/api/kanban/publish-orders/{id}/state",
     "methode" : "POST",
     "parameter" : [ {
@@ -1911,6 +1937,15 @@
           "type" : "integer"
         }
       },
+      "type" : "object"
+    },
+    "PhraseConfirmationRequest" : {
+      "properties" : {
+        "mergeProduction" : {
+          "type" : "boolean"
+        }
+      },
+      "required" : [ "mergeProduction" ],
       "type" : "object"
     },
     "Progress" : {

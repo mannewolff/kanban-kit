@@ -412,7 +412,7 @@ class KanbanPublishOrderController {
           @Content(
               mediaType = ApiSchemas.PROBLEM_JSON,
               schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
-  @ApiVertrag(stabilitaet = Stabilitaet.AENDERBAR)
+  @ApiVertrag(stabilitaet = Stabilitaet.VERLAESSLICH)
   @PostMapping("/{id}/phrase-confirmation")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void bestaetigenDurchTippen(
