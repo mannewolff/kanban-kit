@@ -17,6 +17,22 @@ Was ein Versionssprung von Hand verlangt, steht an genau einer Stelle: [UPGRADIN
 Die Anmeldung per Einmalcode beendet einmal alle Sitzungen, löscht gespeicherte Passwörter und
 benennt Variablen der Zählbremse um — Einzelheiten dort.
 
+## [3.26.0] – 2026-12-15
+
+- **API-Änderung:** POST /api/kanban/publish-orders/{id}/phrase-confirmation — neu verlässlich ([#2435](https://github.com/mannewolff/kanban-kit/issues/2435))
+- chore: release (Kartenprüfung)
+- Platzhalter des Build-Diensts in der Dublettenprüfung der Karten ([#2444](https://github.com/mannewolff/kanban-kit/issues/2444))
+- Gesamtfrist bis zu den Board-Anfragen durchreichen ([#2443](https://github.com/mannewolff/kanban-kit/issues/2443))
+- checklimits.workMin auf 25 gestellt
+- Build-Dienst: längeres Board-Budget setzen und Job-Zeitgrenzen anpassen ([#2439](https://github.com/mannewolff/kanban-kit/issues/2439))
+- Hülle im Build-Dienst: nach einem Board-Ausfall nicht erneut warten ([#2438](https://github.com/mannewolff/kanban-kit/issues/2438))
+- Board-Ausfall bis in die Meldung der Liegezeit durchreichen ([#2437](https://github.com/mannewolff/kanban-kit/issues/2437))
+- tbx: einstellbares Board-Budget und Kennzeichnung eines Board-Ausfalls ([#2436](https://github.com/mannewolff/kanban-kit/issues/2436))
+- Skripttests laufen nach jeder Korrektur im Build-Dienst neu ([#2432](https://github.com/mannewolff/kanban-kit/issues/2432))
+- Sicherheit: SonarQube-Workflow bindet Actions an Commit-SHAs ([#2430](https://github.com/mannewolff/kanban-kit/issues/2430))
+- Sicherheit: CLI gibt den Zugangsschluessel nicht an Weiterleitungen weiter ([#2429](https://github.com/mannewolff/kanban-kit/issues/2429))
+- Fremder Mutationstext wird nicht mehr zur Aufgabe einer Prüfkarte ([#2427](https://github.com/mannewolff/kanban-kit/issues/2427))
+
 ## [3.25.0] – 2026-12-15
 
 - PMD-Prüfung hängt nicht mehr an einer Anfrage an Maven Central ([#2431](https://github.com/mannewolff/kanban-kit/issues/2431))
