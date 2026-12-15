@@ -725,6 +725,11 @@
                     <includeTests>true</includeTests>
                     <printFailingErrors>true</printFailingErrors>
                     <failOnViolation>true</failOnViolation>
+                    <!-- Ohne Befund keine HTML-Seite (Issue #2431): Für sie fragt das Plugin Maven Central
+                         nach dem Site-Descriptor des Parent-POM, den es dort nicht gibt. Antwortet Central
+                         mit 429 statt 404, bricht der Bau ab. PMD läuft trotzdem, und `check` liest
+                         target/pmd.xml. -->
+                    <skipEmptyReport>true</skipEmptyReport>
                     <targetJdk>${java.version}</targetJdk>
                 </configuration>
                 <executions>
