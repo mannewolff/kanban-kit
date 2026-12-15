@@ -504,7 +504,9 @@ Alle Prüfungen laufen, wenn
 - das Kit nicht abrufbar ist.
 
 Die Mutationsprüfung über das ganze Backend (`vollauf backend`) hat keinen Bereich und läuft nach jeder
-Korrektur neu.
+Korrektur neu. Ebenso die Skripttests (`node --test scripts/*.test.mjs`): Sie lesen Dateien aus dem ganzen
+Repository, etwa Doku, Workflows und Dockerfiles, und laufen darum nach jeder Korrektur neu, auch wenn sie
+nur außerhalb von `scripts/` liegt.
 
 **Grenze bei zwei Rechnern.** `kit-pruefung` trägt keinen Rechnernamen. Veröffentlichen zwei Rechner darüber,
 kann ein Lauf Ergebnisse aus dem Lauf des anderen behalten. Das Kit nimmt sie nicht an, weil es nur Läufe

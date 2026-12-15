@@ -13,7 +13,7 @@
  * 2. Das Kit schreibt auch das Geruest, aus dem die Pruefjobs die Grundlage fuer den naechsten Lauf
  *    bauen: Ein leerer Teil faehrt keine Pruefung, traegt aber alle Abdruecke (E3).
  * 3. Die Verschaerfung macht aus „behalten“ nur „laeuft neu“, nie umgekehrt (E4, E5): wenn sich ein
- *    Werkzeug der Pruefung geaendert hat, die Herkunft der Messung nicht feststeht, der JaCoCo-Bericht
+ *    Werkzeug der Pruefung geaendert hat (bei den Skripttests irgendeine Datei), die Herkunft der Messung nicht feststeht, der JaCoCo-Bericht
  *    fehlt oder der Job `board` die Pruefung rot geurteilt hat. Er prueft die Frist der Karten (E6), und
  *    sein Urteil steht in keiner Grundlage.
  * 4. Jeder Fehler fuehrt zum vollen Lauf mit Grund, nie zu einem Abbruch.
@@ -89,8 +89,17 @@ const MITZUNEHMEN = [
   { muster: VOLLAUF, dateien: [GEDAECHTNIS] },
 ];
 
+/**
+ * Die Pruefungen, deren Tests Dateien aus dem ganzen Repository lesen (Issue #2432): Die Skripttests lesen
+ * Doku, Workflows, Dockerfiles und Quellen, `renovate.test.mjs` durchsucht sogar den ganzen Baum. Ihr
+ * Bereich `scripts` erfasst das nicht, und eine Liste der gelesenen Dateien bliebe unvollstaendig. Darum
+ * laesst jede geaenderte Datei sie neu laufen.
+ */
+export const GANZES_REPOSITORY = [/^node --test scripts\/\*\.test\.mjs$/];
+
 const dateienVon = (tabelle, kommando) => tabelle.filter((e) => e.muster.test(kommando)).flatMap((e) => e.dateien);
 export const werkzeugeVon = (kommando) => dateienVon(WERKZEUGE, kommando);
+const liestAlles = (kommando) => GANZES_REPOSITORY.some((muster) => muster.test(kommando));
 
 const MESSUNG_ANDERS = 'gehört nicht zum Commit der Messung';
 
@@ -270,9 +279,14 @@ const istHerkunft = ({ lauf, commit, commitZeit }) => typeof lauf === 'string' &
 /** Ob die Messung gruen ist und zum Lauf des Kits passt. */
 const istBelegt = (messung, lauf) => messung?.urteil === 'gruen' && messung.lauf === lauf && istHerkunft(messung);
 
-/** Das erste Werkzeug der Pruefung, dessen Abdruck sich unterscheidet oder nur in einem Stand steht. */
-const geaendertesWerkzeug = (kommando, alt, neu) => werkzeugeVon(kommando)
-  .find((datei) => Object.hasOwn(alt, datei) !== Object.hasOwn(neu, datei) || alt[datei] !== neu[datei]);
+/**
+ * Das erste Werkzeug der Pruefung, dessen Abdruck sich unterscheidet oder nur in einem Stand steht; liest
+ * die Pruefung das ganze Repository, die erste solche Datei ueberhaupt.
+ */
+function geaendertesWerkzeug(kommando, alt, neu) {
+  const dateien = liestAlles(kommando) ? Object.keys({ ...alt, ...neu }).sort() : werkzeugeVon(kommando);
+  return dateien.find((datei) => Object.hasOwn(alt, datei) !== Object.hasOwn(neu, datei) || alt[datei] !== neu[datei]);
+}
 
 /** Warum eine vom Kit behaltene Pruefung doch neu laeuft, sonst `null`. */
 function verschaerfen(kommando, { lauf }, { antwort, messungen, amBoardRot }) {

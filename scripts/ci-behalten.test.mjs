@@ -39,6 +39,8 @@ const ABDECKUNG = 'node scripts/abdeckungspruefung.mjs';
 const VOLLAUF = 'node scripts/mutationspruefung.mjs vollauf backend';
 const AENDERUNG = 'node scripts/mutationspruefung.mjs aenderung backend';
 const LINT = 'npm --prefix frontend run lint';
+/** Liest Dateien aus dem ganzen Repository und läuft darum nach jeder Änderung neu (Issue #2432). */
+const SKRIPTTESTS = 'node --test scripts/*.test.mjs';
 const FRONTEND = [
   'npm --prefix frontend run build', LINT, 'npm --prefix frontend run test:coverage',
   'node scripts/mutationspruefung.mjs zuordnung frontend', 'node scripts/mutationspruefung.mjs aenderung frontend',
@@ -261,11 +263,11 @@ function wieDasKit(zeilen) {
 
 test('nach einem roten Lauf läuft neu, was rot war oder berührt ist', (t) => {
   const { entscheidung, zeilen, neu, abgelegt, aufrufe, reste } = fahren(t, { geaendert: ['frontend/src/App.tsx'] });
-  assert.deepEqual(neu, [...FRONTEND, VOLLAUF].sort());
+  assert.deepEqual(neu, [...FRONTEND, VOLLAUF, SKRIPTTESTS].sort());
 
   const gelesen = wieDasKit(zeilen);
   assert.deepEqual(gelesen.neu.map((n) => n.cmd).sort(), neu);
-  assert.equal(gelesen.behalten.length, 8);
+  assert.equal(gelesen.behalten.length, 7);
   assert.ok(gelesen.behalten.every((b) => b.lauf === LAUF && !neu.includes(b.cmd)));
   assert.equal(gelesen.dauer, '3 min', 'der Job frontend ist der längste');
 
@@ -370,10 +372,39 @@ test('je Datei aus WERKZEUGE läuft genau die zugehörige Prüfung neu, und der 
   assert.equal(dateien.size, 10);
   for (const datei of dateien) {
     const { neu, grund } = fahren(t, behaeltTrotz(datei));
-    assert.deepEqual(neu, KOMMANDOS.filter((k) => werkzeugeVon(k).includes(datei)).sort(), datei);
+    assert.deepEqual(neu, KOMMANDOS.filter((k) => werkzeugeVon(k).includes(datei) || k === SKRIPTTESTS).sort(), datei);
     assert.ok(neu.length > 0, datei);
     for (const kommando of neu) assert.ok(grund(kommando).includes(datei), grund(kommando));
   }
+});
+
+test('ändert sich nur eine Datei außerhalb von scripts/, die ein Skripttest liest, laufen die Skripttests neu (Issue #2432)', (t) => {
+  // scripts/ci-ausloeser.test.mjs liest docs/deployment-hostinger.md; deren Bereich ist doku, nicht scripts.
+  assert.match(lies('scripts/ci-ausloeser.test.mjs'), /ausWurzel\('docs\/deployment-hostinger\.md'\)/);
+  const { neu, grund } = fahren(t, behaeltTrotz('docs/deployment-hostinger.md'));
+  assert.deepEqual(neu, [SKRIPTTESTS]);
+  assert.match(grund(SKRIPTTESTS), /docs\/deployment-hostinger\.md geändert seit dem Lauf 1001/);
+});
+
+test('mit der Regel des Kits: nach einer reinen Doku-Korrektur behält der Lauf die Skripttests nicht (Issue #2432)', (t) => {
+  const { neu, grund } = fahren(t, { geaendert: ['docs/deployment-hostinger.md'] });
+  assert.ok(neu.includes(SKRIPTTESTS), neu.join(', '));
+  assert.match(grund(SKRIPTTESTS), /docs\/deployment-hostinger\.md/);
+  assert.ok(!neu.includes('node --test cli/tbx.test.mjs'), 'die übrigen Bereiche bleiben behalten');
+});
+
+test('die Skripttests lesen Dateien aus dem ganzen Repository: jede geänderte Datei lässt sie neu laufen (Issue #2432)', (t) => {
+  for (const datei of ['renovate.json', 'src/main/java/X.java', 'frontend/src/neu.ts', '.github/workflows/ci.yml', 'README.md']) {
+    const { neu, grund } = fahren(t, behaeltTrotz(datei));
+    assert.deepEqual(neu, [SKRIPTTESTS], datei);
+    assert.ok(grund(SKRIPTTESTS).includes(datei), grund(SKRIPTTESTS));
+  }
+  const { neu } = fahren(t, {
+    artefakte: artefakteVon({ rot: [] }),
+    antwort: (a) => ({ ...a, laeufe: { [LAUF]: { hashes: { ...VORHER, 'docs/betrieb.md': 'alt' } } } }),
+  });
+  assert.deepEqual(neu, [SKRIPTTESTS], 'eine Datei, die nur im früheren Stand abwich, zählt ebenso');
+  assert.deepEqual(fahren(t, { artefakte: artefakteVon({ rot: [] }), antwort: (a) => a }).neu, [], 'unverändert bleibt alles behalten');
 });
 
 test('eine Datei, die nur im früheren Stand abwich, gilt als geändert', (t) => {
@@ -1126,10 +1157,10 @@ const ABLAEUFE = {
   'Szenario: Korrektur nach einem roten Lauf': async (fahre, t) => {
     await fahre({ aendern: [APP, 'src/main/java/A.java'], rot: [LINT] });
     const { neu, zeilen } = await fahre({ aendern: [APP] });
-    assert.deepEqual(neu, [...FRONTEND, VOLLAUF].sort());
+    assert.deepEqual(neu, [...FRONTEND, VOLLAUF, SKRIPTTESTS].sort());
     const gelesen = wieDasKit(zeilen);
     assert.deepEqual(gelesen.neu.map((n) => n.cmd).sort(), neu);
-    assert.equal(gelesen.behalten.length, 8);
+    assert.equal(gelesen.behalten.length, 7);
   },
   'Szenario: Korrektur berührt etwas ohne Bereich': async (fahre, t) => {
     await fahre({ aendern: [APP], rot: [LINT] });
