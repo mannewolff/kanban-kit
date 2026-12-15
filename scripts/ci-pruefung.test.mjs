@@ -653,7 +653,7 @@ test('Szenario: Die Durchsicht des Codes findet nach langer Prüfung statt', () 
     const grenze = Number(inhalt['timeout-minutes']);
     assert.ok(grenze > 0 && grenze < 120, `${job}: ${inhalt['timeout-minutes']}`);
   }
-  for (const job of Object.keys(JOBS)) assert.equal(WORKFLOW.jobs[job]['timeout-minutes'], '110', job);
+  for (const job of Object.keys(JOBS)) assert.equal(WORKFLOW.jobs[job]['timeout-minutes'], '104', job);
   // Die Jobs warten aufeinander, darum zählt die Summe der Kette.
   assert.equal(WORKFLOW.jobs.entscheidung['timeout-minutes'], '5');
   const kette = ['entscheidung', 'backend', 'board'].map((job) => Number(WORKFLOW.jobs[job]['timeout-minutes']));
@@ -669,7 +669,7 @@ test('das Board-Token steht nur im Job board, das Token des Laufs nur an den zwe
   assert.equal(WORKFLOW.env, undefined);
   assert.deepEqual(mitEnv.sort(), [
     ...MIT_KARTEN.map((job) => [job, `exec node scripts/ci-pruefung.mjs ${job}`, { PRUEFUNG_BOARD_UEBERGABE: '1' }]),
-    ['board', BOARD_AUFRUF, { TBX_TOKEN: '${{ secrets.KANBAN_KIT_TOKEN }}' }],
+    ['board', BOARD_AUFRUF, { TBX_TOKEN: '${{ secrets.KANBAN_KIT_TOKEN }}', TBX_BUDGET_MS: '300000' }],
     ['mutation-backend', 'node scripts/ci-pruefung.mjs gedaechtnis', lesend],
     ['entscheidung', 'node scripts/ci-pruefung.mjs entscheidung', lesend],
   ].sort());

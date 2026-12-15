@@ -544,6 +544,21 @@ messen ohne Token. Danach prüfen „Backend (mvn verify)“ und „Backend (PIT
 Liegezeit und schreiben die Karten. Ist nur einer dieser beiden rot und seine Messung grün, gelten dieselben
 drei Ursachen.
 
+**Ein Aussetzer des Boards wird überbrückt.** Die Schritte mit Board-Zugang setzen `TBX_BUDGET_MS: '300000'`:
+Jeder Board-Aufruf wartet dort bis zu 5 Minuten auf eine Antwort, statt nach 30 Sekunden aufzugeben. Ein
+Lauf von `scripts/ci-board.mjs` wartet so höchstens rund 6 Minuten, darum hat der Job `board` 10 Minuten,
+und die Prüfjobs in `pruefung.yml` enden nach 104 Minuten, damit die Kette 5 + 104 + 10 unter 120 Minuten
+bleibt. Ein längerer Ausfall bleibt rot, und die Meldung trägt den Satz „Das Board war nicht erreichbar;
+diese Zeile beanstandet den geprüften Stand nicht. Die Prüfung wiederholen, sobald das Board antwortet.“
+Wiederholt wird je Ort so:
+
+- in `ci.yml`: den roten Job bei GitHub neu starten,
+- auf dem Prüfzweig: erneut `push main` tippen,
+- lokal: den Treiber (`node scripts/abdeckungspruefung.mjs` bzw. `node scripts/mutationspruefung.mjs`) neu
+  aufrufen.
+
+Der Abgleich der SonarQube-Funde ans Board ist keine Pflichtprüfung und bekommt diese Überbrückung nicht.
+
 **Keine Pull Requests von `transfer/…` oder `sicherung/…`.** Auf `transfer/kit-pruefung-<rechner>` legt
 das Kit fertige Karten ab, die noch nicht voll geprüft sind, und auf `sicherung/<rechner>` Sicherungen.
 Damit dort nichts anspringt, überspringen alle Jobs in `ci.yml` Pull Requests von solchen Zweigen. Einen

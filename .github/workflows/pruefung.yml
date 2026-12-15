@@ -78,7 +78,7 @@ jobs:
     needs: entscheidung
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    timeout-minutes: 104
     steps:
       - uses: actions/checkout@v4
         with:
@@ -131,7 +131,7 @@ jobs:
     needs: entscheidung
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    timeout-minutes: 104
     steps:
       - uses: actions/checkout@v4
         with:
@@ -171,7 +171,7 @@ jobs:
     needs: entscheidung
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    timeout-minutes: 104
     steps:
       - uses: actions/checkout@v4
         with:
@@ -217,7 +217,7 @@ jobs:
     needs: entscheidung
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    timeout-minutes: 104
     steps:
       - uses: actions/checkout@v4
         with:
@@ -269,7 +269,7 @@ jobs:
     needs: entscheidung
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    timeout-minutes: 104
     steps:
       - uses: actions/checkout@v4
         with:
@@ -308,13 +308,14 @@ jobs:
           retention-days: 14
 
   # Liegezeit und Karten (Issue #2384). Laeuft auch nach einem roten Job, denn die Karten der gruenen
-  # Pruefungen entstehen trotzdem. Er prueft auch die Frist der behaltenen Pruefungen. Mit den 5 und 110
-  # Minuten davor bleibt er unter der Frist von 120.
+  # Pruefungen entstehen trotzdem. Er prueft auch die Frist der behaltenen Pruefungen. Die Kette
+  # 5 + 104 + 10 = 119 Minuten bleibt unter der Frist von 120; die 10 Minuten tragen die Ueberbrueckung
+  # eines Board-Aussetzers von bis zu 5 Minuten (`TBX_BUDGET_MS`, Plan #2434, E4).
   board:
     needs: [backend, mutation-backend, mutation-frontend]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -332,6 +333,7 @@ jobs:
       - name: Liegezeit und Karten
         env:
           TBX_TOKEN: ${{ secrets.KANBAN_KIT_TOKEN }}
+          TBX_BUDGET_MS: '300000'
         run: node scripts/ci-board.mjs "$RUNNER_TEMP/pruefergebnisse"
       - name: Ergebnis ablegen
         if: always()

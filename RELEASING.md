@@ -118,7 +118,7 @@ Einstellung in Schritt 5 bleibt alles beim Alten. Einmal von Hand, in dieser Rei
 7. **Abnahme:** Mit mindestens einer fertigen Karte `push main` tippen. Der Lauf „Volle Prüfung“ erscheint
    bei GitHub auf dem Prüfzweig, `main` trägt danach genau den geprüften Commit mit erhöhter
    Patch-Version, und der Abschlussbericht nennt Quoten und Karten. Dauert ein Job über 90 Minuten,
-   entsteht eine Karte zum Aufteilen: Nach 110 Minuten bricht er ab.
+   entsteht eine Karte zum Aufteilen: Nach 104 Minuten bricht er ab.
 
 Ist der Build-Dienst später gestört, gilt der Ersatzweg aus
 [docs/betrieb.md](docs/betrieb.md#volle-prüfung-im-build-dienst).
