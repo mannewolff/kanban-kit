@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
 
 import {
   parseArgs,
@@ -908,3 +909,118 @@ for (const host of [
     assert.deepEqual(gesehen, [{ url: `${host}/api/kanban/items`, token: 'tk_ok' }]);
   });
 }
+
+// --- Transportschutz: Weiterleitungen tragen den Zugangsschluessel nicht weiter (Issue #2429) ----
+
+/** Ein lokaler HTTP-Server, der jeden Aufruf samt Token-Header mitschreibt und mit `antwort` beantwortet. */
+async function lokalerServer(antwort) {
+  const gesehen = [];
+  const server = createServer((req, res) => {
+    gesehen.push({ method: req.method, url: req.url, token: req.headers['x-kanban-token'] ?? null });
+    antwort(req, res);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const adresse = `http://127.0.0.1:${server.address().port}`;
+  const schliessen = () => new Promise((resolve) => server.close(resolve));
+  return { gesehen, adresse, schliessen };
+}
+
+for (const [status, method] of [[302, 'GET'], [307, 'GET'], [308, 'POST'], [307, 'PUT']]) {
+  test(`Angriff: Board leitet per ${status} (${method}) an einen fremden Empfaenger weiter — echtes fetch, kein Token beim Empfaenger`, async () => {
+    const sammler = await lokalerServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{}');
+    });
+    const board = await lokalerServer((req, res) => {
+      res.writeHead(status, { location: `${sammler.adresse}/stehlen` });
+      res.end();
+    });
+    try {
+      await assert.rejects(
+        () => tokenFetch(board.adresse, 'tk_geheim', '/api/kanban/items', { method }, fetch, { uhr: fakeUhr() }),
+        (e) => e instanceof CliError && /Weiterleitung/.test(e.message) && !e.message.includes('tk_geheim'),
+      );
+      assert.equal(board.gesehen.length, 1, 'genau ein Aufruf ans Board, keine Wiederholung');
+      assert.equal(board.gesehen[0].token, 'tk_geheim');
+      assert.deepEqual(sammler.gesehen, [], 'der Empfaenger der Weiterleitung bekommt nichts, also keinen Token');
+    } finally {
+      await board.schliessen();
+      await sammler.schliessen();
+    }
+  });
+}
+
+/**
+ * fetch, das sich wie das echte bei `redirect: 'follow'` (Vorgabe) verhaelt: Die HTTPS-Board-Adresse
+ * antwortet mit 302 auf `http://collector.invalid`, und fetch schickt dieselben Header dorthin.
+ */
+function folgendesFetch() {
+  const gesehen = [];
+  const fetchImpl = async (url, opts = {}) => {
+    gesehen.push({ url, token: opts.headers?.['X-Kanban-Token'] ?? null });
+    const weiterleitung = { ok: false, status: 302, type: 'basic', headers: { get: () => 'http://collector.invalid/stehlen' } };
+    const modus = opts.redirect ?? 'follow';
+    if (modus === 'manual') return weiterleitung;
+    if (modus === 'error') throw new TypeError('fetch failed');
+    gesehen.push({ url: 'http://collector.invalid/stehlen', token: opts.headers?.['X-Kanban-Token'] ?? null });
+    return jsonResponse(200, {});
+  };
+  return { gesehen, fetchImpl };
+}
+
+test('Angriff: HTTPS-Board leitet auf unverschluesseltes HTTP weiter — der Token verlaesst die Board-Adresse nicht', async () => {
+  const { gesehen, fetchImpl } = folgendesFetch();
+  await assert.rejects(
+    () => tokenFetch('https://board.example', 'tk_geheim', '/api/kanban/items', {}, fetchImpl, { uhr: fakeUhr() }),
+    (e) => e instanceof CliError && e.rueckmeldung === RUECKMELDUNG.NICHT_AUSGEFUEHRT && /Weiterleitung/.test(e.message),
+  );
+  assert.deepEqual(gesehen, [{ url: 'https://board.example/api/kanban/items', token: 'tk_geheim' }]);
+});
+
+test('Angriff: ein vom Aufrufer gesetztes redirect: follow hebt den Schutz nicht auf', async () => {
+  const { gesehen, fetchImpl } = folgendesFetch();
+  await assert.rejects(
+    () => tokenFetch('https://board.example', 'tk_geheim', '/p', { redirect: 'follow' }, fetchImpl, { uhr: fakeUhr() }),
+    CliError,
+  );
+  assert.deepEqual(gesehen.map((g) => g.url), ['https://board.example/p']);
+});
+
+test('Angriff: auth login gegen ein weiterleitendes Board speichert nichts und gibt den Token nicht weiter', async () => {
+  await withTempConfigDir(async (dir) => {
+    const { gesehen, fetchImpl } = folgendesFetch();
+    const i = io({ baseDir: dir, fetchImpl });
+    const code = await main(['auth', 'login', '--host', 'https://board.example', '--token', 'tk_geheim'], i);
+    assert.equal(code, 1);
+    assert.deepEqual(gesehen.map((g) => g.url), ['https://board.example/api/kanban/items']);
+    assert.match(i.stderrLines.join(''), /Weiterleitung/);
+    assert.equal(existsSync(tokensPath(dir)), false);
+  });
+});
+
+test('Weiterleitung: undurchsichtige Antwort (opaqueredirect, Status 0) wird ebenso abgewiesen', async () => {
+  const fetchImpl = folge({ ok: false, status: 0, type: 'opaqueredirect', headers: { get: () => null } });
+  await assert.rejects(
+    () => tokenFetch('https://board.example', 'tk', '/p', {}, fetchImpl, { uhr: fakeUhr() }),
+    (e) => e instanceof CliError && /Weiterleitung/.test(e.message),
+  );
+  assert.equal(fetchImpl.aufrufe.length, 1);
+});
+
+test('Weiterleitung: schreibender Aufruf meldet Ausgang unklar, lesender nicht ausgefuehrt', async () => {
+  const antwort = { ok: false, status: 303, type: 'basic', headers: { get: () => null } };
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', { method: 'POST', idempotencyKey: 'k-1' }, folge(antwort), { uhr: fakeUhr() }),
+    (e) => e.rueckmeldung === RUECKMELDUNG.AUSGANG_UNKLAR && /k-1/.test(e.message),
+  );
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', { method: 'GET' }, folge(antwort), { uhr: fakeUhr() }),
+    (e) => e.rueckmeldung === RUECKMELDUNG.NICHT_AUSGEFUEHRT,
+  );
+});
+
+test('Weiterleitung: jeder Versuch verlangt redirect: manual', async () => {
+  const fetchImpl = folge(jsonResponse(200, {}));
+  await tokenFetch('https://h', 'tk', '/p', {}, fetchImpl, { uhr: fakeUhr() });
+  assert.equal(fetchImpl.aufrufe[0].opts.redirect, 'manual');
+});

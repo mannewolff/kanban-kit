@@ -390,6 +390,31 @@ export function pruefeTransport(host) {
   );
 }
 
+/**
+ * Ist diese Antwort eine Weiterleitung (Issue #2429)? `pruefeTransport` prueft nur die
+ * Startadresse; folgte fetch einer Weiterleitung, ginge der Token-Header an ein Ziel, das
+ * niemand geprueft hat — auch an eine fremde Adresse ueber unverschluesseltes HTTP. Deshalb
+ * laeuft jeder Aufruf mit `redirect: 'manual'`: Node liefert dann die 3xx-Antwort selbst,
+ * ein Browser-fetch eine undurchsichtige (`opaqueredirect`, Status 0).
+ */
+export function istWeiterleitung(res) {
+  if (!res) return false;
+  return res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400);
+}
+
+/**
+ * Die Meldung zu einer nicht verfolgten Weiterleitung. Das Ziel aus `Location` wird nicht
+ * ausgegeben: Es stammt von dem, der die Weiterleitung liefert. Ein schreibender Aufruf kann
+ * vor der Weiterleitung schon gewirkt haben (etwa 303 nach POST), darum dort "Ausgang unklar".
+ */
+function weiterleitungsFehler(host, res, method, path, schluessel, argv) {
+  const rueckmeldung = method === 'GET' ? RUECKMELDUNG.NICHT_AUSGEFUEHRT : RUECKMELDUNG.AUSGANG_UNKLAR;
+  const basis = `Board-Adresse '${host}' antwortet mit einer Weiterleitung (HTTP ${res.status}) — sie wird nicht `
+    + 'verfolgt, der Token geht an kein anderes Ziel. Bitte mit --host und der endgueltigen https://-Adresse neu anmelden.';
+  if (rueckmeldung === RUECKMELDUNG.NICHT_AUSGEFUEHRT) return new CliError(basis, rueckmeldung);
+  return new CliError(`${basis}\n${unklarHinweis(method, path, schluessel, argv)}`, rueckmeldung);
+}
+
 // --- API-Zugriff -------------------------------------------------------------
 
 /**
@@ -424,10 +449,16 @@ export async function tokenFetch(host, token, path, options = {}, fetchImpl = fe
     let res = null;
     let wurf = null;
     try {
-      res = await fetchImpl(`${host}${path}`, { ...rest, headers, signal: AbortSignal.timeout(VERSUCH_MS) });
+      res = await fetchImpl(`${host}${path}`, {
+        ...rest,
+        headers,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(VERSUCH_MS),
+      });
     } catch (e) {
       wurf = e;
     }
+    if (istWeiterleitung(res)) throw weiterleitungsFehler(host, res, method, path, idempotencyKey, umgebung.argv);
     if (res?.ok || res?.status === 401) return res;
 
     const status = res?.status ?? null;
