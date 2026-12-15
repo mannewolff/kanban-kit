@@ -48,6 +48,7 @@ import {
 } from './abdeckungspruefung.mjs';
 import { BOARD_JOB, PRUEFUNGEN, durchlassLesen, messCommit, urteileLesen } from './ci-ergebnisse.mjs';
 import { berichtsblock, ergebnisSchreiben } from './ci-pruefung.mjs';
+import { ERSETZUNG_FEST } from './mutationskarten.mjs';
 import {
   BOARD_AUSFALL_ZUSATZ,
   SPERRSCHWELLE,
@@ -60,11 +61,10 @@ import {
 const EINZELN = new Map(PRUEFUNGEN.filter((p) => ['abdeckung', 'vollauf'].includes(p.art)).map((p) => [p.art, p]));
 
 /**
- * Was eine Stelle der Mutationspruefung an Stelle der gemeldeten Ersetzung traegt (Issue #2427). Die
- * Ersetzung ist freier Text aus PIT oder Stryker und damit aus dem Lauf fremden Codes; auf der Karte
- * stuende sie unter „Aufgabe“ und ginge nach der Freigabe als Auftrag an ein Sprachmodell.
+ * Was eine Stelle der Mutationspruefung an Stelle der gemeldeten Ersetzung traegt (Issue #2427). Der
+ * Wortlaut steht im Kartenmodul, weil dessen Dublettenpruefung ihn kennen muss (Issue #2444).
  */
-export const ERSETZUNG_FEST = 'Ersetzung nicht übernommen (Text aus dem Build-Dienst)';
+export { ERSETZUNG_FEST };
 
 const STELLEN_HOECHSTENS = 5000;
 const ERSETZUNG_LAENGE = 2000;

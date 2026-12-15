@@ -18,6 +18,7 @@ import {
   schreiben,
   zugangLesen,
   ausfuehren,
+  ERSETZUNG_FEST,
 } from './mutationskarten.mjs';
 
 const SKRIPT = join(dirname(fileURLToPath(import.meta.url)), 'mutationskarten.mjs');
@@ -89,6 +90,33 @@ test('ergaenzen: ohne neue Stellen bleibt der Body unveraendert', () => {
 test('ergaenzen: gleiche Stelle mit anderer Ersetzung ist eine neue Stelle', () => {
   const body = kartenBody({ pfad: 'src/a.ts', stellen: [stelle(12, 'StringLiteral', '""')], herkunft: 'h' });
   assert.equal(ergaenzen(body, [stelle(12, 'StringLiteral', '"x"')]).neue.length, 1);
+});
+
+// Der Build-Dienst ersetzt den Text der Ersetzung durch ERSETZUNG_FEST (Issue #2427). Derselbe Mutant
+// ist dann dieselbe Stelle, gleich welcher Weg ihn zuerst auf die Karte brachte (Issue #2444).
+test('ergaenzen: der Platzhalter des Build-Diensts gilt als bekannt, wenn die Karte die Stelle mit Originaltext kennt (#2444)', () => {
+  const body = kartenBody({ pfad: 'src/a.ts', stellen: [stelle(12, 'StringLiteral', '""')], herkunft: 'lokal' });
+  const ergebnis = ergaenzen(body, [stelle(12, 'StringLiteral', ERSETZUNG_FEST)]);
+  assert.deepEqual(ergebnis.neue, []);
+  assert.equal(ergebnis.body, body);
+});
+
+test('ergaenzen: der Originaltext gilt als bekannt, wenn die Karte die Stelle mit Platzhalter kennt (#2444)', () => {
+  const body = kartenBody({ pfad: 'src/a.ts', stellen: [stelle(12, 'StringLiteral', ERSETZUNG_FEST)], herkunft: 'Build-Dienst' });
+  const ergebnis = ergaenzen(body, [stelle(12, 'StringLiteral', '""')]);
+  assert.deepEqual(ergebnis.neue, []);
+  assert.equal(ergebnis.body, body);
+});
+
+test('ergaenzen: der Platzhalter an anderer Zeile oder mit anderem Mutator bleibt eine neue Stelle (#2444)', () => {
+  const body = kartenBody({ pfad: 'src/a.ts', stellen: [stelle(12, 'StringLiteral', '""')], herkunft: 'lokal' });
+  const { neue } = ergaenzen(body, [stelle(13, 'StringLiteral', ERSETZUNG_FEST), stelle(12, 'EqualityOperator', ERSETZUNG_FEST)]);
+  assert.deepEqual(neue.map((s) => `${s.zeile}|${s.mutator}`), ['13|StringLiteral', '12|EqualityOperator']);
+});
+
+test('ergaenzen: derselbe Platzhalter zweimal in einem Auftrag kommt einmal auf die Karte (#2444)', () => {
+  const { neue } = ergaenzen('', [stelle(4, 'StringLiteral', ERSETZUNG_FEST), stelle(4, 'StringLiteral', ERSETZUNG_FEST)]);
+  assert.equal(neue.length, 1);
 });
 
 test('ergaenzen: ein Body ohne ## Aufgabe bekommt die Stellen angehaengt', () => {
@@ -317,6 +345,16 @@ test('schreiben: neben einer freigegebenen Karte wird die im Backlog um das erga
   assert.deepEqual(stellenAusBody(schreibend[0].body.body).map((s) => s.zeile), [9, 12]);
   assert.deepEqual(ergebnis, { karten: [{ pfad: 'src/a.ts', art: 'ergaenzt', nummer: 78, neueStellen: 1 }] });
 });
+
+for (const spalte of ['READY', 'BACKLOG']) {
+  test(`schreiben: eine Karte in ${spalte} mit Originaltext bekommt fuer denselben Mutanten aus dem Build-Dienst keine zweite (#2444)`, async () => {
+    const body = kartenBody({ pfad: 'src/a.ts', stellen: [stelle(3, 'StringLiteral', '""')], herkunft: 'lokal' });
+    const { fetchImpl, aufrufe } = fakeBoard({ spalten: { [spalte]: [karte(40, 77, kartenTitel('src/a.ts'), spalte, { body })] } });
+    const ergebnis = await schreiben({ ...zugang(fetchImpl), herkunft: 'Build-Dienst', stellen: [stelle(3, 'StringLiteral', ERSETZUNG_FEST)] });
+    assert.equal(aufrufe.filter((a) => a.method !== 'GET').length, 0);
+    assert.deepEqual(ergebnis, { karten: [{ pfad: 'src/a.ts', art: 'ergaenzt', nummer: 77, neueStellen: 0 }] });
+  });
+}
 
 test('schreiben: eine Karte in DONE zaehlt nicht als offen — es entsteht eine neue', async () => {
   const { fetchImpl, aufrufe } = fakeBoard({ spalten: { DONE: [karte(40, 77, kartenTitel('src/a.ts'), 'DONE')] } });
