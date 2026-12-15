@@ -76,7 +76,7 @@ type FilterKey = number | typeof ARCHIVED
 
 /**
  * Die Kartenarten der Filtertasten in ihrer Reihenfolge (Issue #2299). `SONSTIGE` fasst jede
- * andere Art (`TASK`, `MENSCH`) und Karten ohne Präfix; die Präfixe selbst kennt allein das
+ * andere Art (`TASK`, `MENSCH`, `INTAKE`) und Karten ohne Präfix; die Präfixe selbst kennt allein das
  * Namen-Register (`artAusTitel`, Issue #2045).
  */
 const KARTENARTEN = ['IDEE', 'FACHLICH', 'PLAN', 'SONSTIGE'] as const

@@ -43,7 +43,7 @@ export interface Card {
   derivedFrom: number | null
   /**
    * Eigener Status der Karte; `null` heißt „kein Arbeitspaket" (Vorhaben, `[Idee]`, `[Fachlich]`,
-   * `[Plan]`). Woran eine Karte als Arbeitspaket gilt, entscheidet allein der Server (Plan #1294, E16).
+   * `[Plan]`, `[Intake]`). Woran eine Karte als Arbeitspaket gilt, entscheidet allein der Server (Plan #1294, E16).
    */
   status: CardStatus | null
   /**
@@ -92,7 +92,7 @@ export interface CardDetail {
   derivedFrom: number | null
   /**
    * Eigener Status der Karte; `null` heißt „kein Arbeitspaket" (Vorhaben, `[Idee]`, `[Fachlich]`,
-   * `[Plan]`). Woran eine Karte als Arbeitspaket gilt, entscheidet allein der Server (Plan #1294, E16).
+   * `[Plan]`, `[Intake]`). Woran eine Karte als Arbeitspaket gilt, entscheidet allein der Server (Plan #1294, E16).
    */
   status: CardStatus | null
   /**

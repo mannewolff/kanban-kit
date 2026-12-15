@@ -77,6 +77,7 @@ export const de = {
   KARTENART: {
     FACHLICH: 'Fachliche Anforderung',
     IDEE: 'Idee',
+    INTAKE: 'Intake',
     MENSCH: 'Mensch',
     PLAN: 'Plan',
     TASK: 'Task',
@@ -2090,6 +2091,9 @@ export const de = {
       PRUEFUNG: 'Prüfung im Build-Dienst',
     },
     ZUGANGSART_ZEILE: (art: string) => `Art: ${art}`,
+    /** Letzte Nutzung, gleich in der Token-Liste und beim Zugang der App (Issue #2411). */
+    ZULETZT_BENUTZT: (datum: string) => `zuletzt benutzt am ${datum}`,
+    NIE_BENUTZT: 'noch nie benutzt',
     /** Der Zugang der Desktop-App je Board (Plan #2100). */
     APP_ZUGANG: {
       TITEL: 'Zugang der App',
@@ -2102,8 +2106,6 @@ export const de = {
       KEIN_ZUGANG: 'Kein Zugang',
       INHABER: (name: string) => `Inhaber: ${name}`,
       ANGELEGT_AM: (datum: string) => `angelegt am ${datum}`,
-      ZULETZT_BENUTZT: (datum: string) => `zuletzt benutzt am ${datum}`,
-      NIE_BENUTZT: 'noch nie benutzt',
       TRENNER: ' · ',
       ANLEGEN: 'Anlegen',
       ERNEUERN: 'Erneuern',
@@ -2451,6 +2453,18 @@ export const de = {
       REVIEW_BEFUND: {
         bedeutung:
           'Die Karte stammt aus einem wichtigen Fund des Code-Reviews; der Runner setzt sie am Ende eines vom Menschen gestarteten Laufs ohne eigenes GO um.',
+        setzt: 'Das Kit, wenn es die Karte aus dem Fund anlegt.',
+        verschwindet:
+          'Gar nicht von selbst: Es bleibt als Kennzeichen an der Karte, auch in Done; abnehmen kann jeder mit Schreibrecht.',
+      },
+      SICHERHEITS_BEFUND: {
+        bedeutung: 'Die Karte stammt aus einem Fund der Sicherheitsprüfung vor dem Veröffentlichen.',
+        setzt: 'Das Kit, wenn es die Karte aus dem Fund anlegt.',
+        verschwindet:
+          'Gar nicht von selbst: Es bleibt als Kennzeichen an der Karte, auch in Done; abnehmen kann jeder mit Schreibrecht.',
+      },
+      AUFTRAGSTREUE_BEFUND: {
+        bedeutung: 'Die Karte stammt aus einem Fund der Prüfung auf Auftragstreue.',
         setzt: 'Das Kit, wenn es die Karte aus dem Fund anlegt.',
         verschwindet:
           'Gar nicht von selbst: Es bleibt als Kennzeichen an der Karte, auch in Done; abnehmen kann jeder mit Schreibrecht.',

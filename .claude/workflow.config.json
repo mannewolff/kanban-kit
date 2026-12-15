@@ -259,6 +259,8 @@
     "enabled": true,
     "machine": "manne",
     "stage2": true,
-    "dailyCostUsd": 50
-  }
+    "dailyCostUsd": 150
+  },
+  "pushCheck": { "location": "buildService", "branch": "kit-pruefung" },
+  "release": { "commands": ["node scripts/bump-version.mjs patch"] }
 }

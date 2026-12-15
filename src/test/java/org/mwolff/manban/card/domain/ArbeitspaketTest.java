@@ -29,7 +29,9 @@ class ArbeitspaketTest {
         "[Requirement] Story",
         "[Idea] roh",
         "[REQUIREMENT] laut",
-        "  [idea] mit Leerzeichen"
+        "  [idea] mit Leerzeichen",
+        "[Intake] Audit vom 13.12.",
+        "  [intake] mit Leerzeichen"
       })
   void istArbeitspaket_nichtBeiDokumentpraefix(String titel) {
     assertThat(Arbeitspaket.istArbeitspaket(CardType.CARD, titel)).isFalse();

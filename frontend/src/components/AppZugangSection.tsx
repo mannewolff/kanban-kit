@@ -88,7 +88,7 @@ export function AppZugangSection() {
     [
       t.INHABER(z.inhaberName),
       t.ANGELEGT_AM(datum(z.createdAt)),
-      z.lastUsedAt === null ? t.NIE_BENUTZT : t.ZULETZT_BENUTZT(datum(z.lastUsedAt)),
+      z.lastUsedAt === null ? ta.NIE_BENUTZT : ta.ZULETZT_BENUTZT(datum(z.lastUsedAt)),
     ].join(t.TRENNER)
 
   return (

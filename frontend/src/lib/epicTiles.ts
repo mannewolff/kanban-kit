@@ -52,6 +52,7 @@ function memberCards(epic: Epic, cards: Card[]): Card[] {
  * Ein Präfix zählt nur **am Anfang** des Titels und in exakt dieser Schreibweise (Konvention des
  * Arbeitsablaufs). Alles andere ist ein Arbeitspaket — ausdrücklich auch `[Idee]` (Entscheidung
  * Manne, 2026-08-31): Eine Idee auf dem Board ist faktisch ein Arbeitspaket.
+ * Die Karte eines Stapels (`[Intake]`) ist dagegen ein Dokument und zählt in keiner Art (Issue #2387).
  *
  * @param praefixe die Titel-Präfixe je Kartenart aus `GET /api/kit-namen`
  */
@@ -64,7 +65,7 @@ export function countKinds(epic: Epic, cards: Card[], praefixe: readonly KitArt[
       counts.requirements++
     } else if (traegt(card.title, 'PLAN')) {
       counts.plans++
-    } else {
+    } else if (!traegt(card.title, 'INTAKE')) {
       counts.workItems++
     }
   }

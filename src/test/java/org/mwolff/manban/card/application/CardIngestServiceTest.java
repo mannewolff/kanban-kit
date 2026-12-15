@@ -62,6 +62,7 @@ class CardIngestServiceTest {
   private CardActivityRepository activity;
   private ApplicationEventPublisher events;
   private CardLabelRepository cardLabels;
+  private KartenSperre sperre;
   private CardIngestService service;
 
   private static Card card(
@@ -93,6 +94,7 @@ class CardIngestServiceTest {
     when(actor.current()).thenReturn(ActorContext.ActorStamp.unknown());
     events = mock(ApplicationEventPublisher.class);
     cardLabels = mock(CardLabelRepository.class);
+    sperre = mock(KartenSperre.class);
     Clock clock = Clock.fixed(FIXED, ZoneOffset.UTC);
     service =
         CardServiceAufbau.ingestAusPorts(
@@ -113,7 +115,9 @@ class CardIngestServiceTest {
             activity,
             actor,
             events,
-            clock);
+            clock,
+            CardServiceAufbau.KEIN_FREMDES_BOARD,
+            sperre);
     when(boardService.requireProjectId(BOARD)).thenReturn(PROJECT);
     when(cards.save(any(Card.class))).thenAnswer(inv -> withId(inv.getArgument(0)));
   }
@@ -582,6 +586,13 @@ class CardIngestServiceTest {
     order.verify(cards).hasCardWithoutExternalKey(PROJECT);
     order.verify(cards).isNumberTaken(PROJECT, 278);
     order.verify(cards).save(any(Card.class));
+  }
+
+  @Test
+  void sperreGegenFreigabe_sperrtDieKarteAufDemBoard() {
+    service.sperreGegenFreigabe(7L, BOARD);
+
+    verify(sperre).lockAgainstRelease(7L, BOARD);
   }
 
   @Test

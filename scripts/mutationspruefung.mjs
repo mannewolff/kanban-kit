@@ -7,6 +7,7 @@
  *   node scripts/mutationspruefung.mjs aenderung frontend|backend [--stufe paket|push]
  *   node scripts/mutationspruefung.mjs vollauf   frontend|backend
  *   node scripts/mutationspruefung.mjs zuordnung frontend|backend
+ *   node scripts/mutationspruefung.mjs liegezeit
  *
  * Die Aenderungspruefung steht fuer beide Seiten: Anker, Dateilisten, Pruefbereich,
  * Test-zu-Quelle-Zuordnung, der Lauf (Stryker bzw. PIT), die Auswertung seines Berichts und die
@@ -15,6 +16,8 @@
  * Datum und die Mutantenliste des letzten Vollaufs liest (Issue #1215). Die Zuordnungspruefung ist
  * die Paketpruefung beim Kartenabschluss (Issue #1522, Plan #1521): Sie misst gegen den Anker
  * `HEAD` nur, ob jeder geaenderte Test einer Quelle zuzuordnen ist, und startet kein Werkzeug.
+ * Die Liegezeitpruefung (Issue #2415, Plan #2414 E6) urteilt allein ueber die Frist der offenen
+ * Karten beider Seiten: Sie misst nichts, schreibt nichts und steht darum ohne Seite.
  *
  * Fuenf Festlegungen, die sich aus dem Bestand und aus Plan #1528 ergeben:
  *
@@ -35,7 +38,8 @@
  *    jedem Lauf die Liegezeit aller offenen Karten beider Seiten. Ein Board-Fehler und eine
  *    ueberfaellige Karte faerben den Lauf rot. Bei Durchlass endet die Ausgabe mit dem Block fuer
  *    den Abschlussbericht von `push main`, derselbe Inhalt steht in `.claude/mutationsdurchlass.json`.
- *    Einzige Ausnahme ist der Betrieb ohne Board in Pull Requests (`boardBetrieb`, Issue #2365).
+ *    Ausnahmen regelt `boardBetrieb`: ohne Board in Pull Requests (Issue #2365) und die Uebergabe an
+ *    den Job mit dem Board-Token (Issue #2384, #2424).
  * 5. Fehlt im Build-Dienst bei `aenderung backend` die Gedaechtnisdatei, traegt kein
  *    Altlast-Vermerk (`vermerkeGelten`, Issue #2365).
  *
@@ -52,8 +56,13 @@ import { spawn, spawnSync } from 'node:child_process';
 import { aufgenommene, kandidat as kandidatVon, mutateFuer } from '../frontend/mutationsbereich.mjs';
 import { kartenTitel } from './mutationskarten.mjs';
 
-export const KOMMANDOS = ['aenderung', 'vollauf', 'zuordnung'];
+const LIEGEZEIT_KOMMANDO = 'liegezeit';
+const SEITEN_KOMMANDOS = ['aenderung', 'vollauf', 'zuordnung'];
+export const KOMMANDOS = [...SEITEN_KOMMANDOS, LIEGEZEIT_KOMMANDO];
 export const SEITEN = ['frontend', 'backend'];
+
+const AUFRUF_LIEGEZEIT = `node scripts/mutationspruefung.mjs ${LIEGEZEIT_KOMMANDO}`;
+const AUFRUF_SEITE = `node scripts/mutationspruefung.mjs <${SEITEN_KOMMANDOS.join('|')}> <${SEITEN.join('|')}>`;
 
 /**
  * Die Schwelle des Frontend-Vollaufs je Ausschnitt (Kriterium 8) — an EINER Stelle, nicht
@@ -642,11 +651,27 @@ export function pitArgumente(dateien) {
  * Altlast-Vermerk, geurteilt wird allein ueber den Bericht gegen die Sperrschwelle.
  * `-DreportsDirectory` trennt seinen Bericht von dem der Aenderungspruefung (siehe
  * `PIT_VOLLAUF_BERICHT_TEILE`).
+ *
+ * `-DtempDir` trennt ebenso das Arbeitsverzeichnis von Surefire (Issue #2333): Surefire loescht
+ * sein `tempDir` (Vorgabe `target/surefire`) nach dem Testlauf. Lief die Aenderungspruefung
+ * gleichzeitig, nahm ihr Ende dem Vollauf die Booter-JAR weg („Unable to access jarfile …
+ * surefirebooter-….jar"), und der Vollauf endete ohne Bericht.
  */
 export function pitVollaufArgumente() {
   const verzeichnis = PIT_VOLLAUF_BERICHT_TEILE.slice(0, -1).join('/');
-  return ['-B', '-Ppit', '-Dskip.frontend=true', '-Dpit.marke=0', `-DreportsDirectory=${verzeichnis}`, 'test'];
+  return [
+    '-B',
+    '-Ppit',
+    '-Dskip.frontend=true',
+    '-Dpit.marke=0',
+    `-DreportsDirectory=${verzeichnis}`,
+    `-DtempDir=${SUREFIRE_VOLLAUF_VERZEICHNIS}`,
+    'test',
+  ];
 }
+
+/** Surefire-Arbeitsverzeichnis des Vollaufs, relativ zu `target/` (siehe `pitVollaufArgumente`). */
+const SUREFIRE_VOLLAUF_VERZEICHNIS = 'surefire-vollauf';
 
 /**
  * Der Aufruf des Werkzeugs, fuer beide Unterkommandos: Verengt wird AUSSCHLIESSLICH `mutate`
@@ -1336,9 +1361,43 @@ export function meldungBauen({
   return `${zeilen.join('\n')}\n`;
 }
 
-// --- Betrieb ohne Board (Issue #2365, Plan #2363, E6) -------------------------
+// --- Betrieb ohne Board (Issue #2365, Plan #2363, E6) und Uebergabe (Issue #2384) ---
 
 const OHNE_BOARD_TEXT = 'nicht geprüft, Lauf ohne Board-Zugang';
+
+/** Der Pruefzweig des Kits, mit und ohne Rechnernamen; dieselben Muster stehen in pruefung.yml. */
+const PRUEFZWEIG = /^kit-pruefung(?:-[^/]*)?$/;
+
+/** Ob der Workflow nach diesem Lauf einen Job mit dem Board-Token startet. */
+function mitBoardJob({ GITHUB_ACTIONS, GITHUB_EVENT_NAME, GITHUB_REF_NAME, GITHUB_HEAD_REF, GITHUB_BASE_REF }) {
+  if (GITHUB_ACTIONS !== 'true') return false;
+  if (GITHUB_EVENT_NAME === 'push') return GITHUB_REF_NAME === 'main' || PRUEFZWEIG.test(GITHUB_REF_NAME ?? '');
+  return GITHUB_EVENT_NAME === 'pull_request' && GITHUB_HEAD_REF === 'main' && GITHUB_BASE_REF === 'production';
+}
+
+/**
+ * `PRUEFUNG_BOARD_UEBERGABE=1` (Issue #2384): Der Lauf misst und urteilt an den Schwellen, ans Board
+ * geht er nicht. Er startet fremden Build- und Testcode und bekommt darum kein Token; Liegezeit und
+ * Karten uebernimmt ein eigener Job mit `scripts/ci-board.mjs` aus der Durchlassdatei. Das gilt nur, wo es
+ * diesen Job gibt: auf dem Pruefzweig (pruefung.yml), auf `main` und im Release-PR `main` -> `production`
+ * (ci.yml, Issue #2424). Ein Token in der Umgebung ist ein Fehler.
+ */
+function uebergabeBetrieb(env) {
+  const fehler = (grund) => ({ ohneBoard: false, fehler: `${grund} Geprüft wurde deshalb nichts.` });
+  if (env.PRUEFUNG_BOARD_UEBERGABE !== '1') {
+    return fehler(`PRUEFUNG_BOARD_UEBERGABE='${env.PRUEFUNG_BOARD_UEBERGABE}' ist ungültig — erlaubt ist nur 1.`);
+  }
+  if (env.PRUEFUNG_OHNE_BOARD) return fehler('PRUEFUNG_BOARD_UEBERGABE und PRUEFUNG_OHNE_BOARD schließen sich aus.');
+  if (!mitBoardJob(env)) {
+    return fehler('PRUEFUNG_BOARD_UEBERGABE=1 gilt nur bei GitHub beim Push auf den Prüfzweig oder main und im '
+      + 'Pull Request von main nach production, hier: '
+      + `GITHUB_ACTIONS='${env.GITHUB_ACTIONS ?? ''}', GITHUB_EVENT_NAME='${env.GITHUB_EVENT_NAME ?? ''}', `
+      + `GITHUB_REF_NAME='${env.GITHUB_REF_NAME ?? ''}', GITHUB_HEAD_REF='${env.GITHUB_HEAD_REF ?? ''}', `
+      + `GITHUB_BASE_REF='${env.GITHUB_BASE_REF ?? ''}'.`);
+  }
+  if (env.TBX_TOKEN) return fehler('TBX_TOKEN ist gesetzt, obwohl dieser Lauf fremden Code startet und das Board dem Job board überlässt.');
+  return { ohneBoard: false, uebergabe: true, fehler: null };
+}
 
 /**
  * Die eine Regel beider Treiber, wann ein Lauf ohne Board urteilen darf: nur mit
@@ -1348,6 +1407,7 @@ const OHNE_BOARD_TEXT = 'nicht geprüft, Lauf ohne Board-Zugang';
  * ein Wert ausser `1` ebenso: Beides schaltete sonst Liegezeit und Karten unbemerkt ab.
  */
 export function boardBetrieb(env) {
+  if ((env.PRUEFUNG_BOARD_UEBERGABE ?? '') !== '') return uebergabeBetrieb(env);
   const wert = env.PRUEFUNG_OHNE_BOARD ?? '';
   if (wert === '') return { ohneBoard: false, fehler: null };
   if (wert !== '1') {
@@ -1364,15 +1424,34 @@ export function boardBetrieb(env) {
   return { ohneBoard: true, fehler: null };
 }
 
+/** Was ein Lauf, der selbst nicht ans Board geht, zur Liegezeit sagt. */
+const liegezeitOhneBoard = ({ uebergabe }) => `Liegezeit: ${uebergabe ? 'prüft der Job board' : OHNE_BOARD_TEXT}.`;
+
 /** Was ein Lauf ohne Board nicht prueft, samt der Stellen, die sonst auf Karten kaemen. */
 export function ohneBoardZeilen(stellen) {
-  const zeilen = [`Liegezeit: ${OHNE_BOARD_TEXT}.`, `Karten: ${OHNE_BOARD_TEXT}.`];
+  const zeilen = [liegezeitOhneBoard({}), `Karten: ${OHNE_BOARD_TEXT}.`];
   if (stellen.length > 0) {
     zeilen.push(`Durchgelassene Stellen ohne Karte (${stellen.length}):`);
     for (const s of stellen) zeilen.push(`  ${stellenText(s)}`);
   }
   return zeilen;
 }
+
+/** Was ein Lauf mit Uebergabe dem Job `board` ueberlaesst, samt der Stellen, die auf Karten kommen. */
+function uebergabeZeilen(stellen) {
+  return [
+    liegezeitOhneBoard({ uebergabe: true }),
+    'Karten: schreibt der Job board.',
+    ...(stellen.length > 0 ? [`An den Job board übergebene Stellen (${stellen.length}):`] : []),
+    ...stellen.map((s) => `  ${stellenText(s)}`),
+  ];
+}
+
+/** Die Zeilen eines Laufs, der selbst nicht ans Board geht. */
+export const boardfreieZeilen = (betrieb, stellen) => (betrieb.uebergabe ? uebergabeZeilen : ohneBoardZeilen)(stellen);
+
+/** Die Meldung, wenn die Durchlassdatei fehlt: Mit ihr gingen dem Job `board` die Maengel verloren. */
+export const uebergabeGescheitert = (grund) => `Übergabe an den Job board gescheitert: ${grund}`;
 
 // --- Karten (Issue #1533) -----------------------------------------------------
 
@@ -1440,7 +1519,7 @@ function kartenText(k) {
  * Das Modul bricht beim ersten Fehler ab und sagt nicht, welche Dateien es vorher schon schrieb.
  * Rueckgabe sind die Karten, der Fehler (oder `null`) und die Zeilen fuer die Meldung.
  */
-function kartenSchreiben({ karten, herkunft, stellen }) {
+export function kartenSchreiben({ karten, herkunft, stellen }) {
   const antwort = kartenAuftrag(karten, {
     auftrag: 'schreiben',
     herkunft,
@@ -1461,10 +1540,18 @@ function kartenSchreiben({ karten, herkunft, stellen }) {
 }
 
 /**
+ * Der Anfang der Kopfzeile ueberfaelliger Karten, fuer beide Treiber. Die Nummern stehen schon hier:
+ * Als Ursache eines Rots erreicht nur diese Zeile die Meldung an den Menschen (`ci-pruefung.mjs`).
+ */
+export function ueberfaelligKopf(ueberfaellig) {
+  return `Überfällige Karten (${ueberfaellig.length}): ${ueberfaellig.map((k) => `#${k.nummer}`).join(', ')}`;
+}
+
+/**
  * Die Liegezeit aller offenen Karten beider Seiten (Auftrag `liegezeit`, Plan #1528, E9). Eine
  * ueberfaellige Karte sperrt, und eine nicht pruefbare Liegezeit gilt nicht als erfuellt (E10).
  */
-function liegezeitPruefen(karten) {
+export function liegezeitPruefen(karten) {
   const antwort = kartenAuftrag(karten, { auftrag: 'liegezeit', tage: LIEGEZEIT_TAGE });
   if (antwort.fehler) {
     return {
@@ -1484,11 +1571,21 @@ function liegezeitPruefen(karten) {
   return {
     rot: true,
     zeilen: [
-      `Überfällige Karten (${antwort.ueberfaellig.length}) — Regel (CLAUDE.md, Mutationsprüfung): Eine Karte zu `
+      `${ueberfaelligKopf(antwort.ueberfaellig)} — Regel (CLAUDE.md, Mutationsprüfung): Eine Karte zu `
         + `durchgelassenen Überlebenden, die länger als ${LIEGEZEIT_TAGE} Tage offen liegt, sperrt die nächste Veröffentlichung.`,
       ...antwort.ueberfaellig.map((k) => `  #${k.nummer} ${k.titel} — angelegt am ${String(k.angelegt).slice(0, 10)}`),
     ],
   };
+}
+
+/**
+ * Das Unterkommando `liegezeit` beider Treiber (Plan #2414, E6): nur die Frist, ohne Messung und ohne
+ * eine Karte zu schreiben. `pruefen` ist das `liegezeitPruefen` des Treibers, `karten` sein Kartenmodul.
+ */
+export function nurLiegezeit({ betrieb, pruefen, karten }) {
+  if (betrieb.fehler) return { rot: true, zeilen: [betrieb.fehler] };
+  if (betrieb.ohneBoard || betrieb.uebergabe) return { rot: false, zeilen: [liegezeitOhneBoard(betrieb)] };
+  return pruefen(karten);
 }
 
 /** Der Durchlass je Unterkommando und Seite, unversioniert unter `.claude/` (Plan #1528, E11). */
@@ -1516,9 +1613,17 @@ export function durchlassZeilen({ kommando, seite, quote, sperrschwelle, stellen
 /**
  * Der Block fuer den Abschlussbericht von `push main` und derselbe Inhalt in der Durchlassdatei.
  * Ein gescheitertes Schreiben der Datei aendert das Urteil nicht — die Karten tragen die Maengel,
- * der Block steht in der Ausgabe —, wird aber im Block genannt.
+ * der Block steht in der Ausgabe —, wird aber im Block genannt. Bei der Uebergabe an den Job `board`
+ * traegt allein die Datei die Maengel: Dann steht statt des Blocks nur der Fehler, und `fehler`
+ * faerbt den Lauf rot.
  */
-function durchlassMelden({ wurzel, git, jetzt, kommando, seite, quote, sperrschwelle, stellen, karten }) {
+export function durchlassMelden({ uebergabe = false, ...angaben }) {
+  const { block, grund } = durchlassSchreiben(angaben);
+  if (!uebergabe) return { block, fehler: false };
+  return { block: grund === null ? [] : [uebergabeGescheitert(grund)], fehler: grund !== null };
+}
+
+function durchlassSchreiben({ wurzel, git, jetzt, kommando, seite, quote, sperrschwelle, stellen, karten }) {
   const block = [DURCHLASS_KOPF, ...durchlassZeilen({ kommando, seite, quote, sperrschwelle, stellen, karten })];
   const bisher = jsonLesen(durchlassPfad(wurzel));
   const inhalt = {
@@ -1535,9 +1640,10 @@ function durchlassMelden({ wurzel, git, jetzt, kommando, seite, quote, sperrschw
   try {
     writeFileSync(durchlassPfad(wurzel), `${JSON.stringify(inhalt, null, 2)}\n`);
   } catch (err) {
-    block.push(`- Die Datei ${durchlassPfad(wurzel)} ließ sich nicht schreiben: ${err.message}`);
+    const grund = `Die Datei ${durchlassPfad(wurzel)} ließ sich nicht schreiben: ${err.message}`;
+    return { block: [...block, `- ${grund}`], grund };
   }
-  return block;
+  return { block, grund: null };
 }
 
 // --- Lauf -------------------------------------------------------------------
@@ -1793,10 +1899,12 @@ function fehlenderBericht(teile, ergebnis) {
  * Das Frontend misst je Ausschnitt gegen `SCHWELLEN`, das Backend wie die Aenderungspruefung gegen
  * die Sperrschwelle, mit Altlast-Vermerk als getoetet (Issue #1532). Der Rueckgabewert des
  * Werkzeugs selbst wird nicht uebernommen — geurteilt wird ueber den Bericht. `karten` ist `null`
- * im Betrieb ohne Board; dann entfallen Liegezeit und Karten, das Urteil der Schwelle bleibt.
+ * im Betrieb ohne Board und bei der Uebergabe an den Job `board`; dann entfallen Liegezeit und
+ * Karten, das Urteil der Schwelle bleibt.
  */
 function vollaufLaufen({
   wurzel, seite, bereich, starte, git, ausgabe, liesDatei, jetzt, beginn, vollauf, stufe, schwelle, sperrschwelle, karten,
+  betrieb,
 }) {
   let mutanten;
   let quellen = null;
@@ -1814,7 +1922,7 @@ function vollaufLaufen({
     // Die Liegezeit gilt unabhaengig vom PIT-Lauf (E9): Auch ein Lauf ohne Bericht nennt sie.
     liegezeit = karten === null ? null : liegezeitPruefen(karten);
     if (xml === null) {
-      const zeilen = liegezeit?.zeilen ?? ohneBoardZeilen([]);
+      const zeilen = liegezeit?.zeilen ?? boardfreieZeilen(betrieb, []);
       ausgabe(`${fehlenderBericht(PIT_VOLLAUF_BERICHT_TEILE, ergebnis)}\n${zeilen.join('\n')}\n`);
       return 1;
     }
@@ -1866,6 +1974,12 @@ function vollaufLaufen({
     : null;
   const gruen = halt.haltende.length === 0 && ausgewertet.ohneAusschnitt.length === 0 && !fehler
     && !geschrieben?.fehler && !liegezeit?.rot;
+  const durchlass = gruen && durchgelassen.length > 0 && (geschrieben || betrieb.uebergabe)
+    ? durchlassMelden({
+      wurzel, git, jetzt, kommando: 'vollauf', seite, quote, sperrschwelle, stellen: durchgelassen,
+      karten: geschrieben?.karten ?? [], uebergabe: betrieb.uebergabe,
+    })
+    : null;
 
   ausgabe(meldungBauen({
     kommando: 'vollauf',
@@ -1884,16 +1998,12 @@ function vollaufLaufen({
       ? ausschnittsZeilen({ ausschnitte: ausgewertet.ausschnitte, halt, schwelle, quote, ohneAusschnitt: ausgewertet.ohneAusschnitt })
       : null,
     kartenBericht: seite === 'backend' && karten === null
-      ? ohneBoardZeilen(durchgelassen)
+      ? boardfreieZeilen(betrieb, durchgelassen)
       : [...(geschrieben?.zeilen ?? []), ...(liegezeit?.zeilen ?? [])],
     schluss: fehler ?? undefined,
-    abschluss: gruen && geschrieben
-      ? durchlassMelden({
-        wurzel, git, jetzt, kommando: 'vollauf', seite, quote, sperrschwelle, stellen: durchgelassen, karten: geschrieben.karten,
-      })
-      : [],
+    abschluss: durchlass?.block ?? [],
   }));
-  return gruen ? 0 : 1;
+  return gruen && !durchlass?.fehler ? 0 : 1;
 }
 
 /** Ein Ausschnitt in der Gedaechtnisdatei; `erstmals80` traegt nur ein Bestandsausschnitt (E7). */
@@ -1936,12 +2046,23 @@ export function laufen(argv, umgebung = {}) {
   const [kommando, seite, ...rest] = argv;
   if (!KOMMANDOS.includes(kommando)) {
     ausgabe(`Unbekanntes Unterkommando '${kommando ?? ''}'. Erlaubt: ${KOMMANDOS.join(', ')}.\n`
-      + `Aufruf: node scripts/mutationspruefung.mjs <${KOMMANDOS.join('|')}> <${SEITEN.join('|')}>\n`);
+      + `Aufruf: ${AUFRUF_SEITE}\n   oder: ${AUFRUF_LIEGEZEIT}\n`);
     return 2;
+  }
+  if (kommando === LIEGEZEIT_KOMMANDO) {
+    if (argv.length > 1) {
+      ausgabe(`Die Liegezeit gilt für beide Seiten und nimmt kein weiteres Argument.\nAufruf: ${AUFRUF_LIEGEZEIT}\n`);
+      return 2;
+    }
+    const { rot, zeilen } = nurLiegezeit({
+      betrieb: boardBetrieb(env), pruefen: liegezeitPruefen, karten: umgebung.karten ?? kartenProzess(wurzel),
+    });
+    ausgabe(`${zeilen.join('\n')}\n`);
+    return rot ? 1 : 0;
   }
   if (!SEITEN.includes(seite)) {
     ausgabe(`Unbekannte Seite '${seite ?? ''}'. Erlaubt: ${SEITEN.join(', ')}.\n`
-      + `Aufruf: node scripts/mutationspruefung.mjs <${KOMMANDOS.join('|')}> <${SEITEN.join('|')}>\n`);
+      + `Aufruf: ${AUFRUF_SEITE}\n`);
     return 2;
   }
   const stufenIndex = rest.indexOf('--stufe');
@@ -1956,7 +2077,7 @@ export function laufen(argv, umgebung = {}) {
     ausgabe(`${betrieb.fehler}\n`);
     return 1;
   }
-  const karten = betrieb.ohneBoard ? null : (umgebung.karten ?? kartenProzess(wurzel));
+  const karten = betrieb.ohneBoard || betrieb.uebergabe ? null : (umgebung.karten ?? kartenProzess(wurzel));
   if (stufeArgument !== null) {
     const geltend = geltendeStufe(jsonLesen(dauerPfad(wurzel, seite)));
     if (geltend.stufe !== stufeArgument) {
@@ -1985,6 +2106,7 @@ export function laufen(argv, umgebung = {}) {
   if (kommando === 'vollauf') {
     return vollaufLaufen({
       wurzel, seite, bereich, starte, git, ausgabe, liesDatei, jetzt, beginn, vollauf, stufe, schwelle, sperrschwelle, karten,
+      betrieb,
     });
   }
   if (kommando === 'zuordnung') {
@@ -2031,7 +2153,7 @@ export function laufen(argv, umgebung = {}) {
 
   if (!gemessen.ganzeSeite && gemessen.dateien.length === 0) {
     ausgabe(meldungBauen({
-      ...grundmeldung, dauerMs: jetzt() - beginn, kartenBericht: karten === null ? ohneBoardZeilen([]) : [],
+      ...grundmeldung, dauerMs: jetzt() - beginn, kartenBericht: karten === null ? boardfreieZeilen(betrieb, []) : [],
     }));
     return 0;
   }
@@ -2046,7 +2168,7 @@ export function laufen(argv, umgebung = {}) {
   // Ausstiege dauern Sekunden, und der Median maesse sonst sie statt der Laeufe (Issue #1280).
   const code = aenderungMitWerkzeug({
     wurzel, seite, starte, git, ausgabe, liesDatei, jetzt, beginn, anker, vollerUmfang, stand, gemessen,
-    beruehrt, geaendert, dateienDesLaufs, vollauf, grundmeldung, sperrschwelle, karten, gelten,
+    beruehrt, geaendert, dateienDesLaufs, vollauf, grundmeldung, sperrschwelle, karten, gelten, betrieb,
   });
   dauerProtokollieren({
     wurzel, seite, datum: new Date(beginn).toISOString(), dauerMs: jetzt() - beginn, ausgabe,
@@ -2087,7 +2209,7 @@ function zuordnungPruefen({ wurzel, seite, bereich, git, ausgabe, existiert, vol
 
 function aenderungMitWerkzeug({
   wurzel, seite, starte, git, ausgabe, liesDatei, jetzt, beginn, anker, vollerUmfang, stand, gemessen,
-  beruehrt, geaendert, dateienDesLaufs, vollauf, grundmeldung, sperrschwelle, karten, gelten,
+  beruehrt, geaendert, dateienDesLaufs, vollauf, grundmeldung, sperrschwelle, karten, gelten, betrieb,
 }) {
   let mutanten;
   let quellen;
@@ -2135,6 +2257,12 @@ function aenderungMitWerkzeug({
     ? kartenSchreiben({ karten, herkunft: `Änderungsprüfung ${seite}`, stellen: durchgelassen })
     : null;
   const gruen = ausgewertet.haltende.length === 0 && !geschrieben?.fehler;
+  const durchlass = gruen && durchgelassen.length > 0 && (geschrieben || betrieb.uebergabe)
+    ? durchlassMelden({
+      wurzel, git, jetzt, kommando: 'aenderung', seite, quote: ausgewertet.quote, sperrschwelle,
+      stellen: durchgelassen, karten: geschrieben?.karten ?? [], uebergabe: betrieb.uebergabe,
+    })
+    : null;
 
   ausgabe(meldungBauen({
     ...grundmeldung,
@@ -2143,15 +2271,10 @@ function aenderungMitWerkzeug({
     quote: ausgewertet.quote,
     sperrschwelle,
     dauerMs: jetzt() - beginn,
-    kartenBericht: karten === null ? ohneBoardZeilen(durchgelassen) : (geschrieben?.zeilen ?? []),
-    abschluss: gruen && geschrieben
-      ? durchlassMelden({
-        wurzel, git, jetzt, kommando: 'aenderung', seite, quote: ausgewertet.quote, sperrschwelle,
-        stellen: durchgelassen, karten: geschrieben.karten,
-      })
-      : [],
+    kartenBericht: karten === null ? boardfreieZeilen(betrieb, durchgelassen) : (geschrieben?.zeilen ?? []),
+    abschluss: durchlass?.block ?? [],
   }));
-  return gruen ? 0 : 1;
+  return gruen && !durchlass?.fehler ? 0 : 1;
 }
 
 const direktAufgerufen = process.argv[1]

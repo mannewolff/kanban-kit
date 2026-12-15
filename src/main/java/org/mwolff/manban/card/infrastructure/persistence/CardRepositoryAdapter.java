@@ -15,6 +15,7 @@ import org.mwolff.manban.card.application.CardBestandRepository;
 import org.mwolff.manban.card.application.CardMovedConcurrentlyException;
 import org.mwolff.manban.card.application.CardRepository;
 import org.mwolff.manban.card.application.FremdKartenBestand;
+import org.mwolff.manban.card.application.KartenSperre;
 import org.mwolff.manban.card.application.SortDirection;
 import org.mwolff.manban.card.domain.Card;
 import org.mwolff.manban.card.domain.CardStatus;
@@ -24,7 +25,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Adapter der Ports {@link CardRepository} und {@link CardBestandRepository} auf Spring Data JPA.
+ * Adapter der Ports {@link CardRepository}, {@link CardBestandRepository} und {@link KartenSperre}
+ * auf Spring Data JPA.
  *
  * <p>Jeder Schreibweg auf eine Karte ({@code save}, {@code move}, {@code transfer}, {@code
  * softDelete}, {@code restoreFromTrash}) meldet sie vor dem Schreiben bei der {@link
@@ -36,7 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 // Port-Vertrag (je Lesepfad/Reindex eine kleine Methode), kein God-Class-Smell.
 @SuppressWarnings("PMD.TooManyMethods")
 @Component
-class CardRepositoryAdapter implements CardRepository, CardBestandRepository {
+class CardRepositoryAdapter implements CardRepository, CardBestandRepository, KartenSperre {
 
   /**
    * Temporärer Offset weit außerhalb des realen Positionsbereichs für den Reindex. Implizite
@@ -388,6 +390,28 @@ class CardRepositoryAdapter implements CardRepository, CardBestandRepository {
   public int allocateActivePosition(long columnId) {
     lockColumnPositions(List.of(columnId));
     return jpa.maxActivePositionInColumn(columnId) + 1;
+  }
+
+  /**
+   * Skalar-Projektionen per {@link JdbcTemplate} wie bei {@link #lockColumnPositions(List)}: Es
+   * gelangt keine Entity in den Persistenzkontext, das nächste Lesen sieht also den Stand unter der
+   * Sperre. {@code FOR UPDATE} an der Karte, weil nur diese Stärke auch die Fremdschlüssel-Sperre
+   * einer neuen Label-Zuordnung abweist; an den Labels genügt {@code FOR SHARE} — es hält das
+   * Umbenennen auf, nicht aber das Zuordnen desselben Labels an andere Karten.
+   */
+  @Override
+  public void lockAgainstRelease(long cardId, long boardId) {
+    jdbc.queryForList(
+        "SELECT id FROM card WHERE id = ? AND board_id = ? FOR UPDATE",
+        Long.class,
+        cardId,
+        boardId);
+    jdbc.queryForList(
+        "SELECT l.id FROM label l JOIN card_label cl ON cl.label_id = l.id"
+            + " WHERE cl.card_id = ? AND l.board_id = ? ORDER BY l.id FOR SHARE OF l",
+        Long.class,
+        cardId,
+        boardId);
   }
 
   /**

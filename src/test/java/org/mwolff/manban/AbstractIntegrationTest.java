@@ -79,7 +79,17 @@ import org.testcontainers.utility.MountableFile;
       // Der Abgleich mit fremden Boards (Issue #2168) liefe sonst nach einer Minute in jedem
       // gecachten Kontext los und gliche die Verbindungen der Tests nebenher ab. Wer ihn prüft,
       // ruft AbgleichJob.run() selbst.
-      "manban.fremdboard.takt=PT24H"
+      "manban.fremdboard.takt=PT24H",
+      // Dieselbe Ursache bei allen uebrigen geplanten Jobs (Issue #2386): Der Kosten-Job des
+      // aeltesten Kontexts las nach fuenf Minuten mehrere Tabellen, waehrend resetDatabase() sie
+      // leerte — `deadlock detected` in einer Klasse, die mit ihm nichts zu tun hat. "-" schaltet
+      // einen Zeitplan nach Uhrzeit ab (Spring, CRON_DISABLED); die Beans bleiben, wer einen Job
+      // prueft, ruft ihn selbst. TaktgeberStillIT haelt fest, dass kein neuer Job dazukommt.
+      "manban.nightrun.epic-cost-interval=PT24H",
+      "manban.benachrichtigung.takt=PT24H",
+      "manban.push.melde-takt=PT24H",
+      "manban.ratelimit.throughput.rejection-flush-ms=86400000",
+      "manban.cleanup.cron=-"
     })
 // Testhilfe fuer die Anmeldung ohne Anmeldeablauf (Plan #1801, A15): hier fuer alle Subklassen,
 // damit jeder Kontext denselben Import traegt und das Context-Caching gleich bleibt.

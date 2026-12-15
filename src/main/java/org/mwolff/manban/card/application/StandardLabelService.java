@@ -51,6 +51,8 @@ public class StandardLabelService {
                   Sache.LAUF_LAEUFT,
                   Sache.REPARATUR,
                   Sache.REVIEW_BEFUND,
+                  Sache.SICHERHEITS_BEFUND,
+                  Sache.AUFTRAGSTREUE_BEFUND,
                   Sache.ANBIETER,
                   Sache.REVIEW_OFFEN)),
           new Zuordnung(Bedeutung.FEHLER, List.of(Sache.LAUF_ABGEBROCHEN, Sache.HOTFIX)),

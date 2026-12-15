@@ -1,0 +1,10 @@
+{
+  "herkunft": "kit/board/adapter.mjs im Kit am festen Commit (entscheidungAusProtokoll); dauerSekunden aus kit/night/pruefanzeige.mjs",
+  "zeile": "^(Behalten|Kept|Läuft neu|Runs again|Wiederholung|Repeat|Erwartete Dauer|Expected duration): (\\S.*)$",
+  "behaltenLauf": "^(?:Lauf|run) (\\S+)$",
+  "neuDauer": "^(?:erwartet|expected) (\\S.*)$",
+  "dauerSekunden": "^(\\d+(?:\\.\\d+)?) s$",
+  "dauerUnbekannt": "Dauer noch unbekannt",
+  "summeUnvollstaendig": " (unvollständig)",
+  "trenner": " — "
+}

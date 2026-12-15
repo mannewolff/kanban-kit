@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,6 +32,8 @@ import org.mwolff.manban.project.domain.ProjectRole;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -52,6 +55,8 @@ class KanbanCompatIT extends AbstractIntegrationTest {
   @Autowired private TestAnmeldung anmeldung;
 
   @Autowired private ObjectMapper json;
+
+  @Autowired private JdbcTemplate jdbc;
 
   @Autowired private ProjectMembershipRepository memberships;
 
@@ -859,6 +864,42 @@ class KanbanCompatIT extends AbstractIntegrationTest {
     mvc.perform(get("/api/kanban/items").header("X-Kanban-Token", token))
         .andExpect(status().isOk())
         .andExpect(content().json(itemsJson(cardId, "READY"), JsonCompareMode.STRICT));
+  }
+
+  /**
+   * Upgrade (Issue #2428): Eine vor Issue #2387 gespeicherte {@code [Intake]}-Karte trägt noch den
+   * Status eines Arbeitspakets. Nach der Migration {@code V87} zieht das Kit sie wie jedes Dokument
+   * über die Spalte nach Done. Der Bestand entsteht per SQL, weil die Anwendung ihn nicht mehr
+   * schreibt; die Migration läuft darum noch einmal über ihn.
+   */
+  @Test
+  void move_intakeKarteAusAltemBestand_wandertNachDerMigrationNachDone() throws Exception {
+    long projectId = createProject("intake-owner@example.com", "IntakeProjekt");
+    Cookie owner = loginAs("intake-owner@example.com");
+    long boardId = createBoard(owner, projectId, "IntakeBoard");
+    String token = boundToken(owner, projectId, boardId);
+    long cardId =
+        createCard(owner, boardId, columnIdByName(owner, boardId, "Ready"), "[Intake] Audit");
+    jdbc.update("UPDATE card SET status = 'READY' WHERE id = ?", cardId);
+
+    jdbc.execute(
+        new ClassPathResource("db/migration/V87__intake_ohne_status.sql")
+            .getContentAsString(StandardCharsets.UTF_8));
+
+    mvc.perform(
+            put("/api/kanban/items/" + cardId + "/move")
+                .header("X-Kanban-Token", token)
+                .contentType("application/json")
+                .content("{\"column\":\"DONE\",\"position\":0}"))
+        .andExpect(status().isOk());
+
+    assertThat(columnOf(owner, cardId)).isEqualTo(columnIdByName(owner, boardId, "Done"));
+    assertThat(
+            jdbc.queryForMap(
+                "SELECT status, moved_to_done_at IS NOT NULL AS fertig FROM card WHERE id = ?",
+                cardId))
+        .containsEntry("status", null)
+        .containsEntry("fertig", true);
   }
 
   /** Gegenprobe: Eine {@code [Plan]}-Karte trägt keinen Status und wird wie bisher verschoben. */

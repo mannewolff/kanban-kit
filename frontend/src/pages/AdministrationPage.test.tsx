@@ -175,6 +175,32 @@ describe('AdministrationPage', () => {
     expect(await screen.findAllByText('Art: gewöhnlich')).toHaveLength(2)
   })
 
+  it('zeigt die letzte Nutzung eines Tokens als Datum', async () => {
+    mTokens.list.mockResolvedValue([{ ...boundToken, lastUsedAt: '2026-04-05T12:00:00Z' }])
+    renderPage()
+
+    expect(await screen.findByText('zuletzt benutzt am 5.4.2026')).toBeInTheDocument()
+    expect(screen.queryByText('noch nie benutzt')).not.toBeInTheDocument()
+  })
+
+  it('zeigt bei einem nie benutzten Token „noch nie benutzt“', async () => {
+    mTokens.list.mockResolvedValue([boundToken])
+    renderPage()
+
+    expect(await screen.findByText('noch nie benutzt')).toBeInTheDocument()
+    expect(screen.queryByText(/zuletzt benutzt am/)).not.toBeInTheDocument()
+  })
+
+  it('zeigt die letzte Nutzung auch bei einem widerrufenen Token', async () => {
+    mTokens.list.mockResolvedValue([
+      { ...boundToken, lastUsedAt: '2026-04-05T12:00:00Z', revoked: true },
+    ])
+    renderPage()
+
+    expect(await screen.findByText('Widerrufen')).toBeInTheDocument()
+    expect(screen.getByText('zuletzt benutzt am 5.4.2026')).toBeInTheDocument()
+  })
+
   it.each(['OWNER', 'ADMIN'])('zeigt %s die Zugänge des Kits nach dem Zugang der App', async (role) => {
     mProjects.list.mockResolvedValue([{ ...memberProject, role, participationEditable: true }])
     renderPage()
@@ -673,13 +699,15 @@ describe('AdministrationPage auf Englisch', () => {
     mTokens.list.mockResolvedValue([
       boundToken,
       { ...boundToken, id: 2, name: 'frei', projectId: null, boardId: null },
-      { ...boundToken, id: 3, name: 'alt', revoked: true },
+      { ...boundToken, id: 3, name: 'alt', lastUsedAt: '2026-04-05T12:00:00Z', revoked: true },
     ])
     renderEnglisch()
 
     expect(await screen.findAllByText('Project “Dogfood” · Board 7')).toHaveLength(2)
     expect(screen.getByText('unbound')).toBeInTheDocument()
     expect(screen.getAllByText('Type: standard')).toHaveLength(3)
+    expect(screen.getAllByText('never used')).toHaveLength(2)
+    expect(screen.getByText('last used on Apr 5, 2026')).toBeInTheDocument()
     expect(screen.getByText('Revoked')).toBeInTheDocument()
     expect(screen.getAllByText('Active')).toHaveLength(2)
     expect(screen.getByLabelText('Revoke token board-cli')).toBeInTheDocument()

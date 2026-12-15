@@ -271,6 +271,21 @@ class VorhabenStandTest {
     assertThat(stand.pakete()).isEmpty();
   }
 
+  /** Die Karte eines Stapels ist ein Dokument ohne Schnitt und kein Paket (Issue #2387). */
+  @Test
+  void eineIntakeKarteZaehltNichtAlsArbeitspaket() {
+    Card epic = vorhaben();
+    Card stapel = zu(epic, "[Intake] Audit vom 13.12.", BACKLOG, null, null, false, FIXED);
+    paket(epic, CardStatus.DONE, stapel);
+    paket(epic, CardStatus.DONE, stapel);
+    paket(epic, CardStatus.BACKLOG, stapel);
+
+    Ergebnis stand = ermittle(epic);
+
+    assertThat(stand.pakete()).hasSize(3).extracting(Paket::nummer).doesNotContain(stapel.number());
+    assertThat(stand.dokumente()).isEmpty();
+  }
+
   @Test
   void hatAnforderungNurMitFachplan() {
     Card mitAnforderung = vorhaben();

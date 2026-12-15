@@ -17,6 +17,7 @@ public enum Kartenart {
   FACHLICH,
   PLAN,
   IDEE,
+  INTAKE,
   TASK,
   MENSCH,
   ARBEITSPAKET,

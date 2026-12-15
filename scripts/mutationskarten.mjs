@@ -20,6 +20,10 @@
  * Dublettenabwehr — er liefert aber auch fuer eine Karte in Done `created: false`, eine erledigte
  * Karte entstuende nie neu. Hier traegt die Titelsuche ueber die offenen Karten die Abwehr (E6, E7),
  * und der Zugang ist der lokale tbx-Login statt eines CI-Tokens (E10).
+ *
+ * Eine freigegebene Karte bleibt unberuehrt (Issue #2382): Ihr Text ist der Auftrag, den ein Mensch
+ * gesehen hat, und der Server weist den Zugang der Pruefung dort mit 403 ab. Neue Stellen kommen
+ * dann auf eine neue Karte im Backlog.
  */
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -52,6 +56,8 @@ const PRUEFUNGEN = {
     akzeptanz: (pfad) => `- Ein Lauf der Abdeckungsprüfung über \`${pfad}\` meldet keine der oben genannten Stellen mehr als ungedeckt.`,
   },
 };
+/** Labels, mit denen ein Mensch Arbeit freigibt (`NUR_MENSCH_SETZT` in KitNamen.java). */
+const FREIGABE_LABELS = ['kit:night', 'kit:nightrun'];
 const TAG_MS = 24 * 60 * 60 * 1000;
 const STELLE_MUSTER = /^- `([^`]+)` Zeile (\d+), ([^:]+): (.*)$/;
 
@@ -215,30 +221,38 @@ function jeDatei(stellen) {
   return gruppen;
 }
 
+/** Nur eine Karte im Backlog ohne Freigabe-Label darf noch ergaenzt werden (Issue #2382). */
+function nichtFreigegeben(karte) {
+  return karte.column === 'BACKLOG' && !(karte.labels ?? []).some((l) => FREIGABE_LABELS.includes(l));
+}
+
 /**
- * Je Datei: gibt es eine offene Karte mit dem Titel, wird sie per PUT um die neuen Stellen ergaenzt
- * (Titel unveraendert, ohne neue Stellen kein Aufruf); sonst entsteht eine neue in BACKLOG. Der
- * `Idempotency-Key` ist je Anlage zufaellig — die Dublettenabwehr traegt allein die Titelsuche (E6).
+ * Je Datei: Neu ist eine Stelle, die keine offene Karte mit dem Titel kennt. Liegt eine davon nicht
+ * freigegeben im Backlog, wird sie per PUT um die neuen Stellen ergaenzt (Titel unveraendert); sonst
+ * entsteht eine neue in BACKLOG. Ohne neue Stellen kein Aufruf. Der `Idempotency-Key` ist je Anlage
+ * zufaellig — die Dublettenabwehr traegt allein die Titelsuche (E6).
  */
 export async function schreiben({ herkunft, stellen, pruefung, ...zugang }) {
-  const offen = new Map((await offeneKarten(zugang, pruefung)).map((k) => [k.title, k]));
+  const offen = await offeneKarten(zugang, pruefung);
   const karten = [];
   for (const [pfad, dateiStellen] of jeDatei(stellen)) {
     const titel = kartenTitel(pfad, pruefung);
-    const vorhanden = offen.get(titel);
-    if (vorhanden) {
-      const { body, neue } = ergaenzen(vorhanden.body, dateiStellen);
-      if (neue.length > 0) {
-        await aufruf(zugang, `/api/kanban/items/${vorhanden.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title: vorhanden.title, body }),
-        });
-      }
-      karten.push({ pfad, art: 'ergaenzt', nummer: vorhanden.number, neueStellen: neue.length });
+    const vorhandene = offen.filter((k) => k.title === titel);
+    const { neue } = ergaenzen(vorhandene.map((k) => k.body ?? '').join('\n'), dateiStellen);
+    const ziel = vorhandene.find(nichtFreigegeben);
+    if (vorhandene.length > 0 && neue.length === 0) {
+      karten.push({ pfad, art: 'ergaenzt', nummer: (ziel ?? vorhandene[0]).number, neueStellen: 0 });
       continue;
     }
-    const { neue } = ergaenzen('', dateiStellen);
+    if (ziel) {
+      await aufruf(zugang, `/api/kanban/items/${ziel.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: ziel.title, body: ergaenzen(ziel.body, neue).body }),
+      });
+      karten.push({ pfad, art: 'ergaenzt', nummer: ziel.number, neueStellen: neue.length });
+      continue;
+    }
     const angelegt = await aufruf(zugang, '/api/kanban/items', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

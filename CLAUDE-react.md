@@ -317,7 +317,7 @@ ihre Bezugsmenge: Mutanten in gegenüber dem Anker geänderten Zeilen und in Dat
 sich geändert hat — dort ohne die Stellen, die schon im letzten Vollauf überlebten. Überlebende außerhalb
 erscheinen nur als Zahl. **Sperrschwelle statt Ziel (Issue #1516, Ausnahme von W3 in CLAUDE.md):** 100 %
 ist das Ziel, gesperrt wird erst unter der Sperrschwelle von 80 %. Lässt sie Überlebende durch, entsteht
-je Datei eine Karte `Mutations-Überlebende in <Pfad>` im Backlog (eine offene wird ergänzt); liegt eine
+je Datei eine Karte `Mutations-Überlebende in <Pfad>` im Backlog (eine noch nicht freigegebene wird ergänzt); liegt eine
 solche Karte länger als 7 Tage offen, sperrt sie die nächste Veröffentlichung. Der Vollauf
 prüft den ganzen Bereich ohne `--incremental` und schreibt die Gedächtnisdatei
 `.claude/mutationsvollauf-frontend.json`. Einen geänderten Test ordnet die Änderungsprüfung über den Namen

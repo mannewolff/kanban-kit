@@ -114,8 +114,9 @@ class CardMoveController {
           "Setzt den Status eines Arbeitspakets: BACKLOG, READY, IN_PROGRESS, IN_REVIEW oder DONE."
               + " Hat das Board eine Spalte dieses Status, wandert die Karte dorthin ans Ende;"
               + " sonst bleibt sie stehen und trägt nur den neuen Status. Ein Arbeitspaket ist eine"
-              + " Karte, deren Titel nicht mit [Idee], [Fachlich] oder [Plan] beginnt; Vorhaben"
-              + " und solche Dokumentkarten tragen keinen eigenen Status. Recht: CARD_MOVE.")
+              + " Karte, deren Titel nicht mit [Idee], [Fachlich], [Plan] oder [Intake] beginnt;"
+              + " Vorhaben und solche Dokumentkarten tragen keinen eigenen Status."
+              + " Recht: CARD_MOVE.")
   @ApiResponse(responseCode = "204", description = "Der Status ist gesetzt.")
   @ApiResponse(
       responseCode = "400",

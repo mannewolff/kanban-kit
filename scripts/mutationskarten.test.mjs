@@ -254,7 +254,7 @@ test('schreiben: ergaenzt eine offene Karte per PUT mit unveraendertem Titel und
   const titel = kartenTitel('src/a.ts');
   const alterBody = kartenBody({ pfad: 'src/a.ts', stellen: [stelle(3)], herkunft: 'frueher' });
   const { fetchImpl, aufrufe } = fakeBoard({
-    spalten: { IN_PROGRESS: [karte(40, 77, titel, 'IN_PROGRESS', { body: alterBody })] },
+    spalten: { BACKLOG: [karte(40, 77, titel, 'BACKLOG', { body: alterBody })] },
   });
   const ergebnis = await schreiben({ ...zugang(fetchImpl), herkunft: 'jetzt', stellen: [stelle(3), stelle(9)] });
   const puts = aufrufe.filter((a) => a.method === 'PUT');
@@ -274,6 +274,48 @@ test('schreiben: eine offene Karte ohne neue Stellen wird nicht beschrieben', as
   const ergebnis = await schreiben({ ...zugang(fetchImpl), herkunft: 'h', stellen: [stelle(3)] });
   assert.equal(aufrufe.filter((a) => a.method !== 'GET').length, 0);
   assert.deepEqual(ergebnis, { karten: [{ pfad: 'src/a.ts', art: 'ergaenzt', nummer: 77, neueStellen: 0 }] });
+});
+
+for (const [lage, spalte, labels] of [
+  ['in READY', 'READY', []],
+  ['in IN_PROGRESS', 'IN_PROGRESS', []],
+  ['in BACKLOG mit kit:night', 'BACKLOG', ['kit:night']],
+  ['in BACKLOG mit kit:nightrun', 'BACKLOG', ['bug', 'kit:nightrun']],
+]) {
+  test(`schreiben: eine freigegebene Karte ${lage} bleibt unveraendert, neue Stellen kommen auf eine neue Karte (#2382)`, async () => {
+    const titel = kartenTitel('src/a.ts');
+    const body = kartenBody({ pfad: 'src/a.ts', stellen: [stelle(3)], herkunft: 'frueher' });
+    const { fetchImpl, aufrufe } = fakeBoard({ spalten: { [spalte]: [karte(40, 77, titel, spalte, { body, labels })] } });
+    const ergebnis = await schreiben({ ...zugang(fetchImpl), herkunft: 'jetzt', stellen: [stelle(3), stelle(9)] });
+    assert.equal(aufrufe.filter((a) => a.method === 'PUT').length, 0);
+    const posts = aufrufe.filter((a) => a.method === 'POST');
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].body.title, titel);
+    assert.equal(posts[0].body.column, 'BACKLOG');
+    assert.deepEqual(stellenAusBody(posts[0].body.body).map((s) => s.zeile), [9]);
+    assert.deepEqual(ergebnis, { karten: [{ pfad: 'src/a.ts', art: 'neu', nummer: 901, neueStellen: 1 }] });
+  });
+}
+
+test('schreiben: kennt die freigegebene Karte alle Stellen, entsteht keine zweite (#2382)', async () => {
+  const body = kartenBody({ pfad: 'src/a.ts', stellen: [stelle(3)], herkunft: 'h' });
+  const { fetchImpl, aufrufe } = fakeBoard({ spalten: { READY: [karte(40, 77, kartenTitel('src/a.ts'), 'READY', { body })] } });
+  const ergebnis = await schreiben({ ...zugang(fetchImpl), herkunft: 'h', stellen: [stelle(3)] });
+  assert.equal(aufrufe.filter((a) => a.method !== 'GET').length, 0);
+  assert.deepEqual(ergebnis, { karten: [{ pfad: 'src/a.ts', art: 'ergaenzt', nummer: 77, neueStellen: 0 }] });
+});
+
+test('schreiben: neben einer freigegebenen Karte wird die im Backlog um das ergaenzt, was beide nicht kennen (#2382)', async () => {
+  const titel = kartenTitel('src/a.ts');
+  const mit = (zeile) => ({ body: kartenBody({ pfad: 'src/a.ts', stellen: [stelle(zeile)], herkunft: 'h' }) });
+  const { fetchImpl, aufrufe } = fakeBoard({
+    spalten: { BACKLOG: [karte(41, 78, titel, 'BACKLOG', mit(9))], READY: [karte(40, 77, titel, 'READY', mit(3))] },
+  });
+  const ergebnis = await schreiben({ ...zugang(fetchImpl), herkunft: 'h', stellen: [stelle(3), stelle(9), stelle(12)] });
+  const schreibend = aufrufe.filter((a) => a.method !== 'GET');
+  assert.deepEqual(schreibend.map((a) => `${a.method} ${a.pfad}`), ['PUT /api/kanban/items/41']);
+  assert.deepEqual(stellenAusBody(schreibend[0].body.body).map((s) => s.zeile), [9, 12]);
+  assert.deepEqual(ergebnis, { karten: [{ pfad: 'src/a.ts', art: 'ergaenzt', nummer: 78, neueStellen: 1 }] });
 });
 
 test('schreiben: eine Karte in DONE zaehlt nicht als offen — es entsteht eine neue', async () => {

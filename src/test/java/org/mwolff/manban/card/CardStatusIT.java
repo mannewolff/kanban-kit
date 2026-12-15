@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.AbstractIntegrationTest;
 import org.mwolff.manban.TestAnmeldung;
@@ -252,6 +253,44 @@ class CardStatusIT extends AbstractIntegrationTest {
     JsonNode planSicht = getCard(owner, plan);
     assertThat(planSicht.get("status").isNull()).isTrue();
     assertThat(planSicht.get("canSetStatus").asBoolean()).isFalse();
+  }
+
+  /**
+   * Die Karte eines Stapels trägt keinen Status und wandert über die Spalte, wie das Kit sie zieht
+   * (Issue #2387).
+   */
+  @Test
+  void intakeKarte_ohneStatus_wandertUeberDieSpalteNachDone() throws Exception {
+    Cookie admin = anmeldung.anmelden("status-intake-admin@example.com", PlatformRole.ADMIN);
+    Cookie owner = anmeldung.anmelden("status-intake-owner@example.com", PlatformRole.USER);
+    long projectId = project(admin, "status-intake-owner@example.com", "Intake");
+    JsonNode board = board(owner, projectId);
+    long cardId =
+        card(owner, board.get("id").asLong(), spalte(board, "Backlog"), "[Intake] Audit")
+            .get("id")
+            .asLong();
+
+    mvc.perform(
+            put("/api/cards/" + cardId + "/status")
+                .cookie(owner)
+                .contentType("application/json")
+                .content("{\"status\":\"IN_REVIEW\"}"))
+        .andExpect(status().isBadRequest());
+
+    for (String name : List.of("In Review", "Done")) {
+      long ziel = spalte(board, name);
+      mvc.perform(
+              post("/api/cards/" + cardId + "/move")
+                  .cookie(owner)
+                  .contentType("application/json")
+                  .content("{\"columnId\":%d,\"position\":0}".formatted(ziel)))
+          .andExpect(status().isOk());
+
+      JsonNode nachher = getCard(owner, cardId);
+      assertThat(nachher.get("columnId").asLong()).isEqualTo(ziel);
+      assertThat(nachher.get("status").isNull()).isTrue();
+      assertThat(nachher.get("movedToDoneAt").isNull()).isEqualTo("In Review".equals(name));
+    }
   }
 
   @Test

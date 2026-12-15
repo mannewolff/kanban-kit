@@ -48,7 +48,7 @@
   „Backlog“, auch wenn sie aus Ready zurückkommt. Das gilt bei jedem Verschieben, Anlegen und
   Übertragen auf ein anderes Board und ersetzt einen von Hand gesetzten Status. Wer die Spalten
   umsortiert, ändert den Status liegender Karten nicht. Vorhaben und Karten mit `[Idee]`,
-  `[Fachlich]` oder `[Plan]` im Titel tragen keinen Status.
+  `[Fachlich]`, `[Plan]` oder `[Intake]` im Titel tragen keinen Status.
 - **Knopf `kit:nightrun` in Ready:** Führt das Board das Label `kit:nightrun`, trägt der Kopf der
   Spalte Ready neben Kartenzahl und Sortier-Symbol einen kleinen Knopf mit diesem Namen. Ein Druck
   setzt das Label ohne Rückfrage an alle Karten, die die Spalte gerade zeigt — bei aktivem Filter
@@ -1398,9 +1398,11 @@ ist die Liste geordnet:
 
 - **Hinweis: so ist die Karte entstanden oder das passiert gerade** (Blau, `#1f75cb`): `run:running`,
   `kit:repair` (Reparaturkarte der Kartenprüfung, gesetzt vom Runner), `kit:review-finding` (Karte aus
-  einem wichtigen Fund des Code-Reviews je Karte, gesetzt vom Kit; der Runner setzt sie am Ende eines vom
-  Menschen gestarteten Laufs ohne eigenes GO um), `kit:provider` (Karte steht beim Anbieter in Arbeit;
-  setzt und nimmt das Rechenzentrum ab), `review:offen`
+  einem wichtigen Fund des Code-Reviews, gesetzt vom Kit; der Runner setzt sie am Ende eines vom
+  Menschen gestarteten Laufs ohne eigenes GO um), `kit:security-finding` (Karte aus einem Fund der
+  Sicherheitsprüfung vor dem Veröffentlichen, gesetzt vom Kit), `kit:fidelity-finding` (Karte aus einem
+  Fund der Prüfung auf Auftragstreue, gesetzt vom Kit), `kit:provider` (Karte steht beim Anbieter in
+  Arbeit; setzt und nimmt das Rechenzentrum ab), `review:offen`
 - **Fehler oder Störung** (Rot, `#dd2b0e`): `run:aborted`, `kit:hotfix` (Karte eines Hotfix, der noch
   nicht nachgeholt ist)
 - **Erledigter Schritt** (Grün, `#108548`): `review:done`, `kit:clarified`

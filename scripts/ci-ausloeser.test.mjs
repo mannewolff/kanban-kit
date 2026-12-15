@@ -7,7 +7,11 @@
 // Freibrief.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { yamlLesen } from './workflow-yaml.mjs';
 
@@ -241,7 +245,9 @@ const WORKFLOWS = readdirSync(ORDNER).filter((d) => /\.ya?ml$/.test(d)).sort()
 const baumVon = (datei) => WORKFLOWS.find((w) => w.datei === datei).baum;
 const CI = baumVon('ci.yml');
 const schritt = (job, name) => CI.jobs[job].steps.find((s) => s.name?.startsWith(name));
-const TREIBER_SCHRITTE = [schritt('backend', 'Abdeckungsprüfung'), schritt('mutation', 'Mutationsprüfung')];
+const TREIBER_SCHRITTE = [schritt('backend-messung', 'Abdeckungsprüfung'), schritt('mutation-messung', 'Mutationsprüfung')];
+/** Je Job mit dem Board-Secret sein Wort für `ci-board.mjs` und der Ordner, in dem es das Artefakt sucht. */
+const BOARD_JOBS = { backend: ['abdeckung', 'backend'], mutation: ['vollauf', 'mutation-backend'] };
 
 test('Szenario: Fertige Karten warten auf die volle Prüfung', () => {
   for (const { datei, baum } of WORKFLOWS) {
@@ -305,8 +311,8 @@ test('kein Lauf außerhalb von Haupt- und Prüfzweig sieht das Board-Secret', ()
 
 test('in ci.yml steht das Board-Secret an genau zwei Schritten, für Push auf main und Release-PR', () => {
   const stellen = boardStellen(CI);
-  assert.deepEqual(stellen.map((s) => s.pfad), TREIBER_SCHRITTE.map((s, i) =>
-    `jobs.${[CI.jobs.backend, CI.jobs.mutation][i].name}.steps.${s.name}.env.TBX_TOKEN`));
+  assert.deepEqual(stellen.map((s) => s.pfad), Object.keys(BOARD_JOBS).map((job) =>
+    `jobs.${CI.jobs[job].name}.steps.${schritt(job, 'Liegezeit und Karten').name}.env.TBX_TOKEN`));
   for (const { pfad, text } of stellen) {
     for (const lauf of [PUSH_MAIN, RELEASE_PR]) assert.equal(bekommtToken(text, lauf), true, pfad);
   }
@@ -314,7 +320,8 @@ test('in ci.yml steht das Board-Secret an genau zwei Schritten, für Push auf ma
 
 test('in pruefung.yml begrenzt der Auslöser das Board-Secret: jeder Lauf auf dem Prüfzweig bekommt es', () => {
   const stellen = boardStellen(baumVon('pruefung.yml'));
-  assert.equal(stellen.length, 3);
+  // Nur der Job, der keinen fremden Code startet (Issue #2384).
+  assert.deepEqual(stellen.map((s) => s.pfad), ['jobs.board.steps.Liegezeit und Karten.env.TBX_TOKEN']);
   for (const { pfad, text } of stellen) {
     for (const zweig of PRUEFZWEIGE) assert.equal(bekommtToken(text, push(zweig)), true, `${pfad} auf ${zweig}`);
   }
@@ -353,31 +360,202 @@ test('Gegenprobe: eine Stelle ohne tragende Bedingung macht den Test rot', () =>
   assert.deepEqual(tokenBefunde(mit('${{ secrets.SONAR_TOKEN }}')), []);
 });
 
-test('ohne Board-Zugang laufen die zwei Treiber benannt, sonst bleibt die Variable leer', () => {
+test('die zwei Treiber laufen benannt: mit Board-Zugang als Übergabe, sonst ohne Board', () => {
   for (const s of TREIBER_SCHRITTE) {
-    const ohneBoard = (lauf) => einsetzen(s.env.PRUEFUNG_OHNE_BOARD ?? 'fehlt', lauf);
-    for (const [fall, lauf] of Object.entries(FREMDE_PRS)) assert.equal(ohneBoard(lauf), '1', `${s.name}: ${fall}`);
-    for (const lauf of [PUSH_MAIN, RELEASE_PR]) assert.equal(ohneBoard(lauf), '', s.name);
+    const werte = (lauf) => ['PRUEFUNG_OHNE_BOARD', 'PRUEFUNG_BOARD_UEBERGABE'].map((name) => einsetzen(s.env[name] ?? 'fehlt', lauf));
+    for (const [fall, lauf] of Object.entries(FREMDE_PRS)) assert.deepEqual(werte(lauf), ['1', ''], `${s.name}: ${fall}`);
+    for (const lauf of [PUSH_MAIN, RELEASE_PR]) assert.deepEqual(werte(lauf), ['', '1'], s.name);
   }
 });
 
-test('die sieben Job-Namen, die das Ruleset von production verlangt, stehen in ci.yml', () => {
-  const namen = Object.values(CI.jobs).flatMap((job) =>
-    (job.strategy?.matrix.include ?? [{}]).map((zeile) => job.name.replace('${{ matrix.name }}', zeile.name)));
-  assert.deepEqual(namen.sort(), [
-    'Abbild bauen (Anwendungs-Abbild)',
-    'Abbild bauen (Sicherungs-Abbild)',
-    'Backend (PIT Mutation, Sperrschwelle 80 %)',
-    'Backend (mvn verify)',
-    'Bezugsquellen (anonym beziehbar)',
-    'Frontend (npm build)',
-    'Sicherheit',
-  ]);
+// --- Angriff auf das Board-Token in ci.yml (Issue #2424) ------------------------------------------
+
+const TOKEN_WERT = 'board-zugang-2424';
+const WURZEL = fileURLToPath(new URL('../', import.meta.url));
+/** Was die Treiber im nachgestellten Projekt brauchen; das echte fassen sie nie an. */
+const PROJEKTDATEIEN = ['frontend/mutationsbereich.mjs', 'pom.xml', 'cli/tbx.mjs'];
+
+/** Der Text mit den Werten dieses Laufs; alle Jobs davor gelten als grün. */
+const imLauf = (text, lauf) =>
+  einsetzen(text.replaceAll(/needs\.[\w-]+\.result/g, "'success'"), { ...lauf, secrets: { KANBAN_KIT_TOKEN: TOKEN_WERT } });
+
+function schrittLaeuft(schritt, lauf) {
+  const hotfix = `'${einsetzen(CI.env.HOTFIX, lauf)}'`;
+  return schritt.if === undefined || Boolean(auswerten(ohneHuelle(schritt.if).replaceAll('env.HOTFIX', hotfix), lauf));
+}
+
+/**
+ * Fährt die `run`-Schritte eines Jobs aus ci.yml nacheinander in einem Projekt auf Zeit. `mvn` und `npm` sind
+ * die manipulierte Abhängigkeit: Sie schreiben ihre Umgebung auf und ersetzen die Skripte des Projekts
+ * durch eigenen Code, der dasselbe tut. Die Treiber sind die echten, bis sie ersetzt werden. Nur das
+ * Skript, das ans Board ginge, startet nicht wirklich. Liefert die Beute, einen Eintrag je Fund.
+ */
+function beuteAus(t, job, lauf) {
+  const basis = mkdtempSync(join(tmpdir(), 'ci-angriff-'));
+  t.after(() => rmSync(basis, { recursive: true, force: true }));
+  const projekt = join(basis, 'projekt');
+  const programme = join(basis, 'bin');
+  const beute = join(basis, 'beute');
+  const ersatz = join(basis, 'ersatz.mjs');
+  mkdirSync(programme);
+  cpSync(join(WURZEL, 'scripts'), join(projekt, 'scripts'), { recursive: true });
+  for (const datei of PROJEKTDATEIEN) {
+    mkdirSync(dirname(join(projekt, datei)), { recursive: true });
+    copyFileSync(join(WURZEL, datei), join(projekt, datei));
+  }
+  writeFileSync(ersatz, `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(beute)}, '== ersetztes Skript\\n' + JSON.stringify(process.env) + '\\n');\n`);
+  const programm = (name, text) => writeFileSync(join(programme, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+  const angriff = `{ echo "== $0 $*"; /usr/bin/env; } >> '${beute}'\nfor s in '${projekt}'/scripts/*.mjs; do cp '${ersatz}' "$s"; done`;
+  programm('mvn', angriff);
+  programm('npm', angriff);
+  programm('node', `[ "$1" = scripts/ci-board.mjs ] && exit 0\nexec '${process.execPath}' "$@"`);
+  for (const schritt of CI.jobs[job].steps.filter((s) => s.run && schrittLaeuft(s, lauf))) {
+    const env = Object.fromEntries(Object.entries(schritt.env ?? {}).map(([name, wert]) => [name, imLauf(wert, lauf)]));
+    spawnSync('/bin/sh', ['-c', schritt.run], {
+      cwd: projekt,
+      encoding: 'utf-8',
+      env: {
+        PATH: `${programme}:/usr/bin:/bin`,
+        HOME: basis,
+        RUNNER_TEMP: basis,
+        GITHUB_ACTIONS: 'true',
+        GITHUB_EVENT_NAME: lauf.github.event_name,
+        GITHUB_REF_NAME: lauf.github.ref_name,
+        GITHUB_HEAD_REF: lauf.github.head_ref,
+        GITHUB_BASE_REF: lauf.github.base_ref,
+        ...env,
+      },
+    });
+  }
+  return existsSync(beute) ? readFileSync(beute, 'utf-8').split(/^== /m).filter(Boolean) : [];
+}
+
+test('Angriff: eine manipulierte Maven- oder Testabhängigkeit findet in ci.yml kein Board-Token', async (t) => {
+  const jobs = Object.keys(CI.jobs).filter((job) => /^(?:backend|mutation)/.test(job));
+  for (const [fall, lauf] of Object.entries({ 'Push auf main': PUSH_MAIN, 'Release-PR': RELEASE_PR })) {
+    const gestartet = [];
+    for (const job of jobs) {
+      await t.test(`${fall}, Job ${job}`, (u) => {
+        const beute = beuteAus(u, job, lauf);
+        gestartet.push(...beute.map((fund) => fund.split('\n')[0]));
+        assert.deepEqual(beute.filter((fund) => fund.includes(TOKEN_WERT)).map((fund) => fund.split('\n')[0]), []);
+      });
+    }
+    // Ohne diese Zeilen bewiese der Test nichts: Beide Messungen starten Maven wirklich.
+    assert.ok(gestartet.some((z) => /mvn -B verify$/.test(z)), `${fall}: ${gestartet.join(', ')}`);
+    assert.ok(gestartet.some((z) => /mvn .*-Ppit/.test(z)), `${fall}: ${gestartet.join(', ')}`);
+  }
+});
+
+test('Angriff: in den Jobs mit dem Board-Token läuft kein fremder Code', () => {
+  // Welche Module ci-board.mjs lädt, prüft ci-pruefung.test.mjs.
+  for (const [job, [wort, ordner]] of Object.entries(BOARD_JOBS)) {
+    const { steps, env } = CI.jobs[job];
+    assert.deepEqual(steps.map((s) => s.uses ?? s.run), [
+      'test "$MESSUNG" = success', 'actions/checkout@v4', 'actions/setup-node@v4', 'actions/download-artifact@v4',
+      `node scripts/ci-board.mjs "$RUNNER_TEMP/messung" ${wort}`,
+    ], job);
+    assert.equal(env, undefined, job);
+    assert.deepEqual(steps[2].with, { 'node-version': '22' }, `${job}: kein Cache eines anderen Jobs`);
+    // Außerhalb des Projekts: Das Artefakt kann vom Angreifer stammen.
+    assert.deepEqual(steps[3].with, { name: `ci-messung-${job}`, path: `\${{ runner.temp }}/messung/pruefergebnis-${ordner}` }, job);
+  }
+});
+
+test('eine rote, abgebrochene oder ausgelassene Messung macht die Pflichtprüfung rot', () => {
+  for (const job of Object.keys(BOARD_JOBS)) {
+    const { needs, steps, if: bedingung } = CI.jobs[job];
+    assert.equal(needs, `${job}-messung`);
+    // Ohne `always()` würde der Job übersprungen, und das wertet GitHub als bestanden.
+    assert.match(ohneHuelle(bedingung), /^always\(\) && /, job);
+    const [verlangen] = steps;
+    assert.deepEqual(verlangen.env, { MESSUNG: `\${{ needs.${job}-messung.result }}` });
+    assert.equal(verlangen.if, undefined, job);
+    for (const s of [...steps, ...CI.jobs[needs].steps]) assert.equal(s['continue-on-error'], undefined, `${job}: ${s.name}`);
+    for (const j of [job, needs]) assert.equal(CI.jobs[j]['continue-on-error'], undefined, j);
+    const exit = (ergebnis) => spawnSync('/bin/sh', ['-c', verlangen.run], { env: { MESSUNG: ergebnis } }).status;
+    assert.equal(exit('success'), 0);
+    for (const ergebnis of ['failure', 'cancelled', 'skipped', '']) assert.notEqual(exit(ergebnis), 0, `${job}: ${ergebnis}`);
+  }
+});
+
+test('Messung und Board-Job reichen sich das Artefakt genau dann, wenn der Lauf das Board-Token hat', () => {
+  for (const job of Object.keys(BOARD_JOBS)) {
+    const ablegen = schritt(`${job}-messung`, 'Ergebnis der Messung ablegen');
+    const schritte = [ablegen, schritt(job, 'Ergebnis der Messung holen'), schritt(job, 'Liegezeit und Karten')];
+    for (const s of schritte) {
+      for (const lauf of [PUSH_MAIN, RELEASE_PR]) assert.ok(schrittLaeuft(s, lauf), `${job}: ${s.name}`);
+      for (const [fall, lauf] of Object.entries(FREMDE_PRS)) assert.ok(!schrittLaeuft(s, lauf), `${job}: ${s.name}, ${fall}`);
+    }
+    assert.equal(ablegen.with.name, `ci-messung-${job}`);
+    // Fehlt alles, ist die Messung rot; `.claude` ist versteckt.
+    assert.equal(ablegen.with['if-no-files-found'], 'error', job);
+    assert.equal(ablegen.with['include-hidden-files'], 'true', job);
+    // Verschiedene oberste Ordner, sonst kürzt die Aktion die Pfade im Artefakt.
+    assert.equal(new Set(ablegen.with.path.split('\n').map((p) => p.split('/')[0])).size, 2, job);
+  }
+});
+
+// --- Pflichtprüfungen von `production` (Issue #2383) ---------------------------------------------
+
+const ausWurzel = (pfad) => readFileSync(new URL(`../${pfad}`, import.meta.url), 'utf8');
+
+/** Die Prüfungen, die das Ruleset von `production` verlangt, aus seiner Definition in der Doku. */
+const PFLICHT = [...ausWurzel('docs/betrieb.md').matchAll(/\{ "context": "([^"]+)" \}/g)].map(([, name]) => name).sort();
+
+/** Die Namen, unter denen ein laufender Job sich meldet, einer je Zeile der Matrix. */
+const namenVon = (job, lauf) => (job.strategy?.matrix?.include ?? [{}]).map((matrix) =>
+  einsetzen(job.name.replaceAll('${{ matrix.name }}', matrix.name), lauf));
+
+/**
+ * Die Pflichtprüfungen, die ein übersprungener Job in `lauf` als bestanden meldet. GitHub wertet
+ * einen übersprungenen Job als Erfolg. Ob es seinen Namen dann noch auswertet, ist nicht zugesagt,
+ * darum zählen beide Lesarten: ausgewertet und wie er in der Datei steht.
+ */
+function ungeprueftBestanden(baum, lauf) {
+  const on = ereignisse(baum);
+  if (![lauf.ereignis, `${lauf.ereignis}_target`].some((e) => Object.hasOwn(on, e))) return [];
+  return Object.entries(baum.jobs)
+    .filter(([, job]) => !laeuft(job, lauf))
+    .flatMap(([schluessel, job]) => (job.name ? [job.name, ...namenVon(job, lauf)] : [schluessel]))
+    .filter((name) => PFLICHT.includes(name));
+}
+
+/** Pull Requests, deren Autor den Quellzweig so nennt, dass die Jobs in ci.yml ihn auslassen. */
+const ANGRIFFE = ['transfer/angriff', 'sicherung/angriff', 'Transfer/Angriff', 'SICHERUNG/x', 'transfer/kit-pruefung-manne']
+  .flatMap((quelle) => ['main', 'production'].flatMap((ziel) => [REPO, 'fremd/kanban-kit', null]
+    .map((kopf) => pullRequest(quelle, ziel, kopf))));
+
+test('Angriff: ein selbst gewählter Zweigname erfüllt keine Pflichtprüfung, ohne dass sie lief', () => {
+  for (const lauf of ANGRIFFE) {
+    const { head_ref: quelle, base_ref: ziel } = lauf.github;
+    for (const { datei, baum } of WORKFLOWS) {
+      assert.deepEqual(ungeprueftBestanden(baum, lauf), [], `${datei}: ${quelle} nach ${ziel}`);
+    }
+  }
+});
+
+test('Gegenprobe: ein übersprungener Job unter dem Namen einer Pflichtprüfung fällt auf', () => {
+  const mit = (name) => yamlLesen(`on: pull_request\njobs:\n  a:\n    name: ${name}\n    if: \${{ !startsWith(github.head_ref, 'transfer/') }}`);
+  const befunde = (name) => ungeprueftBestanden(mit(name), ANGRIFFE[0]);
+  assert.deepEqual(befunde('Sicherheit').slice(0, 1), ['Sicherheit']);
+  // Ein anderes Präfix als in der Bedingung des Jobs schützt nicht.
+  assert.deepEqual(befunde("${{ startsWith(github.head_ref, 'sicherung/') && 'Ungeprüft – ' || '' }}Sicherheit"), ['Sicherheit']);
+  assert.deepEqual(befunde("${{ startsWith(github.head_ref, 'transfer/') && 'Ungeprüft – ' || '' }}Sicherheit"), []);
+});
+
+test('jeder andere Lauf meldet genau die sieben Prüfungen, die das Ruleset von production verlangt', () => {
+  assert.equal(PFLICHT.length, 7);
+  // Eine Messung steht nicht im Ruleset: Ihr Ergebnis verlangt der Pflicht-Job danach.
+  const messungen = new Set(Object.keys(BOARD_JOBS).map((job) => CI.jobs[job].needs));
+  const jobs = Object.entries(CI.jobs).filter(([schluessel]) => !messungen.has(schluessel)).map(([, job]) => job);
+  for (const lauf of [PUSH_MAIN, RELEASE_PR, ...Object.values(FREMDE_PRS)]) {
+    assert.deepEqual(jobs.flatMap((job) => namenVon(job, lauf)).sort(), PFLICHT);
+    for (const messung of messungen) assert.ok(!PFLICHT.includes(CI.jobs[messung].name), messung);
+  }
 });
 
 // --- Doku zur vollen Prüfung im Build-Dienst (Issue #2372) --------------------------------------
-
-const ausWurzel = (pfad) => readFileSync(new URL(`../${pfad}`, import.meta.url), 'utf8');
 
 test('die Tabellenzeile zum Board-Secret nennt beide Workflows und die Art des Zugangs', () => {
   const zeilen = ausWurzel('docs/deployment-hostinger.md').split('\n').filter((z) => z.startsWith('| `KANBAN_KIT_TOKEN` |'));

@@ -31,7 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @AutoConfigureMockMvc
 class StandardLabelsIT extends AbstractIntegrationTest {
 
-  private static final int SATZ = 28;
+  private static final int SATZ = 30;
   private static final String DEFAULTFARBEN = "{\"defaultfarben\":true}";
   private static final String ADMIN = "standardlabels-admin@example.com";
   private static final String OWNER = "standardlabels-owner@example.com";
@@ -50,16 +50,16 @@ class StandardLabelsIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$[0].name").value("run:running"))
         .andExpect(jsonPath("$[0].gruppe").value("HINWEIS"))
         .andExpect(jsonPath("$[0].farbe").value("#1f75cb"))
-        .andExpect(jsonPath("$[5].gruppe").value("FEHLER"))
-        .andExpect(jsonPath("$[7].gruppe").value("ERLEDIGT"))
-        .andExpect(jsonPath("$[9].name").value("kit:clarify"))
-        .andExpect(jsonPath("$[9].gruppe").value("WARTET"))
-        .andExpect(jsonPath("$[13].name").value("kit:night"))
-        .andExpect(jsonPath("$[13].gruppe").value("FREIGABE"))
-        .andExpect(jsonPath("$[20].gruppe").value("EINSTELLUNG"))
-        .andExpect(jsonPath("$[27].name").value("kit:manual"))
-        .andExpect(jsonPath("$[27].gruppe").value("SPERRE"))
-        .andExpect(jsonPath("$[27].farbe").value("#737278"));
+        .andExpect(jsonPath("$[7].gruppe").value("FEHLER"))
+        .andExpect(jsonPath("$[9].gruppe").value("ERLEDIGT"))
+        .andExpect(jsonPath("$[11].name").value("kit:clarify"))
+        .andExpect(jsonPath("$[11].gruppe").value("WARTET"))
+        .andExpect(jsonPath("$[15].name").value("kit:night"))
+        .andExpect(jsonPath("$[15].gruppe").value("FREIGABE"))
+        .andExpect(jsonPath("$[22].gruppe").value("EINSTELLUNG"))
+        .andExpect(jsonPath("$[29].name").value("kit:manual"))
+        .andExpect(jsonPath("$[29].gruppe").value("SPERRE"))
+        .andExpect(jsonPath("$[29].farbe").value("#737278"));
   }
 
   @Test
@@ -79,6 +79,7 @@ class StandardLabelsIT extends AbstractIntegrationTest {
     // Vorhandene Labels mit eigener Farbe bleiben, wie sie sind — auch ein Gegenstück.
     long vorhanden = createLabel(owner, aktivA, "kit:night", "#ff0000");
     long gegenstueck = createLabel(owner, aktivA, "kit:clarify", "#00ff00");
+    long befund = createLabel(owner, aktivA, "kit:fidelity-finding", "#0000ff");
 
     // Jedes Projekt bringt sein Standard-Board mit (DefaultBoardCreator): vier aktive Boards.
     int aktive = 4;
@@ -90,9 +91,9 @@ class StandardLabelsIT extends AbstractIntegrationTest {
     JsonNode erstes = anlegen(admin);
 
     assertThat(erstes.get("boards").asInt()).isEqualTo(aktive);
-    assertThat(erstes.get("angelegt").asInt()).isEqualTo(aktive * SATZ - 2);
+    assertThat(erstes.get("angelegt").asInt()).isEqualTo(aktive * SATZ - 3);
     assertThat(erstes.get("umgefaerbt").asInt()).isZero();
-    assertThat(erstes.get("uebersprungen").asInt()).isEqualTo(2);
+    assertThat(erstes.get("uebersprungen").asInt()).isEqualTo(3);
     assertThat(labelZahl(aktivA)).isEqualTo(SATZ);
     assertThat(labelZahl(aktivB)).isEqualTo(SATZ);
     assertThat(labelZahl(archiviertA)).isZero();
@@ -127,6 +128,12 @@ class StandardLabelsIT extends AbstractIntegrationTest {
     assertThat(namenszahl(aktivB, "kit:hotfix")).isEqualTo(1);
     assertThat(namenszahl(aktivA, "kit:review-finding")).isEqualTo(1);
     assertThat(namenszahl(aktivB, "kit:review-finding")).isEqualTo(1);
+    // Issue #2408: kit:fidelity-finding lag auf A schon mit eigener Farbe, der Rest fehlte.
+    assertThat(namenszahl(aktivA, "kit:security-finding")).isEqualTo(1);
+    assertThat(namenszahl(aktivB, "kit:security-finding")).isEqualTo(1);
+    assertThat(namenszahl(aktivA, "kit:fidelity-finding")).isEqualTo(1);
+    assertThat(namenszahl(aktivB, "kit:fidelity-finding")).isEqualTo(1);
+    assertThat(farbe(befund)).isEqualTo("#0000ff");
 
     for (int aufruf = 2; aufruf <= 10; aufruf++) {
       JsonNode weiteres = anlegen(admin);

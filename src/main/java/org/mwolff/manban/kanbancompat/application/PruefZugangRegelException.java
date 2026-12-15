@@ -30,12 +30,16 @@ public final class PruefZugangRegelException extends RuntimeException
             + " externalKey und derivedFrom.");
   }
 
-  /** Ergänzt wird nur die Beschreibung einer Karte, nie der Titel und nie ein Vorhaben. */
+  /**
+   * Ergänzt wird nur die Beschreibung einer nicht freigegebenen Prüfkarte im Backlog, nie der Titel
+   * und nie ein Vorhaben (Issue #2382).
+   */
   public static PruefZugangRegelException ergaenzen() {
     return new PruefZugangRegelException(
         "kanbancompat.pruefzugang.ergaenzen",
-        "Der Zugang der Prüfung ersetzt nur die Beschreibung einer Karte: Der Titel bleibt gleich,"
-            + " body enthält Text, und ein Vorhaben ist ausgenommen.");
+        "Der Zugang der Prüfung ersetzt nur die Beschreibung einer Prüfkarte im Backlog, die noch"
+            + " nicht freigegeben ist: Der Titel bleibt gleich, body enthält Text, und ein Vorhaben"
+            + " ist ausgenommen.");
   }
 
   @Override

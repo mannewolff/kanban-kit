@@ -276,15 +276,21 @@ dazukommt:
 | `GET /api/kanban/items` | Karten des Boards lesen | – |
 | `GET /api/kanban/items/{id}/activity` | Verlauf einer Karte lesen | – |
 | `POST /api/kanban/items` | Karte anlegen | nur mit `column: BACKLOG`, ohne `direct`, `number`, `externalKey` und `derivedFrom` |
-| `PUT /api/kanban/items/{id}` | Karte ergänzen | Titel unverändert, `body` mit Text, keine Vorhaben |
+| `PUT /api/kanban/items/{id}` | Karte ergänzen | nur Karten der Prüfung („Mutations-Überlebende in …“, „Abdeckungslücken in …“) im Backlog, ohne `kit:night` und `kit:nightrun`; Titel unverändert, `body` mit Text, keine Vorhaben |
 
 Verschieben, kommentieren, Labels setzen und Läufe melden kann dieser Zugang also nicht. Die Kopfzeilen,
 mit denen das Kit Einstellungen des Projekts meldet (`X-Kit-Strictness`, `X-Kit-Review-Before-Ready`),
 bleiben bei ihm ohne Wirkung.
 
-**Was die Grenze nicht leistet:** Ergänzen heißt, die Beschreibung einer Karte zu **ersetzen**. Das gilt
-für jede Karte dieses Boards, nicht nur für die, die die Prüfung selbst angelegt hat. Wer den Klartext
-hat, kann also Beschreibungen überschreiben. Er gehört nur in das Secret `KANBAN_KIT_TOKEN`, siehe
+Eine freigegebene Karte ist für ihn gesperrt, denn ihre Beschreibung ist der Auftrag, den das Kit
+ausführt. Das gilt auch, wenn Freigabe und Ergänzung gleichzeitig eintreffen: Die zweite wartet auf die
+erste, und nach der Freigabe ändert dieser Zugang die Beschreibung nicht mehr. Findet die Prüfung zu
+derselben Datei später neue Stellen, legt sie dafür eine neue Karte im Backlog an.
+
+**Was die Grenze nicht leistet:** Ergänzen heißt, die Beschreibung einer Karte zu **ersetzen**. Wer den
+Klartext hat, kann also Prüfkarten im Backlog anlegen und überschreiben, auch noch unmittelbar
+vor deiner Freigabe. Lies eine solche Karte, bevor du sie freigibst, und zwar in dem Stand, den das Board
+gerade zeigt. Der Klartext gehört nur in das Secret `KANBAN_KIT_TOKEN`, siehe
 [GitHub-Actions-Secrets](deployment-hostinger.md#github-actions-secrets).
 
 ### Zugang der Desktop-App

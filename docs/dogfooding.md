@@ -233,8 +233,8 @@ curl -sk https://localhost/api/kanban/items/by-number/1571 \
 **Suche** — `GET /api/kanban/search` mit den Parametern:
 
 - `q` — Suchbegriff (höchstens 200 Zeichen) über Titel, Text und Kommentare, nicht über Anhänge;
-- `kind` — Art der Karte, mehrfach angebbar: `FACHLICH`, `PLAN`, `IDEE`, `TASK`, `MENSCH`,
-  `ARBEITSPAKET`, `VORHABEN`;
+- `kind` — Art der Karte, mehrfach angebbar: `FACHLICH`, `PLAN`, `IDEE`, `INTAKE`, `TASK`,
+  `MENSCH`, `ARBEITSPAKET`, `VORHABEN`;
 - `epic` — Nummer eines Vorhabens;
 - `createdFrom`/`createdTo` — Zeitraum des Anlagedatums, halboffen (`createdFrom` eingeschlossen,
   `createdTo` ausgeschlossen);
@@ -316,8 +316,8 @@ und den Kommentar `## Laufstand`. Ersetzen darf nur der Autor selbst (403 sonst)
 einer anderen Karte oder eine Karte außerhalb des gebundenen Boards antwortet mit 404, ein leerer
 oder zu langer Text mit 400 — dieselbe Grenze wie beim Anlegen.
 
-Für Arbeitspakete (Karten außer Vorhaben, deren Titel nicht mit `[Idee]`, `[Fachlich]` oder
-`[Plan]` beginnt) trägt das Feld `column` in `GET /api/kanban/items` den Status der Karte und nicht
+Für Arbeitspakete (Karten außer Vorhaben, deren Titel nicht mit `[Idee]`, `[Fachlich]`,
+`[Plan]` oder `[Intake]` beginnt) trägt das Feld `column` in `GET /api/kanban/items` den Status der Karte und nicht
 mehr den Spaltennamen — ein Paket in einer eigenen Spalte wie „Anstehend" erscheint so unter
 seinem Status. Entsprechend setzt `PUT /api/kanban/items/{id}/move` bei Arbeitspaketen den Status,
 statt die Karte zu verschieben; sie bleibt in ihrer Spalte liegen. Vorhaben und Dokumentarten

@@ -81,6 +81,17 @@ describe('countKinds', () => {
     })
   })
 
+  /** Die Karte eines Stapels ist ein Dokument, keine Aufgabe (Issue #2387). */
+  it('zählt eine [Intake]-Karte in keiner Art', () => {
+    const cards = [karte(1, '[Intake] Audit'), karte(2, 'Eins'), karte(3, 'Zwei'), karte(4, 'Drei')]
+
+    expect(countKinds(vorhaben({ id: 9, memberNumbers: [1, 2, 3, 4] }), cards, PRAEFIXE)).toEqual({
+      requirements: 0,
+      plans: 0,
+      workItems: 3,
+    })
+  })
+
   it('zählt ein Präfix mitten im Titel als Arbeitspaket', () => {
     const cards = [karte(1, 'Nacharbeit zu [Plan] #657')]
 

@@ -17,6 +17,32 @@ Was ein Versionssprung von Hand verlangt, steht an genau einer Stelle: [UPGRADIN
 Die Anmeldung per Einmalcode beendet einmal alle Sitzungen, löscht gespeicherte Passwörter und
 benennt Variablen der Zählbremse um — Einzelheiten dort.
 
+## [3.25.0] – 2026-12-15
+
+- PMD-Prüfung hängt nicht mehr an einer Anfrage an Maven Central ([#2431](https://github.com/mannewolff/kanban-kit/issues/2431))
+- chore: release (Kartenprüfung)
+- Bestehende [Intake]-Karten verlieren beim Upgrade ihren Status ([#2428](https://github.com/mannewolff/kanban-kit/issues/2428))
+- Mutationsprüfung Frontend läuft auch auf einem UTC-Runner ([#2426](https://github.com/mannewolff/kanban-kit/issues/2426))
+- Sicherheit: Freigabe und Ergänzung einer Prüfkarte laufen über dieselbe Sperre ([#2425](https://github.com/mannewolff/kanban-kit/issues/2425))
+- CI: Board-Token erreicht auch in ci.yml keinen fremden Build-Code mehr ([#2424](https://github.com/mannewolff/kanban-kit/issues/2424))
+- Doku: behaltene Ergebnisse der vollen Prüfung im Build-Dienst ([#2420](https://github.com/mannewolff/kanban-kit/issues/2420))
+- Build-Dienst: Nach einem roten Lauf läuft nur das Nötige neu ([#2419](https://github.com/mannewolff/kanban-kit/issues/2419))
+- Build-Dienst: Messwerte behaltener Prüfungen übernehmen und Grundlage ablegen ([#2418](https://github.com/mannewolff/kanban-kit/issues/2418))
+- Build-Dienst: Das Kit entscheidet, welche grünen Ergebnisse gelten ([#2417](https://github.com/mannewolff/kanban-kit/issues/2417))
+- Volle Prüfung im Build-Dienst: Ergebnisse eines abgebrochenen Laufs sichern ([#2416](https://github.com/mannewolff/kanban-kit/issues/2416))
+- Frist der Karten einzeln prüfen und übernommenen JaCoCo-Bericht annehmen ([#2415](https://github.com/mannewolff/kanban-kit/issues/2415))
+- kit:security-finding und kit:fidelity-finding im Standardsatz ([#2408](https://github.com/mannewolff/kanban-kit/issues/2408))
+- Kartenart [Intake] als Dokumentart ohne eigenen Status ([#2387](https://github.com/mannewolff/kanban-kit/issues/2387))
+- Board-Token erreicht im Prüflauf keinen fremden Build- und Testcode mehr ([#2384](https://github.com/mannewolff/kanban-kit/issues/2384))
+- CI: Zweigname eines Pull Requests erfüllt keine Pflichtprüfung mehr ([#2383](https://github.com/mannewolff/kanban-kit/issues/2383))
+- Liste der API-Tokens zeigt die letzte Nutzung ([#2411](https://github.com/mannewolff/kanban-kit/issues/2411))
+- Zugang der Prüfung ändert keine freigegebenen Aufträge mehr ([#2382](https://github.com/mannewolff/kanban-kit/issues/2382))
+- chore: release (Kartenprüfung)
+- Geplante Jobs laufen nicht mehr neben den Integrationstests ([#2386](https://github.com/mannewolff/kanban-kit/issues/2386))
+- Backend-Vollauf nutzt ein eigenes Surefire-Arbeitsverzeichnis ([#2333](https://github.com/mannewolff/kanban-kit/issues/2333))
+- Volle Prüfung im Build-Dienst eingeschaltet, Tageskostengrenze 150 USD ([#2376](https://github.com/mannewolff/kanban-kit/issues/2376))
+- CI: Sicherungszweige von den PR-Jobs ausgenommen (claude-workflow-kit 6.5.0)
+
 ## [3.24.0] – 2026-12-14
 
 - **API-Änderung:** GET /api/kanban/publish-orders/{runId} — geändert ([#2348](https://github.com/mannewolff/kanban-kit/issues/2348))

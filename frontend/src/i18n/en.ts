@@ -13,7 +13,8 @@ import type { Woerterbuch } from './de'
  * - „Karte“ → „Card“
  * - Rollen VIEWER, MEMBER, ADMIN, OWNER bleiben unverändert.
  *
- * Kartenarten (A11): FACHLICH „Requirement“, IDEE „Idea“, MENSCH „Human“, PLAN „Plan“, TASK „Task“.
+ * Kartenarten (A11): FACHLICH „Requirement“, IDEE „Idea“, INTAKE „Intake“, MENSCH „Human“,
+ * PLAN „Plan“, TASK „Task“.
  */
 /** Die Namen der Stufen einer Kette — Wegleiste und Zustandssatz teilen sie (Plan #1882 E4). */
 const STUFENNAMEN: Woerterbuch['NACHTLAUF_LAGE']['STUFE'] = {
@@ -72,6 +73,7 @@ export const en: Woerterbuch = {
   KARTENART: {
     FACHLICH: 'Requirement',
     IDEE: 'Idea',
+    INTAKE: 'Intake',
     MENSCH: 'Human',
     PLAN: 'Plan',
     TASK: 'Task',
@@ -1963,6 +1965,8 @@ export const en: Woerterbuch = {
       PRUEFUNG: 'Build service check',
     },
     ZUGANGSART_ZEILE: (art) => `Type: ${art}`,
+    ZULETZT_BENUTZT: (datum) => `last used on ${datum}`,
+    NIE_BENUTZT: 'never used',
     APP_ZUGANG: {
       TITEL: 'App access',
       HINWEIS:
@@ -1974,8 +1978,6 @@ export const en: Woerterbuch = {
       KEIN_ZUGANG: 'No access',
       INHABER: (name) => `Owner: ${name}`,
       ANGELEGT_AM: (datum) => `created on ${datum}`,
-      ZULETZT_BENUTZT: (datum) => `last used on ${datum}`,
-      NIE_BENUTZT: 'never used',
       TRENNER: ' · ',
       ANLEGEN: 'Create',
       ERNEUERN: 'Renew',
@@ -2303,6 +2305,18 @@ export const en: Woerterbuch = {
       REVIEW_BEFUND: {
         bedeutung:
           'The card comes from an important finding of the code review; the runner implements it without its own GO at the end of a run started by a human.',
+        setzt: 'The kit, when it creates the card from the finding.',
+        verschwindet:
+          'Not on its own: it stays on the card as a marker, even in Done; anyone with write access can remove it.',
+      },
+      SICHERHEITS_BEFUND: {
+        bedeutung: 'The card comes from a finding of the security check before publishing.',
+        setzt: 'The kit, when it creates the card from the finding.',
+        verschwindet:
+          'Not on its own: it stays on the card as a marker, even in Done; anyone with write access can remove it.',
+      },
+      AUFTRAGSTREUE_BEFUND: {
+        bedeutung: 'The card comes from a finding of the check for fidelity to the assignment.',
         setzt: 'The kit, when it creates the card from the finding.',
         verschwindet:
           'Not on its own: it stays on the card as a marker, even in Done; anyone with write access can remove it.',

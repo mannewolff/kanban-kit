@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1652,8 +1652,27 @@ test('vollaufAuswerten: ohne Quellen kennt der Vollauf keinen Vermerk — das Fr
 
 test('pitVollaufArgumente: Default-Umfang des Profils, Marke abgeschaltet, kein inkrementeller Zustand (E12)', () => {
   const args = pitVollaufArgumente();
-  assert.deepEqual(args, ['-B', '-Ppit', '-Dskip.frontend=true', '-Dpit.marke=0', '-DreportsDirectory=target/pit-reports-vollauf', 'test']);
+  assert.deepEqual(args, [
+    '-B',
+    '-Ppit',
+    '-Dskip.frontend=true',
+    '-Dpit.marke=0',
+    '-DreportsDirectory=target/pit-reports-vollauf',
+    '-DtempDir=surefire-vollauf',
+    'test',
+  ]);
   assert.equal(args.some((a) => a.startsWith('-Dpit.targetClasses')), false);
+});
+
+test('pitVollaufArgumente: eigenes Surefire-Arbeitsverzeichnis neben der Aenderungspruefung (Issue #2333)', () => {
+  // Surefire loescht sein tempDir (Vorgabe target/surefire) nach dem Testlauf. Laufen Vollauf und
+  // Aenderungspruefung gleichzeitig im selben target/, nahm der eine dem anderen die Booter-JAR weg.
+  const vollauf = pitVollaufArgumente().filter((a) => a.startsWith('-DtempDir='));
+  const aenderung = pitArgumente(['src/main/java/org/mwolff/manban/card/application/A.java']).filter((a) =>
+    a.startsWith('-DtempDir='),
+  );
+  assert.deepEqual(vollauf, ['-DtempDir=surefire-vollauf']);
+  assert.notDeepEqual(vollauf, aenderung);
 });
 
 test('laufen: ein Vollauf laesst den Bericht einer gleichzeitigen Aenderungspruefung liegen (Issue #2087)', () => {
@@ -3254,6 +3273,82 @@ test('Mit Board im Pull Request: ohne die Variable bleibt ein fehlendes Token ro
   }
 });
 
+// --- Uebergabe an den Job board (Issue #2384) --------------------------------------------
+
+const PRUEFZWEIG_LAUF = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF_NAME: 'kit-pruefung-manne' };
+const UEBERGABE = { ...PRUEFZWEIG_LAUF, PRUEFUNG_BOARD_UEBERGABE: '1' };
+const UEBERGABE_LAEUFE = {
+  'vollauf backend': (wurzel, bericht, extra) =>
+    sammelLauf(['vollauf', 'backend'], wurzel, {}, pitDoppel(wurzel, bericht), { env: UEBERGABE, ...extra }),
+  'aenderung backend': (wurzel, bericht, extra) =>
+    sammelLauf(['aenderung', 'backend'], wurzel, SERVICE_GANZ_GEAENDERT, pitDoppel(wurzel, bericht), { env: UEBERGABE, ...extra }),
+};
+
+test('boardBetrieb: die Uebergabe gilt nur, wo ein Job mit dem Board-Token folgt, und ohne Token', () => {
+  for (const zweig of ['kit-pruefung', 'kit-pruefung-manne', 'main']) {
+    assert.deepEqual(boardBetrieb({ ...UEBERGABE, GITHUB_REF_NAME: zweig }), { ohneBoard: false, uebergabe: true, fehler: null });
+  }
+  const releasePr = {
+    ...PULL_REQUEST, GITHUB_REF_NAME: '7/merge', GITHUB_HEAD_REF: 'main', GITHUB_BASE_REF: 'production', PRUEFUNG_BOARD_UEBERGABE: '1',
+  };
+  assert.deepEqual(boardBetrieb(releasePr), { ohneBoard: false, uebergabe: true, fehler: null });
+  const faelle = {
+    lokal: { PRUEFUNG_BOARD_UEBERGABE: '1' },
+    'Push auf einen anderen Zweig': { ...UEBERGABE, GITHUB_REF_NAME: 'irgendwas' },
+    'Push auf production': { ...UEBERGABE, GITHUB_REF_NAME: 'production' },
+    'Start von Hand auf main': { ...UEBERGABE, GITHUB_REF_NAME: 'main', GITHUB_EVENT_NAME: 'workflow_dispatch' },
+    'Pull Request eines anderen Zweigs': { ...releasePr, GITHUB_HEAD_REF: 'hotfix/1' },
+    'Pull Request von main anderswohin': { ...releasePr, GITHUB_BASE_REF: 'main' },
+    'Release-PR mit Token': { ...releasePr, TBX_TOKEN: 'streng-geheim' },
+    'aehnlicher Zweig': { ...UEBERGABE, GITHUB_REF_NAME: 'kit-pruefungen' },
+    'Pull Request': { ...UEBERGABE, GITHUB_EVENT_NAME: 'pull_request' },
+    'anderer Wert': { ...UEBERGABE, PRUEFUNG_BOARD_UEBERGABE: 'true' },
+    'mit Token': { ...UEBERGABE, TBX_TOKEN: 'streng-geheim' },
+    'beide Betriebe': { ...UEBERGABE, PRUEFUNG_OHNE_BOARD: '1' },
+  };
+  for (const [name, env] of Object.entries(faelle)) {
+    const { uebergabe, fehler } = boardBetrieb(env);
+    assert.equal(uebergabe, undefined, name);
+    assert.match(fehler, /Geprüft wurde deshalb nichts/, name);
+    assert.doesNotMatch(fehler, /streng-geheim/, name);
+  }
+});
+
+test('Uebergabe: der Durchlass geht ohne Karten in die Datei, das Kartenmodul laeuft nicht', () => {
+  for (const [schluessel, fahre] of Object.entries(UEBERGABE_LAEUFE)) {
+    const { code, text, kartenAuftraege, datei } = mitProjekt((wurzel) => ({
+      ...fahre(wurzel, pitBericht(17, 3)), datei: durchlassDatei(wurzel),
+    }));
+    assert.equal(code, 0, text);
+    assert.deepEqual(kartenAuftraege, []);
+    assert.equal(datei[schluessel].stellen.length, 3);
+    assert.deepEqual(datei[schluessel].karten, []);
+    assert.equal(datei[schluessel].quote, 85);
+    assert.match(text, /Karten: schreibt der Job board/);
+    assert.match(text, /An den Job board übergebene Stellen \(3\)/);
+    assert.ok(!text.includes('Für den Abschlussbericht'));
+  }
+});
+
+test('Uebergabe: unter der Sperrschwelle bleibt der Lauf rot und uebergibt nichts', () => {
+  for (const fahre of Object.values(UEBERGABE_LAEUFE)) {
+    const { code, datei } = mitProjekt((wurzel) => ({ ...fahre(wurzel, pitBericht(79, 21)), datei: durchlassDatei(wurzel) }));
+    assert.equal(code, 1);
+    assert.equal(datei, null);
+  }
+});
+
+test('Uebergabe: ist die Datei nicht schreibbar, ist der Lauf rot, sonst gingen die Maengel verloren', () => {
+  for (const fahre of Object.values(UEBERGABE_LAEUFE)) {
+    const { code, text } = mitProjekt((wurzel) => {
+      mkdirSync(join(wurzel, '.claude', 'mutationsdurchlass.json'), { recursive: true });
+      return fahre(wurzel, pitBericht(17, 3));
+    });
+    assert.equal(code, 1);
+    assert.match(text, /^Übergabe an den Job board gescheitert: /m);
+  }
+});
+
 // --- Gedaechtnis fehlt im Build-Dienst (Issue #2365) --------------------------------------
 
 const BUILD_DIENST = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push' };
@@ -3343,4 +3438,87 @@ test('Gedaechtnis fehlt: Frontend und Vollauf bleiben im Build-Dienst wie bisher
   assert.equal(vollauf.code, 0);
   assert.ok(!OHNE_GEDAECHTNIS.test(vollauf.text));
   assert.match(vollauf.text, /5 getötet \(davon 1 mit Altlast-Vermerk\)/);
+});
+
+// --- Unterkommando liegezeit (Issue #2415) ------------------------------------------------
+
+const ZWEI_UEBERFAELLIGE = [
+  { nummer: 7, titel: `Mutations-Überlebende in ${CARD_SERVICE}`, angelegt: '2026-09-20T08:15:00.000Z' },
+  { nummer: 9, titel: 'Mutations-Überlebende in frontend/src/lib/a.ts', angelegt: '2026-09-21T08:15:00.000Z' },
+];
+
+/** Faehrt `liegezeit` und nennt dazu, was danach unter `.claude/` neu liegt. */
+function liegezeitLauf(extra = {}, argv = ['liegezeit']) {
+  return mitProjekt((wurzel) => {
+    const ordner = join(wurzel, '.claude');
+    const dateien = () => (existsSync(ordner) ? readdirSync(ordner).sort() : []);
+    const vorher = dateien();
+    const lauf = sammelLauf(argv, wurzel, {}, undefined, extra);
+    return { ...lauf, neueDateien: dateien().filter((d) => !vorher.includes(d)) };
+  });
+}
+
+test('KOMMANDOS: liegezeit ist das vierte Unterkommando', () => {
+  assert.deepEqual(KOMMANDOS, ['aenderung', 'vollauf', 'zuordnung', 'liegezeit']);
+});
+
+test('liegezeit: ohne ueberfaellige Karte gruen, genau ein Auftrag, kein Werkzeug und keine Datei', () => {
+  const { code, text, aufrufe, kartenAuftraege, neueDateien } = liegezeitLauf();
+  assert.equal(code, 0, text);
+  assert.deepEqual(kartenAuftraege, [{ auftrag: 'liegezeit', tage: 7 }]);
+  assert.deepEqual(aufrufe, []);
+  assert.deepEqual(neueDateien, []);
+  assert.match(text, /Liegezeit: keine Karte zu durchgelassenen Überlebenden länger als 7 Tage offen\./);
+});
+
+test('liegezeit: ueberfaellige Karte, Board-Fehler und fehlende Liste enden mit 1, ohne den Auftrag schreiben', () => {
+  const antworten = [
+    [{ ueberfaellig: ZWEI_UEBERFAELLIGE }, /^Überfällige Karten \(2\): #7, #9 — Regel/m],
+    [{ fehler: 'HTTP 503' }, /Liegezeit nicht prüfbar — Board-Fehler: HTTP 503/],
+    [{}, /Liegezeit nicht prüfbar — das Kartenmodul lieferte keine Liste/],
+  ];
+  for (const [antwort, meldung] of antworten) {
+    const auftraege = [];
+    const { code, text, aufrufe, neueDateien } = liegezeitLauf({
+      karten: (auftrag) => {
+        auftraege.push(auftrag.auftrag);
+        return antwort;
+      },
+    });
+    assert.equal(code, 1);
+    assert.deepEqual(auftraege, ['liegezeit']);
+    assert.deepEqual(aufrufe, []);
+    assert.deepEqual(neueDateien, []);
+    assert.match(text, meldung);
+  }
+});
+
+test('liegezeit: eine Seite oder ein weiteres Argument endet mit 2 und nennt den Aufruf', () => {
+  for (const argv of [['liegezeit', 'backend'], ['liegezeit', '--stufe', 'push'], ['liegezeit', '']]) {
+    const { code, text, kartenAuftraege } = liegezeitLauf({}, argv);
+    assert.equal(code, 2, argv.join(' '));
+    assert.match(text, /Aufruf: node scripts\/mutationspruefung\.mjs liegezeit$/m);
+    assert.deepEqual(kartenAuftraege, []);
+  }
+});
+
+test('liegezeit: ohne Board-Zugang im Pull Request und bei der Uebergabe gruen mit Hinweis, lokal rot', () => {
+  for (const [env, hinweis] of [[OHNE_BOARD, /Liegezeit: nicht geprüft, Lauf ohne Board-Zugang/], [UEBERGABE, /Liegezeit: prüft der Job board/]]) {
+    const { code, text, kartenAuftraege } = liegezeitLauf({ env });
+    assert.equal(code, 0);
+    assert.deepEqual(kartenAuftraege, []);
+    assert.match(text, hinweis);
+    assert.doesNotMatch(text, /Karten:/);
+  }
+  const lokal = liegezeitLauf({ env: { PRUEFUNG_OHNE_BOARD: '1' } });
+  assert.equal(lokal.code, 1);
+  assert.deepEqual(lokal.kartenAuftraege, []);
+});
+
+test('Kopfzeile des Backend-Vollaufs nennt alle ueberfaelligen Karten', () => {
+  const doppel = kartenDoppel({ ueberfaellig: ZWEI_UEBERFAELLIGE });
+  const { code, text } = mitProjekt((wurzel) =>
+    sammelLauf(['vollauf', 'backend'], wurzel, {}, pitDoppel(wurzel, pitBericht(20, 0)), { karten: doppel.karten }));
+  assert.equal(code, 1);
+  assert.match(text, /Überfällige Karten \(2\): #7, #9 — Regel/);
 });

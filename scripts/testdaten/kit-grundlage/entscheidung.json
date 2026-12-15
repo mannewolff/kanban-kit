@@ -1,0 +1,126 @@
+{
+  "art": "kit-pruefentscheidung",
+  "fassung": 3,
+  "commit": "b6210b1e95b799fd4629a1927db574146c972f64",
+  "stand": {
+    "hashes": {
+      "frontend/src/App.tsx": "6bcb5e59f195106abe6f239c63f579934dafb7d5",
+      "src/main/java/A.java": "5ee7f229be6c44b8010b98102fb240d41f212417"
+    },
+    "einstellungen": "173abb3f861131064560facbe0d6aafe2d6a54bf11fdb413ef0e276d09b37d88"
+  },
+  "umgebung": {
+    "node": "26",
+    "plattform": "darwin"
+  },
+  "stufe": "push",
+  "voll": false,
+  "wiederholung": null,
+  "pruefungen": [
+    {
+      "cmd": "mvn -Dskip.frontend=true -Djacoco.skip=true -Dit.test=OpenApiIT verify",
+      "behalten": true,
+      "grund": "Bereich backend unberuehrt seit dem Lauf 1001",
+      "lauf": "1001",
+      "dauerMs": 60000
+    },
+    {
+      "cmd": "mvn verify",
+      "behalten": true,
+      "grund": "Bereiche backend, doku unberuehrt seit dem Lauf 1001",
+      "lauf": "1001",
+      "dauerMs": 60000
+    },
+    {
+      "cmd": "npm --prefix docs-site ci --no-audit --no-fund && npm --prefix docs-site run build",
+      "behalten": true,
+      "grund": "Bereich doku unberuehrt seit dem Lauf 1001",
+      "lauf": "1001",
+      "dauerMs": 60000
+    },
+    {
+      "cmd": "npm --prefix frontend run build",
+      "behalten": false,
+      "grund": "Bereich frontend beruehrt seit dem Lauf 1001",
+      "dauerMs": 60000
+    },
+    {
+      "cmd": "npm --prefix frontend run lint",
+      "behalten": false,
+      "grund": "kein gruenes Ergebnis (rot)",
+      "dauerMs": 60000
+    },
+    {
+      "cmd": "npm --prefix frontend run test:coverage",
+      "behalten": false,
+      "grund": "Bereich frontend beruehrt seit dem Lauf 1001",
+      "dauerMs": 60000
+    },
+    {
+      "cmd": "node --test cli/tbx.test.mjs",
+      "behalten": true,
+      "grund": "Bereich cli unberuehrt seit dem Lauf 1001",
+      "lauf": "1001",
+      "dauerMs": 60000
+    },
+    {
+      "cmd": "node --test scripts/*.test.mjs",
+      "behalten": true,
+      "grund": "Bereich scripts unberuehrt seit dem Lauf 1001",
+      "lauf": "1001",
+      "dauerMs": 60000
+    },
+    {
+      "cmd": "node scripts/mutationspruefung.mjs zuordnung frontend",
+      "behalten": false,
+      "grund": "Bereich frontend beruehrt seit dem Lauf 1001",
+      "dauerMs": 60000
+    },
+    {
+      "cmd": "node scripts/mutationspruefung.mjs zuordnung backend",
+      "behalten": true,
+      "grund": "Bereich backend unberuehrt seit dem Lauf 1001",
+      "lauf": "1001",
+      "dauerMs": 60000
+    },
+    {
+      "cmd": "node scripts/mutationspruefung.mjs aenderung frontend",
+      "behalten": false,
+      "grund": "Bereich frontend beruehrt seit dem Lauf 1001",
+      "dauerMs": 60000
+    },
+    {
+      "cmd": "node scripts/mutationspruefung.mjs aenderung backend",
+      "behalten": true,
+      "grund": "Bereich backend unberuehrt seit dem Lauf 1001",
+      "lauf": "1001",
+      "dauerMs": 60000
+    },
+    {
+      "cmd": "node scripts/mutationspruefung.mjs vollauf backend",
+      "behalten": false,
+      "grund": "nicht zugeordnet seit dem Lauf 1001",
+      "dauerMs": 60000
+    },
+    {
+      "cmd": "node scripts/abdeckungspruefung.mjs",
+      "behalten": true,
+      "grund": "Bereiche backend, doku unberuehrt seit dem Lauf 1001",
+      "lauf": "1001",
+      "dauerMs": 60000
+    }
+  ],
+  "laeufe": {
+    "1001": {
+      "hashes": {
+        "frontend/src/App.tsx": "5ee7f229be6c44b8010b98102fb240d41f212417",
+        "src/main/java/A.java": "5ee7f229be6c44b8010b98102fb240d41f212417"
+      },
+      "ohneBlobs": {
+        "frontend/src/App.tsx": "7f8a8826056904f3d7deacfa717c20685764790c28b7b4ee22e5b596c4bab920",
+        "src/main/java/A.java": "7f8a8826056904f3d7deacfa717c20685764790c28b7b4ee22e5b596c4bab920"
+      },
+      "rest": "54d0c22062e925482a4fcce2b8bc2701bb15a91ac8188c234b3c3d8d064abbad"
+    }
+  }
+}
