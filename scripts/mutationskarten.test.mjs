@@ -885,3 +885,89 @@ test('Kommandozeile: ohne Token endet liegezeit mit 1 und einer JSON-Ausgabe mit
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+// --- Board-Ausfall (Plan #2434, E8, E10; Issue #2437) ------------------------------------
+
+/** Eingespeiste Uhr: Schlafen rueckt die Zeit vor, `vor` laesst einen Versuch selbst Zeit verbrauchen. */
+function testUhr() {
+  let t = 0;
+  const zeilen = [];
+  return {
+    jetzt: () => t,
+    schlaf: async (ms) => { t += ms; },
+    zufall: () => 0,
+    melde: (zeile) => zeilen.push(zeile),
+    vor: (ms) => { t += ms; },
+    zeilen,
+  };
+}
+
+test('ausfuehren: ein Board-Aufruf, der durch Zeitablauf ausfaellt, endet mit fehler, boardAusfall und 1', async () => {
+  const dir = loginVerzeichnis({ host: HOST, token: 'tk_test' });
+  try {
+    const uhr = testUhr();
+    let versuche = 0;
+    const fetchImpl = async () => {
+      versuche += 1;
+      uhr.vor(10_000);
+      throw new DOMException('timed out', 'TimeoutError');
+    };
+    const lauf = await ausfuehren('{"auftrag":"liegezeit"}', { env: {}, baseDir: dir, projektDir: dir, fetchImpl, uhr });
+    assert.equal(lauf.code, 1);
+    assert.equal(lauf.ausgabe.boardAusfall, true);
+    assert.match(lauf.ausgabe.fehler, /Board nicht erreichbar/);
+    assert.ok(versuche > 1, `Versuche: ${versuche}`);
+    assert.ok(uhr.zeilen.every((z) => z.startsWith('tbx: ')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ausfuehren: ein dauerhaftes 503 endet mit fehler, boardAusfall und 1', async () => {
+  const dir = loginVerzeichnis({ host: HOST, token: 'tk_test' });
+  try {
+    const uhr = testUhr();
+    const { fetchImpl, aufrufe } = fakeBoard({ status: { 'GET /api/kanban/items': 503 } });
+    const lauf = await ausfuehren('{"auftrag":"liegezeit"}', { env: {}, baseDir: dir, projektDir: dir, fetchImpl, uhr });
+    assert.equal(lauf.code, 1);
+    assert.equal(lauf.ausgabe.boardAusfall, true);
+    assert.match(lauf.ausgabe.fehler, /503/);
+    assert.ok(aufrufe.length > 1, `Versuche: ${aufrufe.length}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ausfuehren: ein 404 endet mit fehler ohne boardAusfall', async () => {
+  const dir = loginVerzeichnis({ host: HOST, token: 'tk_test' });
+  try {
+    const { fetchImpl } = fakeBoard({ status: { 'GET /api/kanban/items': 404 } });
+    const lauf = await ausfuehren('{"auftrag":"liegezeit"}', { env: {}, baseDir: dir, projektDir: dir, fetchImpl, uhr: testUhr() });
+    assert.equal(lauf.code, 1);
+    assert.deepEqual(Object.keys(lauf.ausgabe), ['fehler']);
+    assert.match(lauf.ausgabe.fehler, /HTTP 404/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('schreiben: ein wiederholter POST behaelt denselben idempotencyKey (E8)', async () => {
+  const { fetchImpl: board, aufrufe } = fakeBoard({ spalten: { BACKLOG: [] } });
+  let posts = 0;
+  const fetchImpl = async (url, opts = {}) => {
+    if ((opts.method || 'GET').toUpperCase() === 'POST') {
+      posts += 1;
+      if (posts === 1) {
+        aufrufe.push({ method: 'POST', pfad: url.slice(HOST.length), headers: opts.headers });
+        return antwort(503, { message: 'neu gestartet' });
+      }
+    }
+    return board(url, opts);
+  };
+  const ergebnis = await schreiben({ ...zugang(fetchImpl), uhr: testUhr(), herkunft: 'h', stellen: [stelle(3)] });
+  assert.equal(ergebnis.karten[0].art, 'neu');
+  const schluessel = aufrufe.filter((a) => a.method === 'POST').map((a) => a.headers['Idempotency-Key']);
+  assert.equal(schluessel.length, 2);
+  assert.ok(schluessel[0]);
+  assert.equal(schluessel[0], schluessel[1]);
+});

@@ -168,8 +168,13 @@ export function ueberfaellig({ angelegt, jetzt, tage }) {
 
 // --- Board-Teil -----------------------------------------------------------------------
 
-async function aufruf({ host, token, fetchImpl }, pfad, options = {}) {
-  const res = await tokenFetch(host, token, pfad, options, fetchImpl);
+/**
+ * Ein Board-Aufruf. `ausfallWerfen` laesst `tokenFetch` auch nach einer 5xx- oder Ueberlast-Antwort,
+ * die bis zum Ende des Budgets blieb, mit dem Merkmal `boardAusfall` werfen (Plan #2434, E10);
+ * `uhr` und `env` sind injizierbar wie dort.
+ */
+async function aufruf({ host, token, fetchImpl, uhr, env }, pfad, options = {}) {
+  const res = await tokenFetch(host, token, pfad, options, fetchImpl, { uhr, env, ausfallWerfen: true });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     const method = (options.method || 'GET').toUpperCase();
@@ -366,11 +371,14 @@ export function zugangLesen({ env = process.env, baseDir, projektDir = process.c
   return { host, token };
 }
 
-/** Fuehrt einen Auftrag aus; wirft nie, ein Fehler wird zu `{ fehler }` mit Code 1. */
-export async function ausfuehren(eingabe, { env = process.env, baseDir, projektDir, fetchImpl = fetch, jetzt = new Date() } = {}) {
+/**
+ * Fuehrt einen Auftrag aus; wirft nie, ein Fehler wird zu `{ fehler }` mit Code 1. Fiel das Board
+ * selbst aus, traegt die Antwort zusaetzlich `boardAusfall: true` (Plan #2434, E10).
+ */
+export async function ausfuehren(eingabe, { env = process.env, baseDir, projektDir, fetchImpl = fetch, jetzt = new Date(), uhr } = {}) {
   try {
     const auftrag = JSON.parse(eingabe);
-    const zugang = { ...zugangLesen({ env, baseDir, projektDir }), fetchImpl };
+    const zugang = { ...zugangLesen({ env, baseDir, projektDir }), fetchImpl, uhr, env };
     if (auftrag?.auftrag === 'liegezeit') {
       return { code: 0, ausgabe: await liegezeit({ ...zugang, jetzt, tage: auftrag.tage ?? LIEGEZEIT_TAGE, pruefung: auftrag.pruefung }) };
     }
@@ -379,7 +387,7 @@ export async function ausfuehren(eingabe, { env = process.env, baseDir, projektD
     }
     throw new Error(`Unbekannter Auftrag: ${JSON.stringify(auftrag?.auftrag)} (erwartet liegezeit oder schreiben)`);
   } catch (e) {
-    return { code: 1, ausgabe: { fehler: e.message } };
+    return { code: 1, ausgabe: e?.boardAusfall === true ? { fehler: e.message, boardAusfall: true } : { fehler: e.message } };
   }
 }
 

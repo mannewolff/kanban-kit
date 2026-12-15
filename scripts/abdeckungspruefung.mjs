@@ -42,6 +42,7 @@ import {
   DURCHLASS_KOPF,
   ankerBestimmen,
   boardBetrieb,
+  boardFehlerZeile,
   boardfreieZeilen,
   geaenderteDateien,
   kartenAuftrag,
@@ -191,11 +192,14 @@ function kartenText(k) {
     : `Karte ergänzt: #${k.nummer} ${titel} (neue Stellen: ${k.neueStellen})`;
 }
 
-/** Eine ueberfaellige Karte sperrt, eine nicht pruefbare Liegezeit gilt nicht als erfuellt (E6). */
+/**
+ * Eine ueberfaellige Karte sperrt, eine nicht pruefbare Liegezeit gilt nicht als erfuellt (E6). Die
+ * Zeile dazu bildet `boardFehlerZeile`, samt Zusatz bei einem Board-Ausfall (Plan #2434, E6).
+ */
 export function liegezeitPruefen(karten) {
   const antwort = kartenAuftrag(karten, { auftrag: 'liegezeit', pruefung: PRUEFUNG, tage: LIEGEZEIT_TAGE });
   if (antwort.fehler) {
-    return { rot: true, zeilen: [`Liegezeit nicht prüfbar — Board-Fehler: ${antwort.fehler}. Eine nicht prüfbare Liegezeit gilt nicht als erfüllt.`] };
+    return { rot: true, zeilen: [boardFehlerZeile(antwort)] };
   }
   if (!Array.isArray(antwort.ueberfaellig)) {
     return { rot: true, zeilen: ['Liegezeit nicht prüfbar — das Kartenmodul lieferte keine Liste.'] };

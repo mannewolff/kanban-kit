@@ -268,6 +268,17 @@ test('Liegezeit nicht pruefbar: Board-Fehler und fehlende Liste sind rot', () =>
   assert.equal(lauf({ karten: () => { throw new Error('kaputt'); } }).code, 1);
 });
 
+test('Liegezeit nicht pruefbar: bei boardAusfall traegt die Zeile den Zusatz, ohne nicht (Plan #2434, E6)', () => {
+  const ausfall = lauf({ karten: () => ({ fehler: 'Board nicht erreichbar (h): fetch failed', boardAusfall: true }) });
+  assert.equal(ausfall.code, 1);
+  assert.match(ausfall.text, /Liegezeit nicht prüfbar — Board-Fehler: Board nicht erreichbar \(h\): fetch failed\. Eine nicht prüfbare Liegezeit gilt nicht als erfüllt\. Das Board war nicht erreichbar; /);
+  assert.match(ausfall.text, /Die Prüfung wiederholen, sobald das Board antwortet\./);
+  const gewoehnlich = lauf({ karten: () => ({ fehler: 'GET /api/kanban/items: HTTP 404' }) });
+  assert.equal(gewoehnlich.code, 1);
+  assert.match(gewoehnlich.text, /Liegezeit nicht prüfbar — Board-Fehler: GET \/api\/kanban\/items: HTTP 404\. Eine nicht prüfbare Liegezeit gilt nicht als erfüllt\./);
+  assert.doesNotMatch(gewoehnlich.text, /Das Board war nicht erreichbar/);
+});
+
 test('Board-Fehler beim Schreiben: rot, ohne Durchlass, die Stellen stehen in der Meldung', () => {
   const ergebnis = lauf({
     karten: (auftrag) => (auftrag.auftrag === 'liegezeit' ? { ueberfaellig: [] } : { fehler: 'HTTP 500' }),
