@@ -745,6 +745,24 @@ class ModellvergleichErmittlungTest {
     assertThat(opus.pakete()).isEqualTo(2);
   }
 
+  /** Issue #2456: ein Paket nur aus Umsetzungen ohne Modell trägt seine Dauer in keine Zeile. */
+  @Test
+  void einPaketNurOhneModellTraegtSeineDauerInKeineZeile() {
+    Modellvergleich vergleich =
+        new Lage()
+            .pakete(1, 2)
+            .imPaket(PAKET_A, 900_000L, umsetzung(1, null))
+            .imPaket(PAKET_A, 900_000L, umsetzung(1, null))
+            .imPaket(PAKET_B, 100_000L, umsetzung(2, OPUS))
+            .ermittle();
+
+    assertThat(stufe(vergleich, UMSETZUNG).zeilen()).hasSize(1);
+    Zeile opus = zeile(vergleich, UMSETZUNG, OPUS);
+    assertThat(opus.paketDauerMedianMs()).isEqualTo(100_000L);
+    assertThat(opus.paketDauerAus()).isEqualTo(1);
+    assertThat(opus.pakete()).isEqualTo(1);
+  }
+
   @Test
   void einPaketOhneDauerStehtNurInDerTeilmenge() {
     Modellvergleich vergleich =
