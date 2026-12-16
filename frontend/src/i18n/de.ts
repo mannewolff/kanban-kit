@@ -960,7 +960,7 @@ export const de = {
     /** Die Platte „Fluss“ (Issue #1776). */
     TITEL: 'Fluss',
     NOTIZ: (kopf: string) => `Karten je Zustand am Tagesende · ${kopf}`,
-    DONE_HINWEIS: 'Done zählt die seit Beginn des Zeitraums fertig gewordenen Karten.',
+    DONE_HINWEIS: 'Done zählt die an diesem Tag fertig gewordenen Karten.',
     HINWEIS: 'Einen Tag überfahren oder per Tab ansteuern, um seine Zahlen zu sehen.',
     LEGENDE: 'Legende',
     TAGE_GRUPPE: 'Tage im Fluss',

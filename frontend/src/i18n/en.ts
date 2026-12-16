@@ -900,7 +900,7 @@ export const en: Woerterbuch = {
     MINDESTENS: (alter) => `at least ${alter}`,
     TITEL: 'Flow',
     NOTIZ: (kopf) => `Cards per state at the end of each day · ${kopf}`,
-    DONE_HINWEIS: 'Done counts the cards finished since the start of the period.',
+    DONE_HINWEIS: 'Done counts the cards finished on that day.',
     HINWEIS: 'Hover over a day or reach it with Tab to see its numbers.',
     LEGENDE: 'Legend',
     TAGE_GRUPPE: 'Days in the flow',

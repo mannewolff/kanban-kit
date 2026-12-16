@@ -78,7 +78,7 @@ export interface FlowDay {
   ready: number | null
   inProgress: number | null
   inReview: number | null
-  /** Seit Beginn des Zeitraums fertig gewordene Arbeitspakete. */
+  /** An diesem Tag fertig gewordene Arbeitspakete (Eintritte in Done), heute bis jetzt. */
   done: number | null
 }
 

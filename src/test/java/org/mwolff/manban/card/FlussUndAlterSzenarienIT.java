@@ -10,11 +10,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import jakarta.servlet.http.Cookie;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -136,11 +138,15 @@ class FlussUndAlterSzenarienIT extends AbstractIntegrationTest {
     long karte = anlegen("In Review", "Paket");
     weiter(Duration.ofDays(1));
     verschieben(karte, "Done");
+    LocalDate fertigTag = LocalDate.ofInstant(uhr.instant(), ZoneId.of(ZONE));
     weiter(Duration.ofDays(21));
+    LocalDate heute = LocalDate.ofInstant(uhr.instant(), ZoneId.of(ZONE));
+    int fertigIndex = LETZTER_TAG - (int) ChronoUnit.DAYS.between(fertigTag, heute);
     String flussVorher = fluss();
     String alterVorher = alter();
     mvc.perform(get(flow()).param("zone", ZONE).cookie(login))
-        .andExpect(jsonPath(tag("done")).value(1));
+        .andExpect(jsonPath("$.days[" + fertigIndex + "].done").value(1))
+        .andExpect(jsonPath(tag("done")).value(0));
     mvc.perform(get(aging()).cookie(login))
         .andExpect(jsonPath("$.inReview.comparisonCount").value(1));
 

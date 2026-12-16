@@ -38,7 +38,7 @@ const fluss = (days: FlowDay[], dataSince: string | null = null): BoardFlow => (
 
 /** 84 Tage; in der letzten Woche legt der Nachtlauf jede Nacht drei Pakete nach In Review. */
 const stau = (): BoardFlow =>
-  fluss(Array.from({ length: 84 }, (_, i) => bekannt(i, { inReview: i < 77 ? 0 : (i - 76) * 3, done: Math.floor(i / 7) })))
+  fluss(Array.from({ length: 84 }, (_, i) => bekannt(i, { inReview: i < 77 ? 0 : (i - 76) * 3, done: i % 7 })))
 
 const tag = (i: number) => screen.getByTestId(`fluss-tag-${i}`)
 const anzeige = () => screen.getByTestId('fluss-anzeige')
@@ -52,7 +52,7 @@ describe('FlussPlatte', () => {
 
     fireEvent.mouseEnter(tag(83))
     expect(within(anzeige()).getByText('In Review: 21')).toBeInTheDocument()
-    expect(within(anzeige()).getByText('Done: 11')).toBeInTheDocument()
+    expect(within(anzeige()).getByText('Done: 6')).toBeInTheDocument()
   })
 
   it('zeichnet fünf Bänder und die Legende in der Reihenfolge Done, In Review, In Progress, Ready, Backlog', () => {
@@ -80,7 +80,7 @@ describe('FlussPlatte', () => {
     expect(cssRegel(screen.getByTestId('fluss-legende-ready'))).toContain(statusColors('ready').dot)
   })
 
-  it('zeigt beim Überfahren Datum und Zahl je Band, von oben gelesen, und nennt Done als seit Beginn fertig', () => {
+  it('zeigt beim Überfahren Datum und Zahl je Band, von oben gelesen, und nennt Done als an diesem Tag fertig', () => {
     renderMitSprache(<FlussPlatte daten={fluss([bekannt(0), bekannt(1, { done: 5, inReview: 1 })])} />)
 
     expect(within(anzeige()).queryByText('Done: 5')).not.toBeInTheDocument()
@@ -89,7 +89,7 @@ describe('FlussPlatte', () => {
     const zeilen = within(anzeige()).getAllByRole('listitem').map((z) => z.textContent)
     expect(zeilen).toEqual(['Backlog: 10', 'Ready: 4', 'In Progress: 2', 'In Review: 1', 'Done: 5'])
     expect(within(anzeige()).getByText('24.7.2026')).toBeInTheDocument()
-    expect(screen.getByText('Done zählt die seit Beginn des Zeitraums fertig gewordenen Karten.')).toBeInTheDocument()
+    expect(screen.getByText('Done zählt die an diesem Tag fertig gewordenen Karten.')).toBeInTheDocument()
 
     fireEvent.mouseLeave(tag(1))
     expect(within(anzeige()).queryByText('Done: 5')).not.toBeInTheDocument()
@@ -155,7 +155,7 @@ describe('FlussPlatte', () => {
     renderMitSprache(<FlussPlatte daten={stau()} />)
 
     expect(screen.getByRole('img')).toHaveAccessibleName(
-      'Fluss über 84 Tage, gestapelt von unten Done, In Review, In Progress, Ready, Backlog. Letzter Tag 14.10.2026: Backlog: 10, Ready: 4, In Progress: 2, In Review: 21, Done: 11',
+      'Fluss über 84 Tage, gestapelt von unten Done, In Review, In Progress, Ready, Backlog. Letzter Tag 14.10.2026: Backlog: 10, Ready: 4, In Progress: 2, In Review: 21, Done: 6',
     )
   })
 

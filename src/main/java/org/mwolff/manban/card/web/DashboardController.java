@@ -118,10 +118,10 @@ class DashboardController {
       description =
           "Liefert die Platte „Fluss“: für die 84 Kalendertage bis einschließlich heute in der"
               + " übergebenen Zone je Tag die Zahl der Arbeitspakete in Backlog, Ready, In Progress"
-              + " und In Review am Tagesende, heute zum Stand jetzt, und die seit Beginn des"
-              + " Zeitraums fertig gewordenen. Ein Tag ohne sicher bestimmbaren Stand trägt known ="
-              + " false und keine Zahlen; dataSince nennt dann den ersten Tag mit Daten. Verlangt"
-              + " die Mitgliedschaft im Projekt.")
+              + " und In Review am Tagesende, heute zum Stand jetzt, und die an diesem Tag fertig"
+              + " gewordenen (Eintritte in Done, heute bis jetzt). Ein Tag ohne sicher"
+              + " bestimmbaren Stand trägt known = false und keine Zahlen; dataSince nennt dann"
+              + " den ersten Tag mit Daten. Verlangt die Mitgliedschaft im Projekt.")
   @ApiResponse(responseCode = "200", description = "Die Tage der Platte „Fluss“.")
   @ApiResponse(
       responseCode = "400",

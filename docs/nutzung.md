@@ -514,8 +514,9 @@ keiner der beiden Platten.
 
 - **„Fluss“** zeigt die letzten zwölf Wochen (84 Kalendertage in deiner Zeitzone), je Tag fünf
   gestapelte Bänder, von unten Done, In Review, In Progress, Ready und Backlog. Jeder Tag zeigt den
-  Stand an seinem Ende, der heutige den Stand jetzt. Done beginnt am Anfang des Zeitraums bei null
-  und zählt die seither fertig gewordenen Pakete; verlässt eine Karte Done wieder, sinkt das Band.
+  Stand an seinem Ende, der heutige den Stand jetzt. Done zählt dagegen die an diesem Tag fertig
+  gewordenen Pakete, heute bis jetzt; verlässt eine Karte Done später wieder, bleibt sie an ihrem
+  Tag gezählt, und kommt sie erneut nach Done, zählt sie an diesem Tag noch einmal.
   Beim Überfahren (oder per Tab) steht unter dem Bild die Zahl je Zustand. Ein Tag, dessen Stand
   sich aus dem Kartenverlauf nicht sicher bestimmen lässt, bleibt leer und zeigt **„keine Daten“**;
   beginnen die sicheren Daten später als vor zwölf Wochen, nennt der Kopf den Beginn

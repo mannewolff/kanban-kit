@@ -133,7 +133,8 @@ class BoardFlussServiceTest {
     List<FlussStay> verlauf =
         List.of(
             stay(1L, CardStatus.READY, NOW.minus(Duration.ofDays(300)), null, true),
-            stay(2L, CardStatus.DONE, NOW.minus(Duration.ofDays(2)), null, true));
+            stay(2L, CardStatus.DONE, NOW.minus(Duration.ofHours(2)), null, true),
+            stay(3L, CardStatus.DONE, NOW.minus(Duration.ofDays(2)), null, true));
     when(aufenthalte.findByBoardId(BOARD)).thenReturn(verlauf);
 
     BoardFlowView view = service.flow(USER, BOARD, BERLIN);
