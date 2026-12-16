@@ -78,8 +78,12 @@ function verschiebbar(bezuege) {
 
 /** Formbefunde: kein voller SHA oder kein Versionskommentar, an dem man die Fassung erkennt. */
 function befunde(yaml) {
+  return befundeAus(aktionsBezuege(yaml));
+}
+
+function befundeAus(bezuege) {
   const out = [];
-  for (const b of aktionsBezuege(yaml)) {
+  for (const b of bezuege) {
     if (!SHA.test(b.ref)) out.push(`Zeile ${b.zeile}: ${b.repo}@${b.ref} ist kein voller Commit-SHA`);
     else if (!VERSIONSKOMMENTAR.test(b.kommentar)) {
       out.push(`Zeile ${b.zeile}: ${b.repo}@${b.ref} ohne Versionskommentar "# vX.Y.Z"`);
@@ -161,3 +165,94 @@ test('Angriff: verschobene Tags aendern den Code vor dem Sonar-Synchronisationss
 test('jede Action in sonarqube.yml traegt vollen Commit-SHA und Versionskommentar', () => {
   assert.deepEqual(befunde(sonar), []);
 });
+
+// ci.yml und pruefung.yml (Issue #2442): Die Jobs mit `KANBAN_KIT_TOKEN` — in ci.yml `backend` und
+// `mutation`, in pruefung.yml `board` — fuehren nach Checkout, Node-Einrichtung und Artefakt-Download
+// `scripts/ci-board.mjs` mit `TBX_TOKEN` aus. Eine Action, deren Tag der Angreifer verschiebt, laeuft
+// auf demselben Runner davor und koennte das Board-Skript umschreiben und darueber das Token
+// abgreifen. Geprueft wird jeder Job, der das Secret liest, nicht die ganze Datei: Die Messjobs ohne
+// Secret liefern nur Artefakte, deren Daten der Board-Job selbst prueft (Issue #2384).
+const CI_YML = workflowPfad('ci.yml');
+const PRUEFUNG_YML = workflowPfad('pruefung.yml');
+const BOARD_SECRET = 'secrets.KANBAN_KIT_TOKEN';
+
+/** Die Jobs unter `jobs:`, je mit Name und ihren Zeilen samt Zeilennummer der Datei. */
+function jobs(yaml) {
+  const zeilen = yaml.split('\n');
+  const start = zeilen.findIndex((z) => /^jobs:\s*$/.test(z));
+  assert.ok(start >= 0, 'kein Abschnitt jobs: gefunden');
+  const out = [];
+  for (let i = start + 1; i < zeilen.length; i++) {
+    if (/^\S/.test(zeilen[i])) break;
+    const kopf = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(zeilen[i]);
+    if (kopf) out.push({ name: kopf[1], zeilen: [] });
+    else if (out.length > 0) out.at(-1).zeilen.push({ nr: i + 1, text: zeilen[i] });
+  }
+  return out;
+}
+
+/** `uses:`-Fundstellen eines Jobs mit den Zeilennummern der ganzen Datei. */
+function jobBezuege(job) {
+  return job.zeilen.flatMap(({ nr, text }) => aktionsBezuege(text).map((b) => ({ ...b, zeile: nr })));
+}
+
+function secretJobs(yaml) {
+  return jobs(yaml).filter((job) => job.zeilen.some(({ text }) => text.includes(BOARD_SECRET)));
+}
+
+const ci = readFileSync(CI_YML, 'utf-8');
+const pruefung = readFileSync(PRUEFUNG_YML, 'utf-8');
+
+test('jobs grenzt die Jobs ab und ordnet Zeilennummern der Datei zu', () => {
+  const yaml = [
+    'on: push',
+    'jobs:',
+    '  a:',
+    '    steps:',
+    '      - uses: actions/checkout@v4',
+    '  b:',
+    '    env:',
+    `      T: \${{ ${BOARD_SECRET} }}`,
+    '    steps:',
+    '      - uses: actions/setup-node@v4',
+  ].join('\n');
+  assert.deepEqual(jobs(yaml).map((j) => j.name), ['a', 'b']);
+  assert.deepEqual(secretJobs(yaml).map((j) => j.name), ['b']);
+  assert.deepEqual(
+    secretJobs(yaml).flatMap(jobBezuege).map((b) => `${b.zeile}: ${b.repo}@${b.ref}`),
+    ['10: actions/setup-node@v4'],
+  );
+});
+
+for (const [datei, yaml, erwartet] of [
+  ['ci.yml', ci, ['backend', 'mutation']],
+  ['pruefung.yml', pruefung, ['board']],
+]) {
+  test(`${datei}: die Jobs mit dem Board-Token binden Actions vor dem Board-Skript ein`, () => {
+    const mitSecret = secretJobs(yaml);
+    assert.deepEqual(mitSecret.map((j) => j.name), erwartet);
+    for (const job of mitSecret) {
+      const secretZeile = job.zeilen.find(({ text }) => text.includes(BOARD_SECRET)).nr;
+      assert.ok(job.zeilen.some(({ text }) => text.includes('run: node scripts/ci-board.mjs')));
+      const repos = new Set(jobBezuege(job).filter((b) => b.zeile < secretZeile).map((b) => b.repo));
+      for (const repo of ['actions/checkout', 'actions/setup-node', 'actions/download-artifact']) {
+        assert.ok(repos.has(repo), `${datei}/${job.name}: ${repo} fehlt vor dem Secret — die Pruefung liefe leer`);
+      }
+    }
+  });
+
+  test(`Angriff: verschobene Tags aendern in ${datei} den Code vor dem Board-Token nicht`, () => {
+    const offen = secretJobs(yaml).flatMap((job) =>
+      verschiebbar(jobBezuege(job)).map((b) => `${job.name}, Zeile ${b.zeile}: ${b.repo}@${b.ref}`),
+    );
+    assert.deepEqual(
+      offen,
+      [],
+      `diese Fundstellen laden nach einem verschobenen Tag fremden Code in einen Job mit TBX_TOKEN:\n${offen.join('\n')}`,
+    );
+  });
+
+  test(`jede Action in den Jobs mit Board-Token in ${datei} traegt vollen Commit-SHA und Versionskommentar`, () => {
+    assert.deepEqual(befundeAus(secretJobs(yaml).flatMap(jobBezuege)), []);
+  });
+}
