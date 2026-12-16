@@ -493,9 +493,17 @@ export async function tokenFetch(host, token, path, options = {}, fetchImpl = fe
   const frist = Math.min(jetzt() + budget, gesamtfrist);
   const zeitgrenze = uhr.zeitgrenze ?? ((ms) => AbortSignal.timeout(ms));
 
+  // Ging ein frueherer Versuch hinaus und blieb ohne verwertbare Antwort, bleibt der Ausgang
+  // des ganzen Aufrufs unklar — auch wenn ein spaeterer Versuch klar abgewiesen wird oder gar
+  // nicht mehr abgeht (Issue #2445).
+  let frueherUnklar = false;
   for (let versuch = 1; ; versuch++) {
     const uebrig = gesamtfrist - jetzt();
     if (uebrig <= 0) {
+      if (frueherUnklar) {
+        throw new CliError(`Board nicht erreichbar (${host}): ${method} ${path} — ${GESAMTFRIST_ERREICHT}\n`
+          + unklarHinweis(method, path, idempotencyKey, umgebung.argv), RUECKMELDUNG.AUSGANG_UNKLAR, { boardAusfall: true });
+      }
       throw new CliError(`Board nicht erreichbar (${host}): ${method} ${path} nicht gesendet — ${GESAMTFRIST_ERREICHT}`,
         RUECKMELDUNG.NICHT_AUSGEFUEHRT, { boardAusfall: true });
     }
@@ -520,9 +528,11 @@ export async function tokenFetch(host, token, path, options = {}, fetchImpl = fe
     const warte = wartezeitMs(versuch, retryAfter, zufall);
     const wiederholbar = darfWiederholen({ method, status, typ, hatSchluessel: Boolean(idempotencyKey), netz });
     const nochmal = wiederholbar && jetzt() + warte <= frist;
+    const dieseRueckmeldung = rueckmeldungFuer({ status, netz, method });
     if (!nochmal) {
-      const rueckmeldung = rueckmeldungFuer({ status, netz, method });
       const boardAusfall = Boolean(wurf) || status >= 500 || (status === 429 && typ === UEBERLAST_TYPE);
+      const wirft = Boolean(wurf) || (boardAusfall && umgebung.ausfallWerfen);
+      const rueckmeldung = frueherUnklar && wirft ? RUECKMELDUNG.AUSGANG_UNKLAR : dieseRueckmeldung;
       const amFristende = jetzt() >= gesamtfrist || (wiederholbar && jetzt() + warte > gesamtfrist);
       const zusatz = amFristende ? ` — ${GESAMTFRIST_ERREICHT}` : '';
       if (rueckmeldung === RUECKMELDUNG.AUSGANG_UNKLAR) {
@@ -546,6 +556,7 @@ export async function tokenFetch(host, token, path, options = {}, fetchImpl = fe
     // Haengen unterscheiden koennen.
     melde(`tbx: ${method} ${path} — Versuch ${versuch} endete mit ${grund}, erneut in ${warte} ms `
       + `(Frist ${Math.round(budget / 1000)} s)`);
+    frueherUnklar ||= dieseRueckmeldung === RUECKMELDUNG.AUSGANG_UNKLAR;
     await schlaf(warte);
   }
 }
