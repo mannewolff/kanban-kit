@@ -16,15 +16,6 @@ function spyFetch(body: string, status = 200) {
 afterEach(() => vi.restoreAllMocks())
 
 describe('vorhabenKostenApi', () => {
-  it('jeBoard ruft GET /api/boards/{id}/night-run-epic-costs und liefert die Zeilen', async () => {
-    const f = spyFetch('[{"epicId":4,"number":40,"archiviert":false,"laufend":null,"abschluss":null}]')
-
-    const zeilen = await vorhabenKostenApi.jeBoard(12)
-
-    expect(String(f.mock.calls[0][0])).toBe('/api/boards/12/night-run-epic-costs')
-    expect(zeilen).toEqual([{ epicId: 4, number: 40, archiviert: false, laufend: null, abschluss: null }])
-  })
-
   it('jeVorhaben ruft GET /api/cards/{id}/night-run-epic-costs und liefert die Zeile', async () => {
     const f = spyFetch('{"epicId":812,"number":81,"archiviert":true,"laufend":null,"abschluss":null}')
 
@@ -37,14 +28,14 @@ describe('vorhabenKostenApi', () => {
   it.each([403, 404])('ergibt bei %i null', async (status) => {
     spyFetch('{}', status)
 
-    await expect(vorhabenKostenApi.jeBoard(12)).resolves.toBeNull()
     await expect(vorhabenKostenApi.jeVorhaben(812)).resolves.toBeNull()
   })
 
   it('lässt jeden anderen Fehler durch', async () => {
     spyFetch('{}', 500)
 
-    await expect(vorhabenKostenApi.jeBoard(12)).rejects.toBeInstanceOf(ApiError)
-    await expect(vorhabenKostenApi.jeVorhaben(812)).rejects.toMatchObject({ status: 500 })
+    const fehler = vorhabenKostenApi.jeVorhaben(812)
+    await expect(fehler).rejects.toBeInstanceOf(ApiError)
+    await expect(fehler).rejects.toMatchObject({ status: 500 })
   })
 })

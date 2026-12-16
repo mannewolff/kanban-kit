@@ -6,9 +6,8 @@ import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { cardsApi, type CardByNumber } from '../api/cards'
 import { ApiError } from '../api/client'
-import { type AgingWip, type BoardDashboardKpis, type BoardFlow, type CodeAnalysisView, type DeliveryView, type EpicForecast } from '../api/dashboard'
+import { type AgingWip, type BoardDashboardKpis, type BoardFlow, type CodeAnalysisView, type DeliveryView } from '../api/dashboard'
 import { type Epic } from '../api/epics'
-import type { VorhabenKostenView } from '../api/vorhabenKosten'
 import { type NightRunErrorClassCounts, type NightRunItemView, type NightRunModels, type NightRunRework, type NightRunView } from '../api/nightRuns'
 import { CardDetailModal } from '../components/CardDetailModal'
 import { Erklaerung } from '../components/Erklaerung'
@@ -40,7 +39,6 @@ import { ModellePlatte } from '../components/leitstand/ModellePlatte'
 import { NacharbeitPlatte } from '../components/leitstand/NacharbeitPlatte'
 import { StrengeMarke } from '../components/leitstand/StrengeMarke'
 import { VeroeffentlichungPlatte } from '../components/leitstand/VeroeffentlichungPlatte'
-import { VorhabenPlatte } from '../components/leitstand/VorhabenPlatte'
 import { useSnackbar } from '../components/SnackbarProvider'
 import { VorschauVerborgenHinweis } from '../components/VorschauVerborgenHinweis'
 import { formatierer } from '../i18n/format'
@@ -95,15 +93,14 @@ import {
  * `docs/entwurf-leitstand.html` (CSS Z. 390–722, 977–1017; HTML Z. 1200–1678). Er ersetzt die
  * Kennzahlen-Ansicht: Laufband des jüngsten Laufs, vier Kennzahl-Kacheln, Verbrauch mit
  * Zeitraum-Wahl und der Rumpf aus „Letzter Lauf", „Durchsatz", „Implementierungszeit",
- * „Abbruchgründe", „Nacharbeit", „Modelle" und „Vorhaben"; darunter in voller Breite „Fluss", „Alter in
+ * „Abbruchgründe", „Nacharbeit" und „Modelle"; darunter in voller Breite „Fluss", „Alter in
  * Arbeit" (Issue #1778), „Auslieferung" (Issue #1836) und „Codeanalyse" (Issue #2280).
  * Die Platte „Liegengeblieben" des Entwurfs entfällt (Manne, 2026-09-17, #983) — die Kennzahl
  * `outliers` bleibt im Backend, wird hier aber nicht mehr dargestellt.
  *
  * **Gespeist aus** Board, Kennzahlen, Vorhaben, aufbewahrten Läufen, Häufigkeit der
  * Fehlerklassen und Verbrauch; dazu die Implementierungszeit je Zeitraum aus dem Abruf
- * `/dashboard/implementation-time` (Issue #1540, #1541); die Platte „Vorhaben“ allein aus der Prognose
- * `/dashboard/epic-forecast` (Issue #1829); die Platte „Auslieferung“ aus `/dashboard/delivery` mit den
+ * `/dashboard/implementation-time` (Issue #1540, #1541); die Platte „Auslieferung“ aus `/dashboard/delivery` mit den
  * Daten des ganzen Projekts (Issue #1836); die Platte „Codeanalyse“ aus `/dashboard/code-analysis`, ebenfalls
  * mit den Daten des ganzen Projekts (Issue #2280); die Platte „Veröffentlichung“ ganz oben aus
  * `/publish-orders` des Boards, für jedes Mitglied (Issue #2326). Die Verweildauer je Spalte gehört nicht
@@ -133,7 +130,7 @@ export function LeitstandPage() {
     return <Alert severity="error">{t.UNGUELTIGE_ID}</Alert>
   }
 
-  const { board, kpis, fluss, alter, prognose, kosten, auslieferung, codeanalyse, veroeffentlichung, veroeffentlichungNeuLaden, klassen, nacharbeit, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe } = daten
+  const { board, kpis, fluss, alter, auslieferung, codeanalyse, veroeffentlichung, veroeffentlichungNeuLaden, klassen, nacharbeit, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe } = daten
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -174,8 +171,6 @@ export function LeitstandPage() {
         klassen={klassen}
         nacharbeit={nacharbeit}
         modelle={modelle}
-        prognose={prognose}
-        kosten={kosten}
         epicListe={epicListe}
         liste={liste}
         onDetail={setDetail}
@@ -218,7 +213,7 @@ function KennzahlenBereich({ kpis, liste }: Readonly<{ kpis: Laden<BoardDashboar
 
 /**
  * Der Rumpf (Entwurf Z. 1410–1712): „Letzter Run", „Durchsatz" mit „Implementierungszeit" daneben
- * (Issue #1542), „Abbruchgründe", „Nacharbeit" (Issue #1760), „Modelle" (Issue #1949) und „Vorhaben".
+ * (Issue #1542), „Abbruchgründe", „Nacharbeit" (Issue #1760) und „Modelle" (Issue #1949). Die Platte „Vorhaben“ ist entfallen (Issue #2447).
  *
  * Beide Platten mit Kartennummern öffnen die Karte über denselben Weg ({@link useKarteOeffnen}).
  */
@@ -229,8 +224,6 @@ function LeitstandRumpf({
   klassen,
   nacharbeit,
   modelle,
-  prognose,
-  kosten,
   epicListe,
   liste,
   onDetail,
@@ -241,8 +234,6 @@ function LeitstandRumpf({
   klassen: Laden<NightRunErrorClassCounts>
   nacharbeit: Laden<NightRunRework>
   modelle: Laden<NightRunModels>
-  prognose: Laden<EpicForecast>
-  kosten: Laden<VorhabenKostenView[] | null>
   epicListe: readonly Epic[]
   liste: readonly NightRunView[] | null
   onDetail: (auswahl: Auswahl) => void
@@ -278,9 +269,6 @@ function LeitstandRumpf({
         )}
         {/* Nur mit Run-Recht und gelungenem Abruf (Plan #1905, E13): Ein Fehler blendet nur diese Platte aus. */}
         {liste && modelle.art === 'da' && <ModellePlatte daten={modelle.wert} />}
-        {/* Erst mit Daten der Prognose (E14): Ein Rückfall auf die Vorhabenliste zeigte die alte Zählung. */}
-        {/* Die Kostenzeile nur mit Verbrauchsrecht und gelungenem Abruf (Issue #2006); sonst fehlt sie still. */}
-        {prognose.art === 'da' && <VorhabenPlatte prognose={prognose.wert} kosten={kosten.art === 'da' ? kosten.wert : null} />}
       </Box>
     </Box>
   )

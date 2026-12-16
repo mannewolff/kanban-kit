@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
 import { boardsApi, type Board } from '../api/boards'
 import { ApiError, istVorschauVerborgen } from '../api/client'
-import { dashboardApi, type AgingWip, type BoardDashboardKpis, type BoardFlow, type CodeAnalysisView, type DeliveryView, type EpicForecast } from '../api/dashboard'
+import { dashboardApi, type AgingWip, type BoardDashboardKpis, type BoardFlow, type CodeAnalysisView, type DeliveryView } from '../api/dashboard'
 import { epicsApi, type Epic } from '../api/epics'
 import { nightRunsApi, type NightRunErrorClassCounts, type NightRunModels, type NightRunRework, type NightRunView } from '../api/nightRuns'
 import { publishOrdersApi, type PublishOrder } from '../api/publishOrders'
-import { vorhabenKostenApi, type VorhabenKostenView } from '../api/vorhabenKosten'
 import { juengsterLauf } from './leitstand'
 
 /**
@@ -78,13 +77,6 @@ export interface LeitstandDaten {
   fluss: Laden<BoardFlow>
   /** Die Platte „Alter in Arbeit“ (Issue #1778). */
   alter: Laden<AgingWip>
-  /** Die Prognose der Platte „Vorhaben“ (Issue #1828); lädt wie der Fluss sofort zum Board. */
-  prognose: Laden<EpicForecast>
-  /**
-   * Die Kostenzeilen der Platte „Vorhaben“ (Issue #2006); lädt wie die Prognose sofort zum Board.
-   * `null` als Wert heißt ohne Verbrauchsrecht — dann steht keine Kostenzeile.
-   */
-  kosten: Laden<VorhabenKostenView[] | null>
   /** Die Platte „Auslieferung“ (Issue #1836) mit den Daten des ganzen Projekts; lädt sofort zum Board. */
   auslieferung: Laden<DeliveryView>
   /** Die Platte „Codeanalyse“ (Issue #2278) mit den Daten des ganzen Projekts; lädt sofort zum Board. */
@@ -114,7 +106,7 @@ export interface LeitstandDaten {
  * Lädt die Daten des Leitstands zu einem Board und leitet die Sichtwerte ab (Issue #1053).
  *
  * Die Läufe, die Fehlerklassen und damit der Verbrauch hängen am Projekt des Boards und beginnen
- * erst, wenn das Board da ist; Nacharbeit, Modelle, Fluss, Alter, Prognose, Auslieferung, Codeanalyse und Veröffentlichung hängen am Board selbst und laden sofort. Wer die
+ * erst, wenn das Board da ist; Nacharbeit, Modelle, Fluss, Alter, Auslieferung, Codeanalyse und Veröffentlichung hängen am Board selbst und laden sofort. Wer die
  * Läufe nicht sehen darf, bekommt vom Server 403 — das bleibt als `ohneRecht` still, und die Seite
  * lässt die Lauf-Bereiche weg. In der „Ansicht als XY“ antwortet er dort, wo XY sähe, was der Admin
  * nicht sehen darf, mit `403 vorschau-verborgen`; daraus wird `vorschauVerborgen`, und die Seite
@@ -129,8 +121,6 @@ export function useLeitstandDaten(boardId: string | undefined): LeitstandDaten {
   const kpis = useLadenWenn(gueltigeId, (bid) => dashboardApi.get(bid), [gueltigeId])
   const fluss = useLadenWenn(gueltigeId, (bid) => dashboardApi.flow(bid), [gueltigeId])
   const alter = useLadenWenn(gueltigeId, (bid) => dashboardApi.aging(bid), [gueltigeId])
-  const prognose = useLadenWenn(gueltigeId, (bid) => dashboardApi.epicForecast(bid), [gueltigeId])
-  const kosten = useLadenWenn(gueltigeId, (bid) => vorhabenKostenApi.jeBoard(bid), [gueltigeId])
   const auslieferung = useLadenWenn(gueltigeId, (bid) => dashboardApi.delivery(bid), [gueltigeId])
   const codeanalyse = useLadenWenn(gueltigeId, (bid) => dashboardApi.codeAnalysis(bid), [gueltigeId])
   const auftraege = useLadenWenn(gueltigeId, (bid) => publishOrdersApi.listByBoard(bid), [gueltigeId])
@@ -157,5 +147,5 @@ export function useLeitstandDaten(boardId: string | undefined): LeitstandDaten {
 
   const laeufeVerborgen = laeufe.art === 'vorschauVerborgen'
 
-  return { validId: gueltigeId !== null, board, kpis, fluss, alter, prognose, kosten, auslieferung, codeanalyse, veroeffentlichung, veroeffentlichungNeuLaden, epics, klassen, nacharbeit, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe }
+  return { validId: gueltigeId !== null, board, kpis, fluss, alter, auslieferung, codeanalyse, veroeffentlichung, veroeffentlichungNeuLaden, epics, klassen, nacharbeit, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe }
 }

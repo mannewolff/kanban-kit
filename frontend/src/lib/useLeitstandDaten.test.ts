@@ -2,26 +2,23 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { boardsApi, type Board } from '../api/boards'
 import { ApiError } from '../api/client'
-import { dashboardApi, type AgingWip, type BoardDashboardKpis, type BoardFlow, type CodeAnalysisView, type DeliveryView, type EpicForecast } from '../api/dashboard'
+import { dashboardApi, type AgingWip, type BoardDashboardKpis, type BoardFlow, type CodeAnalysisView, type DeliveryView } from '../api/dashboard'
 import { epicsApi, type Epic } from '../api/epics'
 import { nightRunsApi, type NightRunModels, type NightRunRework, type NightRunView } from '../api/nightRuns'
 import { publishOrdersApi, type PublishOrder } from '../api/publishOrders'
-import { vorhabenKostenApi, type VorhabenKostenView } from '../api/vorhabenKosten'
 import { useLeitstandDaten } from './useLeitstandDaten'
 
 vi.mock('../api/boards', () => ({ boardsApi: { get: vi.fn() } }))
-vi.mock('../api/dashboard', () => ({ dashboardApi: { get: vi.fn(), flow: vi.fn(), aging: vi.fn(), epicForecast: vi.fn(), delivery: vi.fn(), codeAnalysis: vi.fn() } }))
+vi.mock('../api/dashboard', () => ({ dashboardApi: { get: vi.fn(), flow: vi.fn(), aging: vi.fn(), delivery: vi.fn(), codeAnalysis: vi.fn() } }))
 vi.mock('../api/epics', () => ({ epicsApi: { list: vi.fn() } }))
 vi.mock('../api/nightRuns', () => ({ nightRunsApi: { list: vi.fn(), errorClassCounts: vi.fn(), rework: vi.fn(), models: vi.fn() } }))
 vi.mock('../api/publishOrders', () => ({ publishOrdersApi: { listByBoard: vi.fn() } }))
-vi.mock('../api/vorhabenKosten', () => ({ vorhabenKostenApi: { jeBoard: vi.fn() } }))
 
 const m = {
   board: boardsApi.get as ReturnType<typeof vi.fn>,
   kpis: dashboardApi.get as ReturnType<typeof vi.fn>,
   fluss: dashboardApi.flow as ReturnType<typeof vi.fn>,
   alter: dashboardApi.aging as ReturnType<typeof vi.fn>,
-  prognose: dashboardApi.epicForecast as ReturnType<typeof vi.fn>,
   auslieferung: dashboardApi.delivery as ReturnType<typeof vi.fn>,
   codeanalyse: dashboardApi.codeAnalysis as ReturnType<typeof vi.fn>,
   epics: epicsApi.list as ReturnType<typeof vi.fn>,
@@ -29,7 +26,6 @@ const m = {
   klassen: nightRunsApi.errorClassCounts as ReturnType<typeof vi.fn>,
   nacharbeit: nightRunsApi.rework as ReturnType<typeof vi.fn>,
   modelle: nightRunsApi.models as ReturnType<typeof vi.fn>,
-  kosten: vorhabenKostenApi.jeBoard as ReturnType<typeof vi.fn>,
   veroeffentlichung: publishOrdersApi.listByBoard as ReturnType<typeof vi.fn>,
 }
 
@@ -56,26 +52,6 @@ const kpis = (): BoardDashboardKpis => ({
 const fluss = (): BoardFlow => ({
   days: [{ date: '2026-10-15', known: true, backlog: 4, ready: 2, inProgress: 1, inReview: 3, done: 5 }],
   dataSince: null,
-})
-
-const prognose = (): EpicForecast => ({
-  throughputDays: 12,
-  epics: [
-    {
-      id: 42,
-      number: 1782,
-      title: 'Leitstand-Prognose',
-      state: 'FORECAST',
-      total: 14,
-      finished: 2,
-      open: 12,
-      p50: '2026-10-21',
-      p85: '2026-10-24',
-      earliest: false,
-      pendingDocuments: [],
-      otherEpicsSharing: 0,
-    },
-  ],
 })
 
 const alter = (): AgingWip => ({
@@ -167,22 +143,6 @@ const modelle = (): NightRunModels => ({
   stages: [],
 })
 
-const kosten = (): VorhabenKostenView[] => [
-  {
-    epicId: 42,
-    number: 1782,
-    archiviert: false,
-    laufend: {
-      hatDokumentOderPaket: true,
-      bisher: 4,
-      unvollstaendig: false,
-      voraussage: { art: 'PAKETE', typisch: 16, unten: 12, oben: 24, paketzahl: 8, ohneStufe: 0 },
-      zuWenigDaten: null,
-    },
-    abschluss: null,
-  },
-]
-
 const auftrag = (teil: Partial<PublishOrder> = {}): PublishOrder => ({
   id: '42',
   runId: 'lauf-a',
@@ -219,7 +179,6 @@ beforeEach(() => {
   m.kpis.mockResolvedValue(kpis())
   m.fluss.mockResolvedValue(fluss())
   m.alter.mockResolvedValue(alter())
-  m.prognose.mockResolvedValue(prognose())
   m.auslieferung.mockResolvedValue(auslieferung())
   m.codeanalyse.mockResolvedValue(codeanalyse())
   m.epics.mockResolvedValue([epic(1, 'Nachtlauf-Auswertung')])
@@ -227,7 +186,6 @@ beforeEach(() => {
   m.klassen.mockResolvedValue({ CHECKS_RED: 11 })
   m.nacharbeit.mockResolvedValue(nacharbeit())
   m.modelle.mockResolvedValue(modelle())
-  m.kosten.mockResolvedValue(kosten())
   m.veroeffentlichung.mockResolvedValue([auftrag()])
 })
 
@@ -262,7 +220,6 @@ describe('useLeitstandDaten — Board-ID', () => {
     expect(m.modelle).not.toHaveBeenCalled()
     expect(m.fluss).not.toHaveBeenCalled()
     expect(m.alter).not.toHaveBeenCalled()
-    expect(m.prognose).not.toHaveBeenCalled()
     expect(m.auslieferung).not.toHaveBeenCalled()
     expect(m.codeanalyse).not.toHaveBeenCalled()
     expect(m.veroeffentlichung).not.toHaveBeenCalled()
@@ -279,7 +236,6 @@ describe('useLeitstandDaten — Board-ID', () => {
     expect(m.board).toHaveBeenLastCalledWith(8)
     expect(m.kpis).toHaveBeenLastCalledWith(8)
     expect(m.epics).toHaveBeenLastCalledWith(8)
-    expect(m.kosten).toHaveBeenLastCalledWith(8)
 
     await act(async () => {
       zweites.einloesen(board({ id: 8, name: 'Zweites' }))
@@ -449,27 +405,6 @@ describe('useLeitstandDaten — Fluss und Alter in Arbeit (Issue #1778)', () => 
   })
 })
 
-describe('useLeitstandDaten — Kosten je Vorhaben (Issue #2006)', () => {
-  it('lädt die Kosten neben der Prognose sofort zum Board', async () => {
-    const { result } = renderHook(() => useLeitstandDaten('7'))
-    await waitFor(() => expect(result.current.kosten).toEqual({ art: 'da', wert: kosten() }))
-    expect(m.kosten).toHaveBeenCalledWith(7)
-    expect(result.current.prognose).toEqual({ art: 'da', wert: prognose() })
-  })
-
-  it('übernimmt bei 403 das null des Abrufs, ohne die Prognose zu berühren', async () => {
-    m.kosten.mockResolvedValue(null)
-    const { result } = renderHook(() => useLeitstandDaten('7'))
-    await waitFor(() => expect(result.current.kosten).toEqual({ art: 'da', wert: null }))
-    expect(result.current.prognose).toEqual({ art: 'da', wert: prognose() })
-  })
-
-  it('ruft die Kosten ohne gültige ID nicht ab', () => {
-    renderHook(() => useLeitstandDaten('abc'))
-    expect(m.kosten).not.toHaveBeenCalled()
-  })
-})
-
 describe('useLeitstandDaten — Fehler', () => {
   it('deutet 403 als „ohne Recht"', async () => {
     m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
@@ -541,31 +476,6 @@ describe('useLeitstandDaten — Ansicht als XY (Issue #1928, Plan #1914 E16)', (
     const { result } = renderHook(() => useLeitstandDaten('7'))
     await waitFor(() => expect(result.current.liste).not.toBeNull())
     expect(result.current.laeufeVerborgen).toBe(false)
-  })
-})
-
-describe('useLeitstandDaten — Prognose der Vorhaben (Issue #1828)', () => {
-  it('lädt die Prognose sofort mit der Board-ID wie den Fluss, ohne auf das Projekt zu warten', async () => {
-    const erstes = offen<Board>()
-    m.board.mockReturnValue(erstes.versprechen)
-    const { result } = renderHook(() => useLeitstandDaten('7'))
-    expect(result.current.prognose).toEqual({ art: 'laedt' })
-    expect(m.prognose).toHaveBeenCalledWith(7)
-    await waitFor(() => expect(result.current.prognose).toEqual({ art: 'da', wert: prognose() }))
-  })
-
-  it('lädt zu einer neuen Board-ID die Prognose neu', async () => {
-    const { result, rerender } = renderHook((boardId: string) => useLeitstandDaten(boardId), { initialProps: '7' })
-    await waitFor(() => expect(result.current.prognose.art).toBe('da'))
-    rerender('8')
-    expect(m.prognose).toHaveBeenLastCalledWith(8)
-  })
-
-  it('lässt bei einem Fehler der Prognose die übrigen Abrufe stehen', async () => {
-    m.prognose.mockRejectedValue(new Error('Netz'))
-    const { result } = renderHook(() => useLeitstandDaten('7'))
-    await waitFor(() => expect(result.current.prognose).toEqual({ art: 'fehler' }))
-    await waitFor(() => expect(result.current.fluss).toEqual({ art: 'da', wert: fluss() }))
   })
 })
 
