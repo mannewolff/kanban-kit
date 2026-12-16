@@ -8,7 +8,7 @@ import { cardsApi, type CardByNumber } from '../api/cards'
 import { ApiError } from '../api/client'
 import { type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
 import { type Epic } from '../api/epics'
-import { type NightRunErrorClassCounts, type NightRunItemView, type NightRunModels, type NightRunView } from '../api/nightRuns'
+import { type NightRunItemView, type NightRunModels, type NightRunView } from '../api/nightRuns'
 import { CardDetailModal } from '../components/CardDetailModal'
 import { Erklaerung } from '../components/Erklaerung'
 import { AuslieferungPlatte } from '../components/leitstand/AuslieferungPlatte'
@@ -17,7 +17,6 @@ import { GleichzeitigkeitMarken } from '../components/leitstand/Gleichzeitigkeit
 import { FlussPlatte } from '../components/leitstand/FlussPlatte'
 import {
   FilterTaste,
-  Fuellschiene,
   Grundlinie,
   Kachel,
   KACHEL_SX,
@@ -25,7 +24,6 @@ import {
   KachelWert,
   KlassenMarke,
   Led,
-  melderFarbe,
   PaketDauer,
   Platte,
   WochenLeiste,
@@ -43,7 +41,6 @@ import { useSprache, useT } from '../i18n/SpracheContext'
 import { epicColor } from '../lib/epicMeta'
 import { gleichzeitigkeitsMarken } from '../lib/gleichzeitigkeit'
 import {
-  abbruchgruende,
   balkenHoehen,
   balkenHoehenMitLuecken,
   durchlaufKachel,
@@ -89,26 +86,27 @@ import {
  * Der Leitstand (#979) — die Hauptansicht eines Boards nach dem Entwurf
  * `docs/entwurf-leitstand.html` (CSS Z. 390–722, 977–1017; HTML Z. 1200–1678). Er ersetzt die
  * Kennzahlen-Ansicht: Laufband des jüngsten Laufs, vier Kennzahl-Kacheln, Verbrauch mit
- * Zeitraum-Wahl und der Rumpf aus „Letzter Lauf", „Durchsatz", „Implementierungszeit",
- * „Abbruchgründe" und „Modelle"; darunter in voller Breite „Fluss" (Issue #1778) und
+ * Zeitraum-Wahl und der Rumpf aus „Letzter Lauf", „Durchsatz", „Implementierungszeit"
+ * und „Modelle"; darunter in voller Breite „Fluss" (Issue #1778) und
  * „Auslieferung" (Issue #1836); die Platte „Codeanalyse" (Issue #2280) entfällt vorerst (Issue #2449),
- * die Platte „Alter in Arbeit" ersatzlos (Issue #2451), die Platte „Nacharbeit" ebenso (Issue #2453).
+ * die Platte „Alter in Arbeit" ersatzlos (Issue #2451), die Platte „Nacharbeit" ebenso (Issue #2453),
+ * die Platte „Abbruchgründe" ebenso (Issue #2454).
  * Die Platte „Liegengeblieben" des Entwurfs entfällt (Manne, 2026-09-17, #983) — die Kennzahl
  * `outliers` bleibt im Backend, wird hier aber nicht mehr dargestellt.
  *
- * **Gespeist aus** Board, Kennzahlen, Vorhaben, aufbewahrten Läufen, Häufigkeit der
- * Fehlerklassen und Verbrauch; dazu die Implementierungszeit je Zeitraum aus dem Abruf
+ * **Gespeist aus** Board, Kennzahlen, Vorhaben, aufbewahrten Läufen und Verbrauch; dazu die
+ * Implementierungszeit je Zeitraum aus dem Abruf
  * `/dashboard/implementation-time` (Issue #1540, #1541); die Platte „Auslieferung“ aus `/dashboard/delivery` mit den
  * Daten des ganzen Projekts (Issue #1836); die Platte „Veröffentlichung“ ganz oben aus
  * `/publish-orders` des Boards, für jedes Mitglied (Issue #2326). Die Verweildauer je Spalte gehört nicht
  * in den Leitstand (Manne, 2026-09-16).
  *
  * **Die Läufe sieht nur, wer sie auch auf der Nachtlauf-Seite sieht** (Owner-Recht im Backend).
- * Ohne das Recht entfallen Laufband, Nachtlauf-Kachel, Verbrauch, Letzter Lauf, Abbruchgründe
- * und Modelle still; die Board-Kennzahlen, beide Wochenplatten, „Fluss" und „Auslieferung" bleiben.
+ * Ohne das Recht entfallen Laufband, Nachtlauf-Kachel, Verbrauch, Letzter Lauf und Modelle still;
+ * die Board-Kennzahlen, beide Wochenplatten, „Fluss" und „Auslieferung" bleiben.
  * In der „Ansicht als XY“ steht dort, wo XY die Läufe sähe, der Admin selbst aber nicht
- * (`403 vorschau-verborgen`), ein Hinweis: einer statt Laufband, Kachel, Verbrauch und Letztem Lauf,
- * einer in „Abbruchgründe“ (Plan #1914, E16).
+ * (`403 vorschau-verborgen`), ein Hinweis statt Laufband, Kachel, Verbrauch und Letztem Lauf
+ * (Plan #1914, E16).
  */
 
 /** Die Karte, die der Dialog zeigt, mit dem Projekt, aus dem sie kam. */
@@ -127,7 +125,7 @@ export function LeitstandPage() {
     return <Alert severity="error">{t.UNGUELTIGE_ID}</Alert>
   }
 
-  const { board, kpis, fluss, auslieferung, veroeffentlichung, veroeffentlichungNeuLaden, klassen, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe } = daten
+  const { board, kpis, fluss, auslieferung, veroeffentlichung, veroeffentlichungNeuLaden, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe } = daten
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -165,7 +163,6 @@ export function LeitstandPage() {
         juengster={juengster}
         projectId={projectId}
         kpis={kpis}
-        klassen={klassen}
         modelle={modelle}
         epicListe={epicListe}
         liste={liste}
@@ -209,8 +206,8 @@ function KennzahlenBereich({ kpis, liste }: Readonly<{ kpis: Laden<BoardDashboar
 
 /**
  * Der Rumpf (Entwurf Z. 1410–1712): „Letzter Run", „Durchsatz" mit „Implementierungszeit" daneben
- * (Issue #1542), „Abbruchgründe" und „Modelle" (Issue #1949). Die Platten „Vorhaben“ (Issue #2447) und „Nacharbeit“
- * (Issue #2453) sind entfallen.
+ * (Issue #1542) und „Modelle" (Issue #1949). Die Platten „Vorhaben“ (Issue #2447), „Nacharbeit“
+ * (Issue #2453) und „Abbruchgründe“ (Issue #2454) sind entfallen.
  *
  * „Letzter Lauf“ öffnet eine Karte über {@link useKarteOeffnen}.
  */
@@ -218,7 +215,6 @@ function LeitstandRumpf({
   juengster,
   projectId,
   kpis,
-  klassen,
   modelle,
   epicListe,
   liste,
@@ -227,7 +223,6 @@ function LeitstandRumpf({
   juengster: NightRunView | null
   projectId: number | null
   kpis: Laden<BoardDashboardKpis>
-  klassen: Laden<NightRunErrorClassCounts>
   modelle: Laden<NightRunModels>
   epicListe: readonly Epic[]
   liste: readonly NightRunView[] | null
@@ -255,8 +250,6 @@ function LeitstandRumpf({
         )}
       </Box>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
-        {klassen.art === 'da' && liste && <Abbruchgruende zaehler={klassen.wert} laeufe={liste.length} />}
-        {klassen.art === 'vorschauVerborgen' && <AbbruchgruendeVerborgen />}
         {/* Nur mit Run-Recht und gelungenem Abruf (Plan #1905, E13): Ein Fehler blendet nur diese Platte aus. */}
         {liste && modelle.art === 'da' && <ModellePlatte daten={modelle.wert} />}
       </Box>
@@ -686,43 +679,3 @@ function Balkenwerk({
     </>
   )
 }
-
-/** „Abbruchgründe“ in der „Ansicht als XY“ ohne Lauf-Recht des Admins: der Hinweis statt der Zähler (E16). */
-function AbbruchgruendeVerborgen() {
-  const t = useT().LEITSTAND
-  return (
-    <Platte titel={t.ABBRUCHGRUENDE}>
-      <Box sx={{ px: '16px', py: '14px' }}>
-        <VorschauVerborgenHinweis />
-      </Box>
-    </Platte>
-  )
-}
-
-/** Abbruchgründe (Entwurf Z. 690–711, 1606–1653): je Fehlerklasse die Zahl der Läufe. */
-function Abbruchgruende({ zaehler, laeufe }: Readonly<{ zaehler: NightRunErrorClassCounts; laeufe: number }>) {
-  const t = useT().LEITSTAND
-  const zeilen = abbruchgruende(zaehler)
-  return (
-    <Platte titel={t.ABBRUCHGRUENDE} notiz={t.RUNS(laeufe)}>
-      {zeilen.length === 0 ? (
-        <Typography color="text.secondary" sx={{ px: '16px', py: '14px' }}>
-          {t.KEIN_ABBRUCH}
-        </Typography>
-      ) : (
-        <Box component="ul" sx={{ listStyle: 'none', m: 0, display: 'flex', flexDirection: 'column', gap: '9px', px: '16px', pt: '14px', pb: '16px' }}>
-          {zeilen.map((zeile) => (
-            <Box component="li" key={zeile.klasse} sx={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 34px', gap: '10px', alignItems: 'center' }}>
-              <div>
-                <Box sx={{ ...ZAHL, fontSize: 11, color: 'text.secondary' }}>{zeile.klasse}</Box>
-                <Fuellschiene breite={zeile.breite} farbe={melderFarbe(zeile.melder)} />
-              </div>
-              <Box sx={{ ...ZAHL, fontSize: 12.5, textAlign: 'right' }}>{zeile.zahl}</Box>
-            </Box>
-          ))}
-        </Box>
-      )}
-    </Platte>
-  )
-}
-

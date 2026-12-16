@@ -441,10 +441,10 @@ Von oben nach unten führt er:
    [Verbrauch (Leitstand)](#verbrauch-leitstand).
 4. **Herkunft** — eine Zeile zum jüngsten Run: ob er eingeliefert oder im Browser hochgeladen
    wurde, dazu der Name des Tokens, die Zahl der Vorgänge und die der ungedeuteten Zeilen.
-5. **Rumpf** — sechs Platten: **„Letzter Run · ‹Art›“** mit seinen Vorgängen (die Kartennummer
+5. **Rumpf** — fünf Platten: **„Letzter Run · ‹Art›“** mit seinen Vorgängen (die Kartennummer
    öffnet die Karte zum Lesen), **„Durchsatz“** mit den abgeschlossenen Karten je Woche und rechts
-   daneben **„Implementierungszeit“** mit dem Mittelwert je Woche, **„Abbruchgründe“** mit den Fehlerklassen über die aufbewahrten Runs,
-   darunter **„Modelle“** (siehe unten) und **„Auslieferung“** mit vier Kennzahlen zur Auslieferung an die Nutzer; sie steht
+   daneben **„Implementierungszeit“** mit dem Mittelwert je Woche,
+   rechts **„Modelle“** (siehe unten) und **„Auslieferung“** mit vier Kennzahlen zur Auslieferung an die Nutzer; sie steht
    in voller Breite ganz unten, unter „Fluss“ (siehe
    [Platte Auslieferung](#platte-auslieferung)). Bei einem nicht angelaufenen Run trägt die Platte „Letzter Run“ ebenfalls die
    braune LED und „nicht angelaufen — ‹Grund›“. Aus einer gleichzeitigen Nacht tragen die Vorgänge
@@ -566,8 +566,8 @@ sie an und hebt sie für das ganze Projekt auf, zu dem das Board des Tokens geh�
 derselben Veröffentlichung ändert nichts. Der Leitstand zeigt diese Messungen **derzeit nicht** — die
 frühere Platte „Codeanalyse“ ist vorerst entfallen, die gesammelten Daten bleiben erhalten.
 
-**Was das Recht entscheidet:** das Band des jüngsten Runs, die Run-Kachel, Verbrauch, „Letzter Run“,
-„Abbruchgründe“ und „Modelle“ sieht nur, wer auch die [Runs](#nachtlauf) sehen darf — der **Owner** des
+**Was das Recht entscheidet:** das Band des jüngsten Runs, die Run-Kachel, Verbrauch, „Letzter Run“
+und „Modelle“ sieht nur, wer auch die [Runs](#nachtlauf) sehen darf — der **Owner** des
 Projekts und **Plattform-Admins**, sofern das Projekt am
 [Plattform-Leitstand](#plattform-leitstand) teilnimmt. Ohne dieses Recht entfallen sie still; die
 Board-Kennzahlen, „Durchsatz“, „Implementierungszeit“, „Fluss“ und „Auslieferung“

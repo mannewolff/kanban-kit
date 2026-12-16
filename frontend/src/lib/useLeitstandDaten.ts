@@ -3,7 +3,7 @@ import { boardsApi, type Board } from '../api/boards'
 import { ApiError, istVorschauVerborgen } from '../api/client'
 import { dashboardApi, type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
 import { epicsApi, type Epic } from '../api/epics'
-import { nightRunsApi, type NightRunErrorClassCounts, type NightRunModels, type NightRunView } from '../api/nightRuns'
+import { nightRunsApi, type NightRunModels, type NightRunView } from '../api/nightRuns'
 import { publishOrdersApi, type PublishOrder } from '../api/publishOrders'
 import { juengsterLauf } from './leitstand'
 
@@ -82,7 +82,6 @@ export interface LeitstandDaten {
   /** Holt die Veröffentlichungsaufträge neu; die alten bleiben bis zur Antwort stehen. */
   veroeffentlichungNeuLaden: () => Promise<void>
   epics: Laden<Epic[]>
-  klassen: Laden<NightRunErrorClassCounts>
   /** Der Modellvergleich der Runs auf diesem Board (Issue #1949); ohne Run-Recht `ohneRecht`. */
   modelle: Laden<NightRunModels>
   /** Das Projekt des Boards; `null`, solange das Board nicht geladen ist. */
@@ -99,7 +98,7 @@ export interface LeitstandDaten {
 /**
  * Lädt die Daten des Leitstands zu einem Board und leitet die Sichtwerte ab (Issue #1053).
  *
- * Die Läufe, die Fehlerklassen und damit der Verbrauch hängen am Projekt des Boards und beginnen
+ * Die Läufe und damit der Verbrauch hängen am Projekt des Boards und beginnen
  * erst, wenn das Board da ist; Modelle, Fluss, Auslieferung und Veröffentlichung hängen am Board selbst und laden sofort. Wer die
  * Läufe nicht sehen darf, bekommt vom Server 403 — das bleibt als `ohneRecht` still, und die Seite
  * lässt die Lauf-Bereiche weg. In der „Ansicht als XY“ antwortet er dort, wo XY sähe, was der Admin
@@ -130,7 +129,6 @@ export function useLeitstandDaten(boardId: string | undefined): LeitstandDaten {
   const modelle = useLadenWenn(gueltigeId, (bid) => nightRunsApi.models(bid), [gueltigeId])
   const projectId = board.art === 'da' ? board.wert.projectId : null
   const laeufe = useLadenWenn(projectId, (pid) => nightRunsApi.list(pid), [projectId])
-  const klassen = useLadenWenn(projectId, (pid) => nightRunsApi.errorClassCounts(pid), [projectId])
 
   const liste = laeufe.art === 'da' ? laeufe.wert : null
   const juengster = liste === null ? null : juengsterLauf(liste)
@@ -138,5 +136,5 @@ export function useLeitstandDaten(boardId: string | undefined): LeitstandDaten {
 
   const laeufeVerborgen = laeufe.art === 'vorschauVerborgen'
 
-  return { validId: gueltigeId !== null, board, kpis, fluss, auslieferung, veroeffentlichung, veroeffentlichungNeuLaden, epics, klassen, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe }
+  return { validId: gueltigeId !== null, board, kpis, fluss, auslieferung, veroeffentlichung, veroeffentlichungNeuLaden, epics, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe }
 }

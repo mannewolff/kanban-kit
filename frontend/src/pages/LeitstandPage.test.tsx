@@ -318,7 +318,6 @@ beforeEach(() => {
   m.implementierung.mockResolvedValue({ avgImplementationSeconds: 5400, implementationSampleCount: 4 })
   m.epics.mockResolvedValue([epic(1, 'Nachtlauf-Auswertung', 7, 9, [917]), epic(2, 'Erledigt', 3, 3)])
   m.laeufe.mockResolvedValue([lauf({ id: 1, startedAt: '2026-09-10T21:00:00Z', items: [paket(1, 'GREEN')] }), lauf()])
-  m.klassen.mockResolvedValue({ CHECKS_RED: 11, AWAITING_DECISION: 7 })
   m.verbrauch.mockResolvedValue(zeitraum())
   m.lebenszeit.mockResolvedValue(lebenszeit())
   m.budget.mockResolvedValue({
@@ -442,7 +441,6 @@ describe('LeitstandPage (#979)', () => {
 
   it('lässt ohne Recht auf die Läufe alles Lauf-Bezogene still weg und behält die Board-Kennzahlen', async () => {
     m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden'))
-    m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
     renderPage()
     expect(await screen.findByRole('article', { name: 'Durchlaufzeit' })).toBeInTheDocument()
     await waitFor(() => expect(m.laeufe).toHaveBeenCalled())
@@ -741,7 +739,6 @@ describe('LeitstandPage — Platten des Rumpfs', () => {
 
   it('zeigt beide Wochenplatten auch ohne Recht auf die Läufe', async () => {
     m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden'))
-    m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
     renderPage()
     expect(await screen.findByRole('region', { name: 'Durchsatz' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Implementierungszeit (Minuten)' })).toBeInTheDocument()
@@ -766,26 +763,19 @@ describe('LeitstandPage — Platten des Rumpfs', () => {
     expect(durchsatz).toHaveTextContent('232425')
   })
 
-  it('sortiert die Abbruchgründe nach Häufigkeit und nennt die Zahl der Runs', async () => {
+  /** Die Platte „Abbruchgründe“ ist entfallen (Issue #2454); die Läufe-Seite fragt die Häufigkeiten weiter ab. */
+  it('zeigt keine Platte „Abbruchgründe“ mehr und fragt die Fehlerklassen nicht ab (Issue #2454)', async () => {
     renderPage()
-    const gruende = await screen.findByRole('region', { name: 'Abbruchgründe' })
-    expect(within(gruende).getAllByRole('listitem').map((z) => z.textContent)).toEqual(['CHECKS_RED11', 'AWAITING_DECISION7'])
-    expect(gruende).toHaveTextContent('2 Runs')
-  })
-
-  it('sagt ohne Abbruch, dass es keinen gab, und nennt einen einzelnen Lauf im Singular', async () => {
-    m.klassen.mockResolvedValue({})
-    m.laeufe.mockResolvedValue([lauf()])
-    renderPage()
-    const gruende = await screen.findByRole('region', { name: 'Abbruchgründe' })
-    expect(gruende).toHaveTextContent('Kein Abbruch in den aufbewahrten Runs.')
-    expect(gruende).toHaveTextContent('1 Run')
+    await screen.findByRole('region', { name: 'Modelle' })
+    expect(screen.queryByRole('region', { name: 'Abbruchgründe' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Abbruchgründe')).not.toBeInTheDocument()
+    expect(m.klassen).not.toHaveBeenCalled()
   })
 
   it('zeigt keine Platte „Liegengeblieben", auch wenn die Antwort Ausreißer führt (#983)', async () => {
     // `outliers` bleibt im Backend; im Leitstand wird die Kennzahl nicht mehr dargestellt.
     renderPage()
-    await screen.findByRole('region', { name: 'Abbruchgründe' })
+    await screen.findByRole('region', { name: 'Modelle' })
     expect(screen.queryByRole('region', { name: 'Liegengeblieben' })).not.toBeInTheDocument()
     expect(screen.queryByText(/Kartenverlauf als Zeitstrahl/)).not.toBeInTheDocument()
   })
@@ -800,11 +790,10 @@ describe('LeitstandPage — Platten des Rumpfs', () => {
 })
 
 describe('LeitstandPage — Modelle (Issue #1949)', () => {
-  it('zeigt die Platte in der rechten Spalte unter „Abbruchgründe“', async () => {
+  it('zeigt die Platte in der rechten Spalte des Rumpfs', async () => {
     renderPage()
     const platte = await screen.findByRole('region', { name: 'Modelle' })
-    const gruende = screen.getByRole('region', { name: 'Abbruchgründe' })
-    expect(gruende.compareDocumentPosition(platte) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByTestId('leitstand-rumpf')).toContainElement(platte)
     expect(within(platte).getByRole('table', { name: 'Prüfung' })).toHaveTextContent('zu wenig Daten')
     expect(m.modelle).toHaveBeenCalledWith(1)
   })
@@ -812,7 +801,6 @@ describe('LeitstandPage — Modelle (Issue #1949)', () => {
   it('Szenario: Ohne Recht auf die Läufe', async () => {
     // Angenommen ein Mitglied des Projekts darf die Läufe nicht sehen
     m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden'))
-    m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
     m.modelle.mockRejectedValue(new ApiError(403, 'Forbidden'))
 
     // Wenn es den Leitstand öffnet
@@ -840,16 +828,16 @@ describe('LeitstandPage — Modelle (Issue #1949)', () => {
   it('blendet bei einem Fehler des Abrufs nur die eigene Platte aus', async () => {
     m.modelle.mockRejectedValue(new ApiError(500, 'Kaputt'))
     renderPage()
-    expect(await screen.findByRole('region', { name: 'Abbruchgründe' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: /Letzter Run/ })).toBeInTheDocument()
     await waitFor(() => expect(m.modelle).toHaveBeenCalled())
     expect(screen.queryByRole('region', { name: 'Modelle' })).not.toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Abbruchgründe' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Durchsatz' })).toBeInTheDocument()
     expect(await screen.findByRole('region', { name: 'Fluss' })).toBeInTheDocument()
   })
 })
 
 describe('LeitstandPage — ohne Nacharbeit (Issue #2453)', () => {
-  it('zeigt keine Platte „Nacharbeit“ mehr; auf „Abbruchgründe“ folgt direkt „Modelle“ mit unveränderter Quote', async () => {
+  it('zeigt keine Platte „Nacharbeit“ mehr; die rechte Spalte trägt nur „Modelle“ mit unveränderter Quote', async () => {
     m.modelle.mockResolvedValue({
       ...modelle(),
       stages: modelle().stages.map((s) =>
@@ -860,9 +848,8 @@ describe('LeitstandPage — ohne Nacharbeit (Issue #2453)', () => {
     })
     renderPage()
     const modellePlatte = await screen.findByRole('region', { name: 'Modelle' })
-    const gruende = screen.getByRole('region', { name: 'Abbruchgründe' })
-    const rechts = within(screen.getByTestId('leitstand-rumpf')).getAllByRole('region').slice(-2)
-    expect(rechts).toEqual([gruende, modellePlatte])
+    const rechts = within(screen.getByTestId('leitstand-rumpf')).getAllByRole('region').slice(-1)
+    expect(rechts).toEqual([modellePlatte])
     expect(within(modellePlatte).getByRole('table', { name: 'Umsetzung' })).toHaveTextContent('9 von 12 erfolgreich')
     expect(screen.queryByRole('region', { name: 'Nacharbeit' })).not.toBeInTheDocument()
     expect(screen.queryByText('Nacharbeit')).not.toBeInTheDocument()
@@ -877,15 +864,15 @@ describe('LeitstandPage — Ansicht als XY (Issue #1928, Plan #1914 E16)', () =>
     auth.vorschau = null
   })
 
-  it('zeigt bei vorschau-verborgen den Hinweis statt der Lauf-Bereiche und an „Abbruchgründe“', async () => {
+  it('zeigt bei vorschau-verborgen den Hinweis statt der Lauf-Bereiche, ohne Platte „Abbruchgründe“ (Issue #2454)', async () => {
     auth.vorschau = { kennung: 'vk-1', zielName: 'Grace', adminName: 'Ada', laeuftAbAm: '2026-10-27T10:30:00Z' }
     m.laeufe.mockRejectedValue(verborgen())
-    m.klassen.mockRejectedValue(verborgen())
     renderPage()
-    const gruende = await screen.findByRole('region', { name: 'Abbruchgründe' })
-    expect(within(gruende).getByRole('note')).toHaveTextContent(HINWEIS)
-    // Laufband, Nachtlauf-Kachel, Verbrauch und Letzter Run stehen nicht da, an ihrer Stelle ein Hinweis.
-    expect(screen.getAllByRole('note')).toHaveLength(2)
+    expect(await screen.findByRole('note')).toHaveTextContent(HINWEIS)
+    // Laufband, Nachtlauf-Kachel, Verbrauch und Letzter Run stehen nicht da, an ihrer Stelle ein Hinweis —
+    // genau einer, seit die Platte „Abbruchgründe“ mit ihrem eigenen Hinweis entfallen ist.
+    expect(screen.getAllByRole('note')).toHaveLength(1)
+    expect(screen.queryByRole('region', { name: 'Abbruchgründe' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Jüngster Run' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: /Letzter Run/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('article', { name: 'Run · grün' })).not.toBeInTheDocument()
@@ -898,10 +885,9 @@ describe('LeitstandPage — Ansicht als XY (Issue #1928, Plan #1914 E16)', () =>
   it('anderer 403 behält das bisherige Verhalten: die Lauf-Bereiche fehlen still, ohne Hinweis', async () => {
     auth.vorschau = { kennung: 'vk-1', zielName: 'Grace', adminName: 'Ada', laeuftAbAm: '2026-10-27T10:30:00Z' }
     m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden'))
-    m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
     renderPage()
     expect(await screen.findByRole('region', { name: 'Durchsatz' })).toBeInTheDocument()
-    await waitFor(() => expect(m.klassen).toHaveBeenCalled())
+    await waitFor(() => expect(m.laeufe).toHaveBeenCalled())
     expect(screen.queryByRole('note')).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Abbruchgründe' })).not.toBeInTheDocument()
   })
@@ -927,7 +913,6 @@ describe('LeitstandPage — Fluss (Issue #1778)', () => {
 
   it('zeigt „Fluss“ auch ohne Recht auf die Runs (AK 10)', async () => {
     m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden'))
-    m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
     renderPage()
     expect(await screen.findByRole('region', { name: 'Fluss' })).toBeInTheDocument()
   })
@@ -966,7 +951,6 @@ describe('LeitstandPage — Auslieferung (Issue #1836)', () => {
 
   it('zeigt die Platte auch ohne Recht auf die Runs (AK 16)', async () => {
     m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden'))
-    m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
     renderPage()
     expect(await screen.findByRole('region', { name: 'Auslieferung' })).toBeInTheDocument()
   })
@@ -1018,7 +1002,6 @@ describe('LeitstandPage — Veröffentlichung (Issue #2326)', () => {
   it('stellt die Platte auch ohne Recht auf die Läufe ganz oben vor die Kennzahlen (Issue #2448)', async () => {
     m.veroeffentlichung.mockResolvedValue([auftrag()])
     m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden'))
-    m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
     renderPage()
     const platte = await screen.findByRole('region', { name: 'Veröffentlichung' })
     await waitFor(() => expect(m.laeufe).toHaveBeenCalled())
@@ -1208,7 +1191,6 @@ describe('LeitstandPage — nicht angelaufener Lauf (#1502)', () => {
   const GRUND = 'Working Tree ist nicht sauber. Bitte committen oder aufraeumen, dann neu starten.'
 
   it('zeigt Wort und Grund in Laufband und „Letzter Run" mit brauner LED', async () => {
-    m.klassen.mockResolvedValue({})
     m.laeufe.mockResolvedValue([
       lauf({
         abortReason: GRUND,
@@ -1234,7 +1216,6 @@ describe('LeitstandPage — Lauf ohne Arbeit (#1069)', () => {
   const ohneArbeit = () => lauf({ noWorkReason: GRUND, processedCount: 0, items: [] })
 
   it('zeigt den juengsten Lauf ohne Arbeit in Laufband und „Letzter Run" grau mit seinem Text', async () => {
-    m.klassen.mockResolvedValue({})
     m.laeufe.mockResolvedValue([ohneArbeit()])
     renderPage()
 
@@ -1255,7 +1236,6 @@ describe('LeitstandPage — Lauf ohne Arbeit (#1069)', () => {
    * Ueberschrift bleibt „Letzter Run · <Modus>" (Plan #1181 E7).
    */
   it('meldet den Lauf ohne Arbeit mit unbekanntem Grund grau und nennt ihn in der Notiz', async () => {
-    m.klassen.mockResolvedValue({})
     m.laeufe.mockResolvedValue([lauf({ noWorkReason: GRUND_UNBEKANNT, processedCount: 0, items: [] })])
     renderPage()
 
@@ -1271,7 +1251,6 @@ describe('LeitstandPage — Lauf ohne Arbeit (#1069)', () => {
    * deshalb keinen Grund (Plan #1181 E11).
    */
   it('nennt am Lauf mit zurueckgestellten Paketen keinen Grund in Notiz und Laufband', async () => {
-    m.klassen.mockResolvedValue({})
     m.laeufe.mockResolvedValue([
       lauf({
         noWorkReason: GRUND_UNBEKANNT,
@@ -1286,18 +1265,6 @@ describe('LeitstandPage — Lauf ohne Arbeit (#1069)', () => {
     const band = await screen.findByRole('region', { name: 'Jüngster Run' })
     expect(band).not.toHaveTextContent(GRUND_UNBEKANNT)
     expect(band).toHaveTextContent('Kette abgeschlossen — 1 Vorgang')
-  })
-
-  // E12: Er zaehlt mit, taucht aber in keiner Zeile der Klassenliste auf -- er hat keine Klasse.
-  it('zaehlt den Lauf ohne Arbeit bei den Abbruchgruenden mit, fuehrt ihn aber in keiner Zeile', async () => {
-    m.klassen.mockResolvedValue({})
-    m.laeufe.mockResolvedValue([ohneArbeit()])
-    renderPage()
-
-    const gruende = await screen.findByRole('region', { name: 'Abbruchgründe' })
-    expect(gruende).toHaveTextContent('1 Run')
-    expect(gruende).toHaveTextContent('Kein Abbruch in den aufbewahrten Runs.')
-    expect(within(gruende).queryAllByRole('listitem')).toHaveLength(0)
   })
 
   /**
@@ -1559,8 +1526,8 @@ describe('LeitstandPage auf Englisch', () => {
     expect(durchsatz).toHaveTextContent('completed cards per week · 2 weeks')
     expect(within(durchsatz).getByRole('img')).toHaveAccessibleName('Throughput of the last 2 weeks: 10, 12 cards, latest 12')
     expect(within(durchsatz).getAllByTestId(/^balken-/).map((b) => b.getAttribute('title'))).toEqual(['10 cards', '12 cards'])
-    const gruende = await screen.findByRole('region', { name: 'Abort reasons' })
-    expect(gruende).toHaveTextContent('2 runs')
+    expect(await screen.findByRole('region', { name: 'Models' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Abort reasons' })).not.toBeInTheDocument()
   })
 
   it('sagt die Leerzustände des Rumpfs auf Englisch', async () => {
@@ -1572,7 +1539,6 @@ describe('LeitstandPage auf Englisch', () => {
         implementationWeekly: [{ weekStart: '2026-06-01T09:00:00Z', avgImplementationSeconds: null, sampleCount: 0 }],
       }),
     )
-    m.klassen.mockResolvedValue({})
     m.laeufe.mockResolvedValue([lauf()])
     renderEnglisch()
     expect(await screen.findByRole('article', { name: 'Lead time' })).toHaveTextContent('—no data')
@@ -1580,9 +1546,7 @@ describe('LeitstandPage auf Englisch', () => {
     expect(screen.getByRole('region', { name: 'Implementation time (minutes)' })).toHaveTextContent(
       'No measured implementation time in the last weeks yet.',
     )
-    const gruende = await screen.findByRole('region', { name: 'Abort reasons' })
-    expect(gruende).toHaveTextContent('No abort in the retained runs.')
-    expect(gruende).toHaveTextContent('1 run')
+    expect(screen.queryByText('No abort in the retained runs.')).not.toBeInTheDocument()
   })
 
   it('zeigt den Verbrauch auf Englisch', async () => {

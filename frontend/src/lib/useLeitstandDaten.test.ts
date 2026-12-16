@@ -144,7 +144,6 @@ beforeEach(() => {
   m.auslieferung.mockResolvedValue(auslieferung())
   m.epics.mockResolvedValue([epic(1, 'Nachtlauf-Auswertung')])
   m.laeufe.mockResolvedValue([lauf(1, '2026-09-10T21:00:00Z'), lauf(3, '2026-09-14T21:10:00Z')])
-  m.klassen.mockResolvedValue({ CHECKS_RED: 11 })
   m.modelle.mockResolvedValue(modelle())
   m.veroeffentlichung.mockResolvedValue([auftrag()])
 })
@@ -232,21 +231,26 @@ describe('useLeitstandDaten — Board-ID', () => {
 })
 
 describe('useLeitstandDaten — Läufe am Projekt des Boards', () => {
-  it('holt Läufe und Fehlerklassen erst, wenn das Projekt bekannt ist', async () => {
+  it('holt die Läufe erst, wenn das Projekt bekannt ist', async () => {
     const erstes = offen<Board>()
     m.board.mockReturnValue(erstes.versprechen)
     const { result } = renderHook(() => useLeitstandDaten('7'))
     expect(result.current.projectId).toBeNull()
     expect(m.laeufe).not.toHaveBeenCalled()
-    expect(m.klassen).not.toHaveBeenCalled()
 
     await act(async () => {
       erstes.einloesen(board({ projectId: 42 }))
     })
     expect(result.current.projectId).toBe(42)
     await waitFor(() => expect(m.laeufe).toHaveBeenCalledWith(42))
-    expect(m.klassen).toHaveBeenCalledWith(42)
-    await waitFor(() => expect(result.current.klassen).toEqual({ art: 'da', wert: { CHECKS_RED: 11 } }))
+  })
+
+  /** Die Platte „Abbruchgründe“ ist entfallen (Issue #2454): Der Leitstand fragt die Häufigkeiten nicht mehr ab. */
+  it('fragt die Häufigkeit der Fehlerklassen nicht mehr ab', async () => {
+    const { result } = renderHook(() => useLeitstandDaten('7'))
+    await waitFor(() => expect(result.current.liste).not.toBeNull())
+    expect(m.klassen).not.toHaveBeenCalled()
+    expect(result.current).not.toHaveProperty('klassen')
   })
 
   it('leitet Liste, jüngsten Lauf und Vorhaben-Liste aus den geladenen Zuständen ab', async () => {
@@ -324,17 +328,17 @@ describe('useLeitstandDaten — Fluss (Issue #1778)', () => {
 
 describe('useLeitstandDaten — Fehler', () => {
   it('deutet 403 als „ohne Recht"', async () => {
-    m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
+    m.modelle.mockRejectedValue(new ApiError(403, 'Forbidden'))
     const { result } = renderHook(() => useLeitstandDaten('7'))
-    await waitFor(() => expect(result.current.klassen).toEqual({ art: 'ohneRecht' }))
+    await waitFor(() => expect(result.current.modelle).toEqual({ art: 'ohneRecht' }))
   })
 
   it('deutet jeden anderen Fehler als Fehler', async () => {
-    m.klassen.mockRejectedValue(new ApiError(500, 'Kaputt'))
+    m.modelle.mockRejectedValue(new ApiError(500, 'Kaputt'))
     m.kpis.mockRejectedValue(new Error('Netz'))
     const { result } = renderHook(() => useLeitstandDaten('7'))
     await waitFor(() => expect(result.current.kpis).toEqual({ art: 'fehler' }))
-    await waitFor(() => expect(result.current.klassen).toEqual({ art: 'fehler' }))
+    await waitFor(() => expect(result.current.modelle).toEqual({ art: 'fehler' }))
   })
 
   it('lässt Liste und Vorhaben-Liste leer, wenn Läufe und Vorhaben ausfallen', async () => {
@@ -363,12 +367,12 @@ describe('useLeitstandDaten — Fehler', () => {
 describe('useLeitstandDaten — Ansicht als XY (Issue #1928, Plan #1914 E16)', () => {
   const verborgen = () => new ApiError(403, 'Forbidden', undefined, undefined, 'vorschau-verborgen')
 
-  it('deutet 403 vorschau-verborgen bei Läufen und Fehlerklassen als „vorschauVerborgen“', async () => {
+  it('deutet 403 vorschau-verborgen bei Läufen und Modellen als „vorschauVerborgen“', async () => {
     m.laeufe.mockRejectedValue(verborgen())
-    m.klassen.mockRejectedValue(verborgen())
+    m.modelle.mockRejectedValue(verborgen())
     const { result } = renderHook(() => useLeitstandDaten('7'))
     await waitFor(() => expect(result.current.laeufeVerborgen).toBe(true))
-    await waitFor(() => expect(result.current.klassen).toEqual({ art: 'vorschauVerborgen' }))
+    await waitFor(() => expect(result.current.modelle).toEqual({ art: 'vorschauVerborgen' }))
     expect(result.current.liste).toBeNull()
     expect(result.current.juengster).toBeNull()
     // Was der Admin selbst sehen darf, bleibt.
@@ -377,9 +381,7 @@ describe('useLeitstandDaten — Ansicht als XY (Issue #1928, Plan #1914 E16)', (
 
   it('anderer 403 behält das bisherige Verhalten: still „ohne Recht“, kein Hinweis', async () => {
     m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden', undefined, undefined, 'vorschau-nur-lesend'))
-    m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
     const { result } = renderHook(() => useLeitstandDaten('7'))
-    await waitFor(() => expect(result.current.klassen).toEqual({ art: 'ohneRecht' }))
     await waitFor(() => expect(m.laeufe).toHaveBeenCalled())
     expect(result.current.laeufeVerborgen).toBe(false)
     expect(result.current.liste).toBeNull()
