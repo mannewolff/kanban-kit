@@ -8,7 +8,7 @@ import { cardsApi, type CardByNumber } from '../api/cards'
 import { ApiError } from '../api/client'
 import { type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
 import { type Epic } from '../api/epics'
-import { type NightRunErrorClassCounts, type NightRunItemView, type NightRunModels, type NightRunRework, type NightRunView } from '../api/nightRuns'
+import { type NightRunErrorClassCounts, type NightRunItemView, type NightRunModels, type NightRunView } from '../api/nightRuns'
 import { CardDetailModal } from '../components/CardDetailModal'
 import { Erklaerung } from '../components/Erklaerung'
 import { AuslieferungPlatte } from '../components/leitstand/AuslieferungPlatte'
@@ -34,7 +34,6 @@ import {
 } from '../components/leitstand/LeitstandBausteine'
 import { LeitstandVerbrauch } from '../components/leitstand/LeitstandVerbrauch'
 import { ModellePlatte } from '../components/leitstand/ModellePlatte'
-import { NacharbeitPlatte } from '../components/leitstand/NacharbeitPlatte'
 import { StrengeMarke } from '../components/leitstand/StrengeMarke'
 import { VeroeffentlichungPlatte } from '../components/leitstand/VeroeffentlichungPlatte'
 import { useSnackbar } from '../components/SnackbarProvider'
@@ -91,9 +90,9 @@ import {
  * `docs/entwurf-leitstand.html` (CSS Z. 390–722, 977–1017; HTML Z. 1200–1678). Er ersetzt die
  * Kennzahlen-Ansicht: Laufband des jüngsten Laufs, vier Kennzahl-Kacheln, Verbrauch mit
  * Zeitraum-Wahl und der Rumpf aus „Letzter Lauf", „Durchsatz", „Implementierungszeit",
- * „Abbruchgründe", „Nacharbeit" und „Modelle"; darunter in voller Breite „Fluss" (Issue #1778) und
+ * „Abbruchgründe" und „Modelle"; darunter in voller Breite „Fluss" (Issue #1778) und
  * „Auslieferung" (Issue #1836); die Platte „Codeanalyse" (Issue #2280) entfällt vorerst (Issue #2449),
- * die Platte „Alter in Arbeit" ersatzlos (Issue #2451).
+ * die Platte „Alter in Arbeit" ersatzlos (Issue #2451), die Platte „Nacharbeit" ebenso (Issue #2453).
  * Die Platte „Liegengeblieben" des Entwurfs entfällt (Manne, 2026-09-17, #983) — die Kennzahl
  * `outliers` bleibt im Backend, wird hier aber nicht mehr dargestellt.
  *
@@ -105,11 +104,11 @@ import {
  * in den Leitstand (Manne, 2026-09-16).
  *
  * **Die Läufe sieht nur, wer sie auch auf der Nachtlauf-Seite sieht** (Owner-Recht im Backend).
- * Ohne das Recht entfallen Laufband, Nachtlauf-Kachel, Verbrauch, Letzter Lauf, Abbruchgründe,
- * Nacharbeit und Modelle still; die Board-Kennzahlen, beide Wochenplatten, „Fluss" und „Auslieferung" bleiben.
+ * Ohne das Recht entfallen Laufband, Nachtlauf-Kachel, Verbrauch, Letzter Lauf, Abbruchgründe
+ * und Modelle still; die Board-Kennzahlen, beide Wochenplatten, „Fluss" und „Auslieferung" bleiben.
  * In der „Ansicht als XY“ steht dort, wo XY die Läufe sähe, der Admin selbst aber nicht
  * (`403 vorschau-verborgen`), ein Hinweis: einer statt Laufband, Kachel, Verbrauch und Letztem Lauf,
- * je einer in „Abbruchgründe“ und „Nacharbeit“ (Plan #1914, E16).
+ * einer in „Abbruchgründe“ (Plan #1914, E16).
  */
 
 /** Die Karte, die der Dialog zeigt, mit dem Projekt, aus dem sie kam. */
@@ -120,7 +119,7 @@ export function LeitstandPage() {
   const t = useT().LEITSTAND
   const daten = useLeitstandDaten(boardId)
   const strenge = useProjectStrictness(daten.board.art === 'da' ? daten.board.wert.projectId : null)
-  // Die Karte kommt aus „Letzter Lauf" oder „Nacharbeit" und damit immer aus einem
+  // Die Karte kommt aus „Letzter Lauf" und damit immer aus einem
   // bekannten Projekt; das Projekt reist im Zustand mit, statt beim Rendern des Dialogs noch einmal gegen `null` geprüft zu werden.
   const [detail, setDetail] = useState<Auswahl | null>(null)
 
@@ -128,7 +127,7 @@ export function LeitstandPage() {
     return <Alert severity="error">{t.UNGUELTIGE_ID}</Alert>
   }
 
-  const { board, kpis, fluss, auslieferung, veroeffentlichung, veroeffentlichungNeuLaden, klassen, nacharbeit, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe } = daten
+  const { board, kpis, fluss, auslieferung, veroeffentlichung, veroeffentlichungNeuLaden, klassen, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe } = daten
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -167,7 +166,6 @@ export function LeitstandPage() {
         projectId={projectId}
         kpis={kpis}
         klassen={klassen}
-        nacharbeit={nacharbeit}
         modelle={modelle}
         epicListe={epicListe}
         liste={liste}
@@ -211,16 +209,16 @@ function KennzahlenBereich({ kpis, liste }: Readonly<{ kpis: Laden<BoardDashboar
 
 /**
  * Der Rumpf (Entwurf Z. 1410–1712): „Letzter Run", „Durchsatz" mit „Implementierungszeit" daneben
- * (Issue #1542), „Abbruchgründe", „Nacharbeit" (Issue #1760) und „Modelle" (Issue #1949). Die Platte „Vorhaben“ ist entfallen (Issue #2447).
+ * (Issue #1542), „Abbruchgründe" und „Modelle" (Issue #1949). Die Platten „Vorhaben“ (Issue #2447) und „Nacharbeit“
+ * (Issue #2453) sind entfallen.
  *
- * Beide Platten mit Kartennummern öffnen die Karte über denselben Weg ({@link useKarteOeffnen}).
+ * „Letzter Lauf“ öffnet eine Karte über {@link useKarteOeffnen}.
  */
 function LeitstandRumpf({
   juengster,
   projectId,
   kpis,
   klassen,
-  nacharbeit,
   modelle,
   epicListe,
   liste,
@@ -230,7 +228,6 @@ function LeitstandRumpf({
   projectId: number | null
   kpis: Laden<BoardDashboardKpis>
   klassen: Laden<NightRunErrorClassCounts>
-  nacharbeit: Laden<NightRunRework>
   modelle: Laden<NightRunModels>
   epicListe: readonly Epic[]
   liste: readonly NightRunView[] | null
@@ -260,11 +257,6 @@ function LeitstandRumpf({
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
         {klassen.art === 'da' && liste && <Abbruchgruende zaehler={klassen.wert} laeufe={liste.length} />}
         {klassen.art === 'vorschauVerborgen' && <AbbruchgruendeVerborgen />}
-        {/* Nur mit Run-Recht (AK 7): Die Läufe sind da, wo das Recht besteht; in der Vorschau ohne
-            Recht des Admins steht die Platte mit dem Hinweis (E16). */}
-        {projectId !== null && (liste !== null || nacharbeit.art === 'vorschauVerborgen') && (
-          <NacharbeitPlatte nacharbeit={nacharbeit} onOeffnen={(nummer) => void oeffnen(projectId, nummer)} />
-        )}
         {/* Nur mit Run-Recht und gelungenem Abruf (Plan #1905, E13): Ein Fehler blendet nur diese Platte aus. */}
         {liste && modelle.art === 'da' && <ModellePlatte daten={modelle.wert} />}
       </Box>

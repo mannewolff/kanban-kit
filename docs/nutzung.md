@@ -441,10 +441,10 @@ Von oben nach unten führt er:
    [Verbrauch (Leitstand)](#verbrauch-leitstand).
 4. **Herkunft** — eine Zeile zum jüngsten Run: ob er eingeliefert oder im Browser hochgeladen
    wurde, dazu der Name des Tokens, die Zahl der Vorgänge und die der ungedeuteten Zeilen.
-5. **Rumpf** — sieben Platten: **„Letzter Run · ‹Art›“** mit seinen Vorgängen (die Kartennummer
+5. **Rumpf** — sechs Platten: **„Letzter Run · ‹Art›“** mit seinen Vorgängen (die Kartennummer
    öffnet die Karte zum Lesen), **„Durchsatz“** mit den abgeschlossenen Karten je Woche und rechts
-   daneben **„Implementierungszeit“** mit dem Mittelwert je Woche, **„Abbruchgründe“** mit den Fehlerklassen über die aufbewahrten Runs, **„Nacharbeit“**
-   und darunter **„Modelle“** (beide siehe unten) und **„Auslieferung“** mit vier Kennzahlen zur Auslieferung an die Nutzer; sie steht
+   daneben **„Implementierungszeit“** mit dem Mittelwert je Woche, **„Abbruchgründe“** mit den Fehlerklassen über die aufbewahrten Runs,
+   darunter **„Modelle“** (siehe unten) und **„Auslieferung“** mit vier Kennzahlen zur Auslieferung an die Nutzer; sie steht
    in voller Breite ganz unten, unter „Fluss“ (siehe
    [Platte Auslieferung](#platte-auslieferung)). Bei einem nicht angelaufenen Run trägt die Platte „Letzter Run“ ebenfalls die
    braune LED und „nicht angelaufen — ‹Grund›“. Aus einer gleichzeitigen Nacht tragen die Vorgänge
@@ -463,29 +463,8 @@ decken sich nicht mit der Woche des Umschalters** im [Verbrauch](#verbrauch-leit
 Tagesgrenze 12:00 hängt — der letzte Balken kann darum vom Wert der Kachel „Implementierungszeit“
 unter „Woche“ abweichen.
 
-**Die Platte „Nacharbeit“** zeigt, ob die Arbeit des Runners Nacharbeit erzeugt und wo. Sie zählt
-zwei Signale: Ein Arbeitspaket geht in einem Run aus In Progress zurück nach Ready oder Backlog
-(**„Pakete zurückgezogen“**), oder der Run hängt an einen Fachplan oder Plan das Halt-Label
-`kit:clarify` bzw. `run:waiting` — in deutscher Projektsprache `kit:klaeren` bzw. `lauf:wartet`
-(**„Dokumente angehalten“**). Es zählt nur, was ein Run des Runners tut, unabhängig von der Uhrzeit,
-also auch eine tagsüber über „Kette starten“ gestartete Kette; was du selbst an denselben Karten
-bewegst oder an Labels setzt und abnimmst, ändert keine Zahl. Jede Zeile zeigt eine Quote wie
-„2 von 14“: Die Bezugszahl sind die Karten, die die Runs **bearbeitet** haben — Pakete, die ein Run
-nach In Progress gezogen hat, und Fachpläne oder Pläne, an denen er einen Schritt ausgeführt hat;
-jede Karte zählt höchstens einmal. Der Kopf nennt den Zeitraum, „letzte 12 Wochen“ oder „seit
-‹Datum›“, wenn die Daten später beginnen. Darunter steht der Verlauf über dieselben zwölf
-Wochenfenster wie „Durchsatz“, je Woche ein Balken für Pakete und einer für Dokumente. Eine Woche hat
-einen von drei Zuständen: einen Balken mit der Quote (auch 0 %), eine gestrichelte Grundlinie (Daten
-vorhanden, aber keine bearbeitete Karte der Gruppe) oder eine leere Woche mit „keine Daten“ beim
-Überfahren. Ein Klick auf eine Quote öffnet die Kartenliste mit der Anzahl je Karte („#1712 · 2×
-zurückgezogen“); die Kartennummer öffnet die Karte zum Lesen. **Grenzen der Zählung:** Halt-Labels
-werden erst seit dem Einspielen der Version erfasst, die die Platte mitbringt — davor zeigt die
-Dokument-Zeile „keine Daten“. Den Laufstand-Kommentar einer Karte schreibt jeder Run neu, er bezeugt
-darum nur den letzten Schreiber; frühere Runs zählen über ihre übrigen Spuren. Ein Rückzug zählt nur,
-wenn der Status der Karte vor der Bewegung bekannt ist.
-
 **Die Platte „Modelle“** vergleicht, was die Modelle des Runners je Stufe der Kette kosten, wie
-lange sie rechnen und wie oft ihre Arbeit ohne Nacharbeit durchgeht. Für jede Stufe — Plan,
+lange sie rechnen und wie oft ihre Arbeit ohne Rückzug oder Halt durchgeht. Für jede Stufe — Plan,
 Prüfung, Arbeitspakete, Abdeckung, Umsetzung — steht eine Tabelle mit einer Zeile je Modell und, wo
 gemeldet, je Denktiefe („claude-opus-5-5 · mittel“); der Modellname bleibt, wie der Runner ihn
 meldet. Jede Zeile nennt die Zahl der Vorgänge, den **Median** der Kosten und der Modellzeit je
@@ -493,9 +472,11 @@ Vorgang und die Erfolgsquote („4 von 5 erfolgreich“); beim Überfahren, mit 
 Antippen von „erfolgreich“ erklärt die Platte, was das in der Stufe heißt. **Zählregeln:** Es zählen
 nur unbeaufsichtigte Vorgänge aus Runs des Runners, die ihr Ende gemeldet haben, und nur an Karten
 dieses Boards; ein Vorgang ist ein einzelner Versuch an einer Karte in einer Stufe, in der Prüfung
-je Prüfer einer. Erfolgreich ist ein gelungener Vorgang, gegen den bis zum Ende seines Runs keine
-Nacharbeit im Sinne der Platte „Nacharbeit“ entstand. Bezugszeitraum sind dieselben **zwölf
-Wochen**; der Kopf nennt sie oder „seit ‹Datum›“, wenn die Daten mit gemeldetem Modell später
+je Prüfer einer. Erfolgreich ist ein gelungener Vorgang, gegen den bis zum Ende seines Runs nichts zurücklief: In
+der Umsetzung zog der Run das Paket nicht aus In Progress zurück nach Ready oder Backlog, in den
+übrigen Stufen hängte er an kein Dokument, das der Vorgang geschrieben hat, das Halt-Label
+`kit:clarify` bzw. `run:waiting` — in deutscher Projektsprache `kit:klaeren` bzw. `lauf:wartet`. Bezugszeitraum sind die **zwölf
+Wochenfenster** von „Durchsatz“; der Kopf nennt sie oder „seit ‹Datum›“, wenn die Daten mit gemeldetem Modell später
 beginnen, und die Zahl der Vorgänge ohne Modellangabe, die nicht gezählt sind. Unter der
 **Mindestzahl von fünf** Vorgängen steht „zu wenig Daten“ statt der Quote. Fehlt einem Teil der
 Vorgänge die Kosten- oder Zeitangabe, steht die Teilmenge daneben („aus 9 von 12“), fehlt sie allen,
@@ -586,7 +567,7 @@ derselben Veröffentlichung ändert nichts. Der Leitstand zeigt diese Messungen 
 frühere Platte „Codeanalyse“ ist vorerst entfallen, die gesammelten Daten bleiben erhalten.
 
 **Was das Recht entscheidet:** das Band des jüngsten Runs, die Run-Kachel, Verbrauch, „Letzter Run“,
-„Abbruchgründe“, „Nacharbeit“ und „Modelle“ sieht nur, wer auch die [Runs](#nachtlauf) sehen darf — der **Owner** des
+„Abbruchgründe“ und „Modelle“ sieht nur, wer auch die [Runs](#nachtlauf) sehen darf — der **Owner** des
 Projekts und **Plattform-Admins**, sofern das Projekt am
 [Plattform-Leitstand](#plattform-leitstand) teilnimmt. Ohne dieses Recht entfallen sie still; die
 Board-Kennzahlen, „Durchsatz“, „Implementierungszeit“, „Fluss“ und „Auslieferung“

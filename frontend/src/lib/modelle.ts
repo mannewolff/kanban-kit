@@ -13,7 +13,7 @@ type Texte = Woerterbuch['LEITSTAND']
 /** Formatiert einen Zeitpunkt als Datum der Oberflächensprache. */
 type Datum = (iso: string) => string
 
-/** Der Bezugszeitraum der Platte — dieselben Wochenfenster wie bei „Nacharbeit“ (AK 7). */
+/** Der Bezugszeitraum der Platte: die zwölf Wochenfenster (AK 7). */
 const WOCHEN = 12
 
 /**

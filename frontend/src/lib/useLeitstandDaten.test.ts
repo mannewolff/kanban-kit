@@ -4,14 +4,14 @@ import { boardsApi, type Board } from '../api/boards'
 import { ApiError } from '../api/client'
 import { dashboardApi, type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
 import { epicsApi, type Epic } from '../api/epics'
-import { nightRunsApi, type NightRunModels, type NightRunRework, type NightRunView } from '../api/nightRuns'
+import { nightRunsApi, type NightRunModels, type NightRunView } from '../api/nightRuns'
 import { publishOrdersApi, type PublishOrder } from '../api/publishOrders'
 import { useLeitstandDaten } from './useLeitstandDaten'
 
 vi.mock('../api/boards', () => ({ boardsApi: { get: vi.fn() } }))
 vi.mock('../api/dashboard', () => ({ dashboardApi: { get: vi.fn(), flow: vi.fn(), delivery: vi.fn() } }))
 vi.mock('../api/epics', () => ({ epicsApi: { list: vi.fn() } }))
-vi.mock('../api/nightRuns', () => ({ nightRunsApi: { list: vi.fn(), errorClassCounts: vi.fn(), rework: vi.fn(), models: vi.fn() } }))
+vi.mock('../api/nightRuns', () => ({ nightRunsApi: { list: vi.fn(), errorClassCounts: vi.fn(), models: vi.fn() } }))
 vi.mock('../api/publishOrders', () => ({ publishOrdersApi: { listByBoard: vi.fn() } }))
 
 const m = {
@@ -22,7 +22,6 @@ const m = {
   epics: epicsApi.list as ReturnType<typeof vi.fn>,
   laeufe: nightRunsApi.list as ReturnType<typeof vi.fn>,
   klassen: nightRunsApi.errorClassCounts as ReturnType<typeof vi.fn>,
-  nacharbeit: nightRunsApi.rework as ReturnType<typeof vi.fn>,
   modelle: nightRunsApi.models as ReturnType<typeof vi.fn>,
   veroeffentlichung: publishOrdersApi.listByBoard as ReturnType<typeof vi.fn>,
 }
@@ -99,14 +98,6 @@ const lauf = (id: number, startedAt: string): NightRunView => ({
   items: [],
 })
 
-const nacharbeit = (): NightRunRework => ({
-  dataSince: '2026-07-01T22:00:00Z',
-  runsInPeriod: true,
-  packages: { dataSince: '2026-07-01T22:00:00Z', affected: 2, processed: 14, cards: [] },
-  documents: { dataSince: '2026-07-01T22:00:00Z', affected: 1, processed: 6, cards: [] },
-  weeks: [],
-})
-
 const modelle = (): NightRunModels => ({
   dataSince: '2026-08-01T22:00:00Z',
   lastTwelveWeeks: true,
@@ -154,7 +145,6 @@ beforeEach(() => {
   m.epics.mockResolvedValue([epic(1, 'Nachtlauf-Auswertung')])
   m.laeufe.mockResolvedValue([lauf(1, '2026-09-10T21:00:00Z'), lauf(3, '2026-09-14T21:10:00Z')])
   m.klassen.mockResolvedValue({ CHECKS_RED: 11 })
-  m.nacharbeit.mockResolvedValue(nacharbeit())
   m.modelle.mockResolvedValue(modelle())
   m.veroeffentlichung.mockResolvedValue([auftrag()])
 })
@@ -186,7 +176,6 @@ describe('useLeitstandDaten — Board-ID', () => {
     expect(m.kpis).not.toHaveBeenCalled()
     expect(m.epics).not.toHaveBeenCalled()
     expect(m.laeufe).not.toHaveBeenCalled()
-    expect(m.nacharbeit).not.toHaveBeenCalled()
     expect(m.modelle).not.toHaveBeenCalled()
     expect(m.fluss).not.toHaveBeenCalled()
     expect(m.auslieferung).not.toHaveBeenCalled()
@@ -279,34 +268,6 @@ describe('useLeitstandDaten — Läufe am Projekt des Boards', () => {
   })
 })
 
-describe('useLeitstandDaten — Nacharbeit (Issue #1760)', () => {
-  it('lädt die Nacharbeit zum Board, ohne auf das Projekt zu warten', async () => {
-    const erstes = offen<Board>()
-    m.board.mockReturnValue(erstes.versprechen)
-    const { result } = renderHook(() => useLeitstandDaten('7'))
-    expect(result.current.nacharbeit).toEqual({ art: 'laedt' })
-    expect(m.nacharbeit).toHaveBeenCalledWith(7)
-    await waitFor(() => expect(result.current.nacharbeit).toEqual({ art: 'da', wert: nacharbeit() }))
-  })
-
-  it('lädt zu einer neuen Board-ID die Nacharbeit neu', async () => {
-    const { result, rerender } = renderHook((boardId: string) => useLeitstandDaten(boardId), { initialProps: '7' })
-    await waitFor(() => expect(result.current.nacharbeit.art).toBe('da'))
-    rerender('8')
-    expect(m.nacharbeit).toHaveBeenLastCalledWith(8)
-  })
-
-  it.each([
-    ['403 als „ohne Recht"', new ApiError(403, 'Forbidden'), { art: 'ohneRecht' }],
-    ['404 ohne Sonderregel als Fehler', new ApiError(404, 'Not Found'), { art: 'fehler' }],
-    ['einen anderen Fehler als Fehler', new Error('Netz'), { art: 'fehler' }],
-  ])('deutet %s', async (_name, fehler, erwartet) => {
-    m.nacharbeit.mockRejectedValue(fehler)
-    const { result } = renderHook(() => useLeitstandDaten('7'))
-    await waitFor(() => expect(result.current.nacharbeit).toEqual(erwartet))
-  })
-})
-
 describe('useLeitstandDaten — Modelle (Issue #1949)', () => {
   it('lädt den Modellvergleich zum Board, ohne auf das Projekt zu warten', async () => {
     const erstes = offen<Board>()
@@ -326,12 +287,13 @@ describe('useLeitstandDaten — Modelle (Issue #1949)', () => {
 
   it.each([
     ['403 als „ohne Recht"', new ApiError(403, 'Forbidden'), { art: 'ohneRecht' }],
+    ['404 ohne Sonderregel als Fehler', new ApiError(404, 'Not Found'), { art: 'fehler' }],
     ['einen anderen Fehler als Fehler', new Error('Netz'), { art: 'fehler' }],
-  ])('deutet %s, ohne die Nacharbeit zu berühren', async (_name, fehler, erwartet) => {
+  ])('deutet %s, ohne die Kennzahlen zu berühren', async (_name, fehler, erwartet) => {
     m.modelle.mockRejectedValue(fehler)
     const { result } = renderHook(() => useLeitstandDaten('7'))
     await waitFor(() => expect(result.current.modelle).toEqual(erwartet))
-    expect(result.current.nacharbeit).toEqual({ art: 'da', wert: nacharbeit() })
+    await waitFor(() => expect(result.current.kpis).toEqual({ art: 'da', wert: kpis() }))
   })
 })
 
@@ -401,14 +363,12 @@ describe('useLeitstandDaten — Fehler', () => {
 describe('useLeitstandDaten — Ansicht als XY (Issue #1928, Plan #1914 E16)', () => {
   const verborgen = () => new ApiError(403, 'Forbidden', undefined, undefined, 'vorschau-verborgen')
 
-  it('deutet 403 vorschau-verborgen bei Läufen, Fehlerklassen und Nacharbeit als „vorschauVerborgen“', async () => {
+  it('deutet 403 vorschau-verborgen bei Läufen und Fehlerklassen als „vorschauVerborgen“', async () => {
     m.laeufe.mockRejectedValue(verborgen())
     m.klassen.mockRejectedValue(verborgen())
-    m.nacharbeit.mockRejectedValue(verborgen())
     const { result } = renderHook(() => useLeitstandDaten('7'))
     await waitFor(() => expect(result.current.laeufeVerborgen).toBe(true))
     await waitFor(() => expect(result.current.klassen).toEqual({ art: 'vorschauVerborgen' }))
-    await waitFor(() => expect(result.current.nacharbeit).toEqual({ art: 'vorschauVerborgen' }))
     expect(result.current.liste).toBeNull()
     expect(result.current.juengster).toBeNull()
     // Was der Admin selbst sehen darf, bleibt.
@@ -418,10 +378,8 @@ describe('useLeitstandDaten — Ansicht als XY (Issue #1928, Plan #1914 E16)', (
   it('anderer 403 behält das bisherige Verhalten: still „ohne Recht“, kein Hinweis', async () => {
     m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden', undefined, undefined, 'vorschau-nur-lesend'))
     m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
-    m.nacharbeit.mockRejectedValue(new ApiError(403, 'Forbidden'))
     const { result } = renderHook(() => useLeitstandDaten('7'))
     await waitFor(() => expect(result.current.klassen).toEqual({ art: 'ohneRecht' }))
-    await waitFor(() => expect(result.current.nacharbeit).toEqual({ art: 'ohneRecht' }))
     await waitFor(() => expect(m.laeufe).toHaveBeenCalled())
     expect(result.current.laeufeVerborgen).toBe(false)
     expect(result.current.liste).toBeNull()

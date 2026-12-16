@@ -7,7 +7,7 @@ import { cardsApi, type Card } from '../api/cards'
 import { ApiError } from '../api/client'
 import { dashboardApi, type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
 import { epicsApi, type Epic } from '../api/epics'
-import { nightRunsApi, type NightRunItemView, type NightRunModels, type NightRunRework, type NightRunView } from '../api/nightRuns'
+import { nightRunsApi, type NightRunItemView, type NightRunModels, type NightRunView } from '../api/nightRuns'
 import { projectsApi } from '../api/projects'
 import { publishOrdersApi, type PublishOrder } from '../api/publishOrders'
 import { nightRunUsageApi, type VerbrauchGesamt, type VerbrauchKennzahlen, type VerbrauchZeitraum } from '../api/nightRunUsage'
@@ -21,7 +21,7 @@ vi.mock('../api/cards', () => ({ cardsApi: { byNumber: vi.fn() } }))
 vi.mock('../api/dashboard', () => ({ dashboardApi: { get: vi.fn(), implementationTime: vi.fn(), flow: vi.fn(), delivery: vi.fn() } }))
 vi.mock('../api/epics', () => ({ epicsApi: { list: vi.fn() } }))
 vi.mock('../api/projects', () => ({ projectsApi: { list: vi.fn() } }))
-vi.mock('../api/nightRuns', () => ({ nightRunsApi: { list: vi.fn(), errorClassCounts: vi.fn(), rework: vi.fn(), models: vi.fn() } }))
+vi.mock('../api/nightRuns', () => ({ nightRunsApi: { list: vi.fn(), errorClassCounts: vi.fn(), models: vi.fn() } }))
 vi.mock('../api/publishOrders', () => ({ publishOrdersApi: { listByBoard: vi.fn(), confirm: vi.fn() } }))
 vi.mock('../api/nightRunUsage', async (original) => ({
   ...(await original<typeof import('../api/nightRunUsage')>()),
@@ -55,7 +55,6 @@ const m = {
   epics: epicsApi.list as ReturnType<typeof vi.fn>,
   laeufe: nightRunsApi.list as ReturnType<typeof vi.fn>,
   klassen: nightRunsApi.errorClassCounts as ReturnType<typeof vi.fn>,
-  nacharbeit: nightRunsApi.rework as ReturnType<typeof vi.fn>,
   modelle: nightRunsApi.models as ReturnType<typeof vi.fn>,
   karteNachNummer: cardsApi.byNumber as ReturnType<typeof vi.fn>,
   veroeffentlichung: publishOrdersApi.listByBoard as ReturnType<typeof vi.fn>,
@@ -242,15 +241,6 @@ const lebenszeit = (): VerbrauchGesamt => ({
   brakes: { count: 0, withoutTimeCount: 0, savedMs: 0 },
 })
 
-/** Die Antwort der Platte „Nacharbeit“ (Issue #1760); der Verlauf ist in `NacharbeitPlatte.test.tsx` geprüft. */
-const nacharbeit = (): NightRunRework => ({
-  dataSince: '2026-07-01T22:00:00Z',
-  runsInPeriod: true,
-  packages: { dataSince: '2026-07-01T22:00:00Z', affected: 1, processed: 14, cards: [{ number: 1712, title: 'Endpunkt bereitstellen', count: 2 }] },
-  documents: { dataSince: '2026-07-01T22:00:00Z', affected: 0, processed: 6, cards: [] },
-  weeks: [],
-})
-
 /** Die Antwort der Platte „Modelle“ (Issue #1949); die Tabellen sind in `ModellePlatte.test.tsx` geprüft. */
 const modelle = (): NightRunModels => ({
   dataSince: '2026-07-01T22:00:00Z',
@@ -343,7 +333,6 @@ beforeEach(() => {
     exceedDate: '2026-10-25',
     coverage: 'COMPLETE',
   })
-  m.nacharbeit.mockResolvedValue(nacharbeit())
   m.modelle.mockResolvedValue(modelle())
   m.fluss.mockResolvedValue(fluss())
   m.auslieferung.mockResolvedValue(auslieferung())
@@ -811,11 +800,11 @@ describe('LeitstandPage — Platten des Rumpfs', () => {
 })
 
 describe('LeitstandPage — Modelle (Issue #1949)', () => {
-  it('zeigt die Platte in der rechten Spalte unter „Nacharbeit“', async () => {
+  it('zeigt die Platte in der rechten Spalte unter „Abbruchgründe“', async () => {
     renderPage()
     const platte = await screen.findByRole('region', { name: 'Modelle' })
-    const nacharbeitPlatte = screen.getByRole('region', { name: 'Nacharbeit' })
-    expect(nacharbeitPlatte.compareDocumentPosition(platte) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const gruende = screen.getByRole('region', { name: 'Abbruchgründe' })
+    expect(gruende.compareDocumentPosition(platte) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(platte).getByRole('table', { name: 'Prüfung' })).toHaveTextContent('zu wenig Daten')
     expect(m.modelle).toHaveBeenCalledWith(1)
   })
@@ -824,7 +813,6 @@ describe('LeitstandPage — Modelle (Issue #1949)', () => {
     // Angenommen ein Mitglied des Projekts darf die Läufe nicht sehen
     m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden'))
     m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
-    m.nacharbeit.mockRejectedValue(new ApiError(403, 'Forbidden'))
     m.modelle.mockRejectedValue(new ApiError(403, 'Forbidden'))
 
     // Wenn es den Leitstand öffnet
@@ -852,7 +840,7 @@ describe('LeitstandPage — Modelle (Issue #1949)', () => {
   it('blendet bei einem Fehler des Abrufs nur die eigene Platte aus', async () => {
     m.modelle.mockRejectedValue(new ApiError(500, 'Kaputt'))
     renderPage()
-    expect(await screen.findByRole('region', { name: 'Nacharbeit' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Abbruchgründe' })).toBeInTheDocument()
     await waitFor(() => expect(m.modelle).toHaveBeenCalled())
     expect(screen.queryByRole('region', { name: 'Modelle' })).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Abbruchgründe' })).toBeInTheDocument()
@@ -860,65 +848,24 @@ describe('LeitstandPage — Modelle (Issue #1949)', () => {
   })
 })
 
-describe('LeitstandPage — Nacharbeit (Issue #1760)', () => {
-  it('zeigt die Platte in der rechten Spalte zwischen „Abbruchgründe“ und „Modelle“', async () => {
+describe('LeitstandPage — ohne Nacharbeit (Issue #2453)', () => {
+  it('zeigt keine Platte „Nacharbeit“ mehr; auf „Abbruchgründe“ folgt direkt „Modelle“ mit unveränderter Quote', async () => {
+    m.modelle.mockResolvedValue({
+      ...modelle(),
+      stages: modelle().stages.map((s) =>
+        s.stage === 'UMSETZUNG'
+          ? { ...s, rows: [{ model: 'gpt-astra', effort: null, attempts: 12, succeeded: 9, enoughData: true, costMedianUsd: 1.25, costFrom: 12, modelTimeMedianMs: 30_000, modelTimeFrom: 12, packageDurationMedianMs: null, packageDurationFrom: 0, packages: 0 }] }
+          : s,
+      ),
+    })
     renderPage()
-    const nacharbeitPlatte = await screen.findByRole('region', { name: 'Nacharbeit' })
+    const modellePlatte = await screen.findByRole('region', { name: 'Modelle' })
     const gruende = screen.getByRole('region', { name: 'Abbruchgründe' })
-    expect(gruende.compareDocumentPosition(nacharbeitPlatte) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(nacharbeitPlatte.compareDocumentPosition(await screen.findByRole('region', { name: 'Modelle' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(nacharbeitPlatte).toHaveTextContent('1 von 14')
-    expect(m.nacharbeit).toHaveBeenCalledWith(1)
-  })
-
-  it('Szenario: Ohne Recht auf die Runs', async () => {
-    m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden'))
-    m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
-    m.nacharbeit.mockRejectedValue(new ApiError(403, 'Forbidden'))
-    renderPage()
-    expect(await screen.findByRole('region', { name: 'Durchsatz' })).toBeInTheDocument()
-    await waitFor(() => expect(m.nacharbeit).toHaveBeenCalled())
+    const rechts = within(screen.getByTestId('leitstand-rumpf')).getAllByRole('region').slice(-2)
+    expect(rechts).toEqual([gruende, modellePlatte])
+    expect(within(modellePlatte).getByRole('table', { name: 'Umsetzung' })).toHaveTextContent('9 von 12 erfolgreich')
     expect(screen.queryByRole('region', { name: 'Nacharbeit' })).not.toBeInTheDocument()
-    expect(screen.getByRole('article', { name: 'Durchlaufzeit' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: /^Implementierungszeit/ })).toBeInTheDocument()
-    expect(await screen.findByRole('region', { name: 'Fluss' })).toBeInTheDocument()
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  })
-
-  it('zeigt die Platte ohne die Läufe nicht, auch wenn die Nacharbeit da ist', async () => {
-    m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden'))
-    renderPage()
-    expect(await screen.findByRole('region', { name: 'Durchsatz' })).toBeInTheDocument()
-    await waitFor(() => expect(m.laeufe).toHaveBeenCalled())
-    expect(screen.queryByRole('region', { name: 'Nacharbeit' })).not.toBeInTheDocument()
-  })
-
-  it('lässt die Platte bei einem Fehler der Nacharbeit still weg und zeigt „Abbruchgründe“ weiter', async () => {
-    m.nacharbeit.mockRejectedValue(new ApiError(500, 'Kaputt'))
-    renderPage()
-    expect(await screen.findByRole('region', { name: 'Abbruchgründe' })).toBeInTheDocument()
-    await waitFor(() => expect(m.nacharbeit).toHaveBeenCalled())
-    expect(screen.queryByRole('region', { name: 'Nacharbeit' })).not.toBeInTheDocument()
-  })
-
-  it('öffnet die Karte über ihre Nummer wie „Letzter Run“, nur zum Lesen', async () => {
-    m.karteNachNummer.mockResolvedValue(karte('Endpunkt im Detail'))
-    renderPage()
-    const nacharbeitPlatte = await screen.findByRole('region', { name: 'Nacharbeit' })
-    fireEvent.click(within(nacharbeitPlatte).getByRole('button', { name: 'Pakete zurückgezogen: 1 von 14 — Karten zeigen' }))
-    fireEvent.click(within(nacharbeitPlatte).getByRole('button', { name: 'Karte #1712 öffnen: Endpunkt bereitstellen' }))
-    expect(await screen.findByTestId('karten-detail')).toHaveTextContent('Endpunkt im Detail')
-    expect(screen.getByTestId('karten-detail')).toHaveAttribute('data-can-edit', 'false')
-    expect(m.karteNachNummer).toHaveBeenCalledWith(5, 1712)
-  })
-
-  it('meldet eine nicht gefundene Karte wie „Letzter Run“ als Warnung', async () => {
-    m.karteNachNummer.mockRejectedValue(new ApiError(404, 'Not Found'))
-    renderPage()
-    const nacharbeitPlatte = await screen.findByRole('region', { name: 'Nacharbeit' })
-    fireEvent.click(within(nacharbeitPlatte).getByRole('button', { name: 'Pakete zurückgezogen: 1 von 14 — Karten zeigen' }))
-    fireEvent.click(within(nacharbeitPlatte).getByRole('button', { name: 'Karte #1712 öffnen: Endpunkt bereitstellen' }))
-    await waitFor(() => expect(mNotify).toHaveBeenCalledWith('Karte #1712 nicht gefunden — gelöscht oder kein Zugriff.', 'warning'))
+    expect(screen.queryByText('Nacharbeit')).not.toBeInTheDocument()
   })
 })
 
@@ -930,22 +877,19 @@ describe('LeitstandPage — Ansicht als XY (Issue #1928, Plan #1914 E16)', () =>
     auth.vorschau = null
   })
 
-  it('zeigt bei vorschau-verborgen den Hinweis statt der Lauf-Bereiche und an „Abbruchgründe“ und „Nacharbeit“', async () => {
+  it('zeigt bei vorschau-verborgen den Hinweis statt der Lauf-Bereiche und an „Abbruchgründe“', async () => {
     auth.vorschau = { kennung: 'vk-1', zielName: 'Grace', adminName: 'Ada', laeuftAbAm: '2026-10-27T10:30:00Z' }
     m.laeufe.mockRejectedValue(verborgen())
     m.klassen.mockRejectedValue(verborgen())
-    m.nacharbeit.mockRejectedValue(verborgen())
     renderPage()
-    const nacharbeitPlatte = await screen.findByRole('region', { name: 'Nacharbeit' })
-    expect(within(nacharbeitPlatte).getByRole('note')).toHaveTextContent(HINWEIS)
-    expect(within(screen.getByRole('region', { name: 'Abbruchgründe' })).getByRole('note')).toHaveTextContent(HINWEIS)
+    const gruende = await screen.findByRole('region', { name: 'Abbruchgründe' })
+    expect(within(gruende).getByRole('note')).toHaveTextContent(HINWEIS)
     // Laufband, Nachtlauf-Kachel, Verbrauch und Letzter Run stehen nicht da, an ihrer Stelle ein Hinweis.
-    expect(screen.getAllByRole('note')).toHaveLength(3)
+    expect(screen.getAllByRole('note')).toHaveLength(2)
     expect(screen.queryByRole('region', { name: 'Jüngster Run' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: /Letzter Run/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('article', { name: 'Run · grün' })).not.toBeInTheDocument()
     expect(m.verbrauch).not.toHaveBeenCalled()
-    expect(nacharbeitPlatte).not.toHaveTextContent('von 14')
     // Was der Admin selbst sehen darf, bleibt.
     expect(screen.getByRole('article', { name: 'Durchlaufzeit' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -955,12 +899,10 @@ describe('LeitstandPage — Ansicht als XY (Issue #1928, Plan #1914 E16)', () =>
     auth.vorschau = { kennung: 'vk-1', zielName: 'Grace', adminName: 'Ada', laeuftAbAm: '2026-10-27T10:30:00Z' }
     m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden'))
     m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
-    m.nacharbeit.mockRejectedValue(new ApiError(403, 'Forbidden'))
     renderPage()
     expect(await screen.findByRole('region', { name: 'Durchsatz' })).toBeInTheDocument()
-    await waitFor(() => expect(m.nacharbeit).toHaveBeenCalled())
+    await waitFor(() => expect(m.klassen).toHaveBeenCalled())
     expect(screen.queryByRole('note')).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Nacharbeit' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Abbruchgründe' })).not.toBeInTheDocument()
   })
 })
@@ -986,7 +928,6 @@ describe('LeitstandPage — Fluss (Issue #1778)', () => {
   it('zeigt „Fluss“ auch ohne Recht auf die Runs (AK 10)', async () => {
     m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden'))
     m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
-    m.nacharbeit.mockRejectedValue(new ApiError(403, 'Forbidden'))
     renderPage()
     expect(await screen.findByRole('region', { name: 'Fluss' })).toBeInTheDocument()
   })
@@ -1026,7 +967,6 @@ describe('LeitstandPage — Auslieferung (Issue #1836)', () => {
   it('zeigt die Platte auch ohne Recht auf die Runs (AK 16)', async () => {
     m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden'))
     m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
-    m.nacharbeit.mockRejectedValue(new ApiError(403, 'Forbidden'))
     renderPage()
     expect(await screen.findByRole('region', { name: 'Auslieferung' })).toBeInTheDocument()
   })

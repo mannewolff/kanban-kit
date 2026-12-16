@@ -56,7 +56,6 @@ hängt, gehört deshalb nicht in die Tabelle, sondern unter [Sonderregeln](#sond
 | **Auswertung der Läufe lesen** — Plattform-Admin auch ohne OWNER, aber nur bei Teilnahme am Plattform-Leitstand | `NIGHT_RUN_READ` | – | – | – | – | ✓ |
 | Übersicht „Heute Nacht“ und Morgenkachel „Veröffentlichung vorbereitet“ auf der Runner-Seite sehen — dieselbe Regel wie die Auswertung der Läufe | `NIGHT_RUN_READ` | – | – | – | – | ✓ |
 | Bereich „Runner jetzt“ auf der Runner-Seite sehen — dieselbe Regel wie die Auswertung der Läufe | `NIGHT_RUN_READ` | – | – | – | – | ✓ |
-| Platte „Nacharbeit“ im Board-Leitstand sehen (`GET /api/boards/{boardId}/night-run-rework`, `requireNightRunAccess`) — dieselbe Regel wie die Auswertung der Läufe | `NIGHT_RUN_READ` | – | – | – | – | ✓ |
 | Platte „Auslieferung“ im Board-Leitstand lesen (`GET /api/boards/{boardId}/dashboard/delivery`, `requireMembership`) — geprüft wird die Projektmitgliedschaft wie beim übrigen Leitstand, also jede Rolle, die das Board lesen darf; zeigt die Daten des ganzen Projekts | `BOARD_READ` | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Jüngste Vorschau und Veröffentlichung eines Projekts mit Adresse lesen (`GET /api/projects/{projectId}/auslieferung/zuletzt`, `requireMembership`) — geprüft wird die Projektmitgliedschaft wie bei der Platte „Auslieferung“ | `BOARD_READ` | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Ort und Stand eines Boards in GitLab lesen (`GET /api/projects/{id}/fremdboard/stand`, `requireMembership`) — geprüft wird die Projektmitgliedschaft | `BOARD_READ` | ✓ | ✓ | ✓ | ✓ | ✓ |

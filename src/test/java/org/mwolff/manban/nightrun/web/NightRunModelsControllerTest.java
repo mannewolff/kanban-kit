@@ -35,9 +35,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
- * Der Endpunkt der Platte „Modelle“ (Issue #1947, Plan #1905 E13), Service gemockt — Muster {@code
- * NightRunReworkControllerTest} mit standalone MockMvc. 403 und 404 liefert der Service über {@code
- * requireProjectId} und {@code requireNightRunAccess}.
+ * Der Endpunkt der Platte „Modelle“ (Issue #1947, Plan #1905 E13), Service gemockt — standalone
+ * MockMvc. 403 und 404 liefert der Service über {@code requireProjectId} und {@code
+ * requireNightRunAccess}.
  */
 class NightRunModelsControllerTest {
 
