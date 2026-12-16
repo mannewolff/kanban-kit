@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { boardsApi, type Board } from '../api/boards'
 import { ApiError, istVorschauVerborgen } from '../api/client'
-import { dashboardApi, type AgingWip, type BoardDashboardKpis, type BoardFlow, type CodeAnalysisView, type DeliveryView } from '../api/dashboard'
+import { dashboardApi, type AgingWip, type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
 import { epicsApi, type Epic } from '../api/epics'
 import { nightRunsApi, type NightRunErrorClassCounts, type NightRunModels, type NightRunRework, type NightRunView } from '../api/nightRuns'
 import { publishOrdersApi, type PublishOrder } from '../api/publishOrders'
@@ -79,8 +79,6 @@ export interface LeitstandDaten {
   alter: Laden<AgingWip>
   /** Die Platte „Auslieferung“ (Issue #1836) mit den Daten des ganzen Projekts; lädt sofort zum Board. */
   auslieferung: Laden<DeliveryView>
-  /** Die Platte „Codeanalyse“ (Issue #2278) mit den Daten des ganzen Projekts; lädt sofort zum Board. */
-  codeanalyse: Laden<CodeAnalysisView>
   /** Die Platte „Veröffentlichung“ (Issue #2326); für jedes Mitglied, lädt sofort zum Board. */
   veroeffentlichung: Laden<PublishOrder[]>
   /** Holt die Veröffentlichungsaufträge neu; die alten bleiben bis zur Antwort stehen. */
@@ -106,7 +104,7 @@ export interface LeitstandDaten {
  * Lädt die Daten des Leitstands zu einem Board und leitet die Sichtwerte ab (Issue #1053).
  *
  * Die Läufe, die Fehlerklassen und damit der Verbrauch hängen am Projekt des Boards und beginnen
- * erst, wenn das Board da ist; Nacharbeit, Modelle, Fluss, Alter, Auslieferung, Codeanalyse und Veröffentlichung hängen am Board selbst und laden sofort. Wer die
+ * erst, wenn das Board da ist; Nacharbeit, Modelle, Fluss, Alter, Auslieferung und Veröffentlichung hängen am Board selbst und laden sofort. Wer die
  * Läufe nicht sehen darf, bekommt vom Server 403 — das bleibt als `ohneRecht` still, und die Seite
  * lässt die Lauf-Bereiche weg. In der „Ansicht als XY“ antwortet er dort, wo XY sähe, was der Admin
  * nicht sehen darf, mit `403 vorschau-verborgen`; daraus wird `vorschauVerborgen`, und die Seite
@@ -122,7 +120,6 @@ export function useLeitstandDaten(boardId: string | undefined): LeitstandDaten {
   const fluss = useLadenWenn(gueltigeId, (bid) => dashboardApi.flow(bid), [gueltigeId])
   const alter = useLadenWenn(gueltigeId, (bid) => dashboardApi.aging(bid), [gueltigeId])
   const auslieferung = useLadenWenn(gueltigeId, (bid) => dashboardApi.delivery(bid), [gueltigeId])
-  const codeanalyse = useLadenWenn(gueltigeId, (bid) => dashboardApi.codeAnalysis(bid), [gueltigeId])
   const auftraege = useLadenWenn(gueltigeId, (bid) => publishOrdersApi.listByBoard(bid), [gueltigeId])
   // Das Ergebnis eines Neuladens gilt nur anstelle des Abrufs, zu dem es gehört (`statt`): Ein
   // Wechsel des Boards lädt neu und verwirft es damit, auch wenn es erst danach eintrifft.
@@ -147,5 +144,5 @@ export function useLeitstandDaten(boardId: string | undefined): LeitstandDaten {
 
   const laeufeVerborgen = laeufe.art === 'vorschauVerborgen'
 
-  return { validId: gueltigeId !== null, board, kpis, fluss, alter, auslieferung, codeanalyse, veroeffentlichung, veroeffentlichungNeuLaden, epics, klassen, nacharbeit, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe }
+  return { validId: gueltigeId !== null, board, kpis, fluss, alter, auslieferung, veroeffentlichung, veroeffentlichungNeuLaden, epics, klassen, nacharbeit, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe }
 }

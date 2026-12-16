@@ -2,14 +2,14 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { boardsApi, type Board } from '../api/boards'
 import { ApiError } from '../api/client'
-import { dashboardApi, type AgingWip, type BoardDashboardKpis, type BoardFlow, type CodeAnalysisView, type DeliveryView } from '../api/dashboard'
+import { dashboardApi, type AgingWip, type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
 import { epicsApi, type Epic } from '../api/epics'
 import { nightRunsApi, type NightRunModels, type NightRunRework, type NightRunView } from '../api/nightRuns'
 import { publishOrdersApi, type PublishOrder } from '../api/publishOrders'
 import { useLeitstandDaten } from './useLeitstandDaten'
 
 vi.mock('../api/boards', () => ({ boardsApi: { get: vi.fn() } }))
-vi.mock('../api/dashboard', () => ({ dashboardApi: { get: vi.fn(), flow: vi.fn(), aging: vi.fn(), delivery: vi.fn(), codeAnalysis: vi.fn() } }))
+vi.mock('../api/dashboard', () => ({ dashboardApi: { get: vi.fn(), flow: vi.fn(), aging: vi.fn(), delivery: vi.fn() } }))
 vi.mock('../api/epics', () => ({ epicsApi: { list: vi.fn() } }))
 vi.mock('../api/nightRuns', () => ({ nightRunsApi: { list: vi.fn(), errorClassCounts: vi.fn(), rework: vi.fn(), models: vi.fn() } }))
 vi.mock('../api/publishOrders', () => ({ publishOrdersApi: { listByBoard: vi.fn() } }))
@@ -20,7 +20,6 @@ const m = {
   fluss: dashboardApi.flow as ReturnType<typeof vi.fn>,
   alter: dashboardApi.aging as ReturnType<typeof vi.fn>,
   auslieferung: dashboardApi.delivery as ReturnType<typeof vi.fn>,
-  codeanalyse: dashboardApi.codeAnalysis as ReturnType<typeof vi.fn>,
   epics: epicsApi.list as ReturnType<typeof vi.fn>,
   laeufe: nightRunsApi.list as ReturnType<typeof vi.fn>,
   klassen: nightRunsApi.errorClassCounts as ReturnType<typeof vi.fn>,
@@ -73,22 +72,6 @@ const auslieferung = (): DeliveryView => ({
   timeToRestoreMedianSeconds: null,
   outageSince: null,
   weeks: [{ weekStart: '2026-10-10T12:00:00Z', successCount: 4, failureCount: 1 }],
-})
-
-const codeanalyse = (): CodeAnalysisView => ({
-  hasMeasurements: true,
-  dataSince: null,
-  weeks: [
-    {
-      weekStart: '2026-11-23T00:00:00Z',
-      countingMeasurements: 0,
-      cards: null,
-      before: null,
-      final: null,
-      reductionPercent: null,
-      notCounting: [{ reason: 'no-measurement', count: 1 }],
-    },
-  ],
 })
 
 const epic = (id: number, title: string): Epic => ({
@@ -180,7 +163,6 @@ beforeEach(() => {
   m.fluss.mockResolvedValue(fluss())
   m.alter.mockResolvedValue(alter())
   m.auslieferung.mockResolvedValue(auslieferung())
-  m.codeanalyse.mockResolvedValue(codeanalyse())
   m.epics.mockResolvedValue([epic(1, 'Nachtlauf-Auswertung')])
   m.laeufe.mockResolvedValue([lauf(1, '2026-09-10T21:00:00Z'), lauf(3, '2026-09-14T21:10:00Z')])
   m.klassen.mockResolvedValue({ CHECKS_RED: 11 })
@@ -221,7 +203,6 @@ describe('useLeitstandDaten — Board-ID', () => {
     expect(m.fluss).not.toHaveBeenCalled()
     expect(m.alter).not.toHaveBeenCalled()
     expect(m.auslieferung).not.toHaveBeenCalled()
-    expect(m.codeanalyse).not.toHaveBeenCalled()
     expect(m.veroeffentlichung).not.toHaveBeenCalled()
   })
 
@@ -509,34 +490,6 @@ describe('useLeitstandDaten — Auslieferung (Issue #1836)', () => {
   })
 })
 
-describe('useLeitstandDaten — Codeanalyse (Issue #2278)', () => {
-  it('lädt die Codeanalyse sofort mit der Board-ID, ohne auf das Projekt zu warten', async () => {
-    const erstes = offen<Board>()
-    m.board.mockReturnValue(erstes.versprechen)
-    const { result } = renderHook(() => useLeitstandDaten('7'))
-    expect(result.current.codeanalyse).toEqual({ art: 'laedt' })
-    expect(m.codeanalyse).toHaveBeenCalledWith(7)
-    await waitFor(() => expect(result.current.codeanalyse).toEqual({ art: 'da', wert: codeanalyse() }))
-  })
-
-  it('lädt zu einer neuen Board-ID die Codeanalyse neu', async () => {
-    const { result, rerender } = renderHook((boardId: string) => useLeitstandDaten(boardId), { initialProps: '7' })
-    await waitFor(() => expect(result.current.codeanalyse.art).toBe('da'))
-    rerender('8')
-    expect(m.codeanalyse).toHaveBeenLastCalledWith(8)
-  })
-
-  it.each([
-    ['403 als „ohne Recht"', new ApiError(403, 'Forbidden'), { art: 'ohneRecht' }],
-    ['einen anderen Fehler als Fehler', new Error('Netz'), { art: 'fehler' }],
-  ])('deutet %s und lässt die Auslieferung stehen', async (_name, fehler, erwartet) => {
-    m.codeanalyse.mockRejectedValue(fehler)
-    const { result } = renderHook(() => useLeitstandDaten('7'))
-    await waitFor(() => expect(result.current.codeanalyse).toEqual(erwartet))
-    await waitFor(() => expect(result.current.auslieferung).toEqual({ art: 'da', wert: auslieferung() }))
-  })
-})
-
 describe('useLeitstandDaten — Veröffentlichung (Issue #2326)', () => {
   it('ruft ohne gültige Board-ID auch beim Neuladen nichts ab', async () => {
     const { result } = renderHook(() => useLeitstandDaten('abc'))
@@ -557,7 +510,7 @@ describe('useLeitstandDaten — Veröffentlichung (Issue #2326)', () => {
     m.veroeffentlichung.mockRejectedValue(new Error('Netz'))
     const { result } = renderHook(() => useLeitstandDaten('7'))
     await waitFor(() => expect(result.current.veroeffentlichung).toEqual({ art: 'fehler' }))
-    await waitFor(() => expect(result.current.codeanalyse.art).toBe('da'))
+    await waitFor(() => expect(result.current.auslieferung.art).toBe('da'))
   })
 
   it('lädt auf Wunsch neu und behält die alten Einträge bis zur Antwort', async () => {
