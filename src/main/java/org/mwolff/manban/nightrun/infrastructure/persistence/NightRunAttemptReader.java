@@ -50,7 +50,9 @@ class NightRunAttemptReader {
                   a.getEffort(),
                   a.isSucceeded(),
                   NightRunRepositoryAdapter.verbrauchLesen(a.getVerbrauch()),
-                  List.of(a.getWrittenCardNumbers()))));
+                  List.of(a.getWrittenCardNumbers())),
+              zeile.paketId(),
+              zeile.paketDauerMs()));
     }
     return vorgaenge;
   }

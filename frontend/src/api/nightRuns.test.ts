@@ -376,10 +376,31 @@ describe('nightRunsApi', () => {
               costFrom: 9,
               modelTimeMedianMs: 95000,
               modelTimeFrom: 12,
+              packageDurationMedianMs: null,
+              packageDurationFrom: 0,
+              packages: 0,
             },
           ],
         },
-        { stage: 'UMSETZUNG', rows: [] },
+        {
+          stage: 'UMSETZUNG',
+          rows: [
+            {
+              model: 'claude-opus-5-5',
+              effort: null,
+              attempts: 14,
+              succeeded: 11,
+              enoughData: true,
+              costMedianUsd: 2.5,
+              costFrom: 14,
+              modelTimeMedianMs: 180000,
+              modelTimeFrom: 14,
+              packageDurationMedianMs: 1500000,
+              packageDurationFrom: 9,
+              packages: 12,
+            },
+          ],
+        },
       ],
     }
     const f = spyFetch(JSON.stringify(antwort))

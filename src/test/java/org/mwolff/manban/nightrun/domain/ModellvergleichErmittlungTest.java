@@ -107,7 +107,16 @@ class ModellvergleichErmittlungTest {
     }
 
     Lage vorgang(Instant lauf, NightRunAttempt vorgang) {
-      Vorgang eintrag = new Vorgang(lauf, NightRunKind.NIGHT, true, position, vorgang);
+      Vorgang eintrag =
+          new Vorgang(lauf, NightRunKind.NIGHT, true, position, vorgang, position, null);
+      position++;
+      return eintrag(eintrag);
+    }
+
+    /** Ein Vorgang der letzten Nacht an Paket {@code paketId} mit dessen Dauer (Issue #2452). */
+    Lage imPaket(long paketId, @Nullable Long dauerMs, NightRunAttempt vorgang) {
+      Vorgang eintrag =
+          new Vorgang(NACHT, NightRunKind.NIGHT, true, position, vorgang, paketId, dauerMs);
       position++;
       return eintrag(eintrag);
     }
@@ -306,8 +315,10 @@ class ModellvergleichErmittlungTest {
   @Test
   void derLetzteVorgangRichtetSichNachDerPositionNichtNachDerEingabefolge() {
     Lage lage = new Lage().dokument(500).dokument(600);
-    lage.eintrag(new Vorgang(NACHT, NightRunKind.NIGHT, true, 7, plan(500, OPUS, 600)));
-    lage.eintrag(new Vorgang(NACHT, NightRunKind.NIGHT, true, 3, plan(500, FABLE, 600)));
+    lage.eintrag(
+        new Vorgang(NACHT, NightRunKind.NIGHT, true, 7, plan(500, OPUS, 600), 1001L, null));
+    lage.eintrag(
+        new Vorgang(NACHT, NightRunKind.NIGHT, true, 3, plan(500, FABLE, 600), 1002L, null));
 
     Modellvergleich vergleich = lage.halt(600, NACHT).ermittle();
 
@@ -406,9 +417,9 @@ class ModellvergleichErmittlungTest {
   @Test
   void rueckzuegeTreffenDieErstenUmsetzungenDerKarteImRunNachPosition() {
     Lage lage = new Lage().paket(1).paket(2);
-    lage.eintrag(new Vorgang(NACHT, NightRunKind.NIGHT, true, 9, umsetzung(1, OPUS)));
-    lage.eintrag(new Vorgang(NACHT, NightRunKind.NIGHT, true, 4, umsetzung(1, FABLE)));
-    lage.eintrag(new Vorgang(NACHT, NightRunKind.NIGHT, true, 5, umsetzung(2, FABLE)));
+    lage.eintrag(new Vorgang(NACHT, NightRunKind.NIGHT, true, 9, umsetzung(1, OPUS), 1003L, null));
+    lage.eintrag(new Vorgang(NACHT, NightRunKind.NIGHT, true, 4, umsetzung(1, FABLE), 1004L, null));
+    lage.eintrag(new Vorgang(NACHT, NightRunKind.NIGHT, true, 5, umsetzung(2, FABLE), 1005L, null));
 
     Modellvergleich vergleich = lage.rueckzug(1, NACHT).ermittle();
 
@@ -517,17 +528,20 @@ class ModellvergleichErmittlungTest {
   void einVomWaechterAbgeschlossenerLaufZaehltEinVonHandBeendeterNicht() {
     Lage lage = new Lage().paket(1).paket(2);
     // abortKind = SILENCED, complete = true: der Lauf hat sein Ende gemeldet
-    lage.eintrag(new Vorgang(NACHT, NightRunKind.NIGHT, true, 0, umsetzung(1, OPUS)));
+    lage.eintrag(new Vorgang(NACHT, NightRunKind.NIGHT, true, 0, umsetzung(1, OPUS), 1006L, null));
     // nur per closed_at beendet, complete = false
-    lage.eintrag(new Vorgang(VORNACHT, NightRunKind.NIGHT, false, 0, umsetzung(2, OPUS)));
+    lage.eintrag(
+        new Vorgang(VORNACHT, NightRunKind.NIGHT, false, 0, umsetzung(2, OPUS), 1007L, null));
 
     assertThat(zeile(lage.ermittle(), UMSETZUNG, OPUS).vorgaenge()).isEqualTo(1);
   }
 
   @Test
   void einLaufOhneEndeZaehltErstNachSeinerMeldungMitEnde() {
-    Vorgang laufend = new Vorgang(NACHT, NightRunKind.NIGHT, false, 0, umsetzung(1, OPUS));
-    Vorgang beendet = new Vorgang(NACHT, NightRunKind.NIGHT, true, 0, umsetzung(1, OPUS));
+    Vorgang laufend =
+        new Vorgang(NACHT, NightRunKind.NIGHT, false, 0, umsetzung(1, OPUS), 1008L, null);
+    Vorgang beendet =
+        new Vorgang(NACHT, NightRunKind.NIGHT, true, 0, umsetzung(1, OPUS), 1009L, null);
 
     Modellvergleich vorher = new Lage().paket(1).eintrag(laufend).ermittle();
     Modellvergleich nachher = new Lage().paket(1).eintrag(beendet).ermittle();
@@ -542,7 +556,9 @@ class ModellvergleichErmittlungTest {
     Modellvergleich vergleich =
         new Lage()
             .paket(1)
-            .eintrag(new Vorgang(NACHT, NightRunKind.INTERACTIVE, true, 0, umsetzung(1, OPUS)))
+            .eintrag(
+                new Vorgang(
+                    NACHT, NightRunKind.INTERACTIVE, true, 0, umsetzung(1, OPUS), 1010L, null))
             .ermittle();
 
     assertThat(stufe(vergleich, UMSETZUNG).zeilen()).isEmpty();
@@ -652,6 +668,150 @@ class ModellvergleichErmittlungTest {
     assertThat(zeile(vergleich, UMSETZUNG, OPUS, "low").enoughData()).isFalse();
     assertThat(zeile(vergleich, UMSETZUNG, FABLE).enoughData()).isTrue();
     assertThat(ModellvergleichErmittlung.MINDESTZAHL).isEqualTo(5);
+  }
+
+  // --- Dauer je Paket (Issue #2452) ---------------------------------------------------------
+
+  private static final long PAKET_A = 10_001L;
+  private static final long PAKET_B = 10_002L;
+  private static final long PAKET_C = 10_003L;
+
+  @Test
+  void einPaketMitEinemVorgangTraegtSeineDauerInDieZeileSeinesModells() {
+    Modellvergleich vergleich =
+        new Lage().paket(1).imPaket(PAKET_A, 600_000L, umsetzung(1, OPUS)).ermittle();
+
+    Zeile opus = zeile(vergleich, UMSETZUNG, OPUS);
+    assertThat(opus.paketDauerMedianMs()).isEqualTo(600_000L);
+    assertThat(opus.paketDauerAus()).isEqualTo(1);
+    assertThat(opus.pakete()).isEqualTo(1);
+  }
+
+  @Test
+  void einPaketMitZweiVersuchenDesselbenModellsZaehltEinmal() {
+    Modellvergleich vergleich =
+        new Lage()
+            .pakete(1, 2)
+            .imPaket(PAKET_A, 900_000L, umsetzung(1, OPUS))
+            .imPaket(PAKET_A, 900_000L, umsetzung(1, OPUS))
+            .imPaket(PAKET_B, 300_000L, umsetzung(2, OPUS))
+            .ermittle();
+
+    Zeile opus = zeile(vergleich, UMSETZUNG, OPUS);
+    assertThat(opus.vorgaenge()).isEqualTo(3);
+    assertThat(opus.paketDauerMedianMs()).isEqualTo(600_000L);
+    assertThat(opus.paketDauerAus()).isEqualTo(2);
+    assertThat(opus.pakete()).isEqualTo(2);
+  }
+
+  @Test
+  void einPaketMitGemischtenModellenZaehltInKeinerZeile() {
+    Modellvergleich vergleich =
+        new Lage()
+            .pakete(1, 2)
+            .imPaket(PAKET_A, 1_000_000L, umsetzung(1, OPUS))
+            .imPaket(PAKET_A, 1_000_000L, umsetzung(1, FABLE))
+            .imPaket(PAKET_B, 200_000L, umsetzung(2, OPUS))
+            .ermittle();
+
+    Zeile opus = zeile(vergleich, UMSETZUNG, OPUS);
+    assertThat(opus.paketDauerMedianMs()).isEqualTo(200_000L);
+    assertThat(opus.paketDauerAus()).isEqualTo(1);
+    assertThat(opus.pakete()).isEqualTo(2);
+    Zeile fable = zeile(vergleich, UMSETZUNG, FABLE);
+    assertThat(fable.paketDauerMedianMs()).isNull();
+    assertThat(fable.paketDauerAus()).isZero();
+    assertThat(fable.pakete()).isEqualTo(1);
+  }
+
+  @Test
+  void einPaketMitGemischterDenktiefeStufeOderOhneModellZaehltNicht() {
+    Modellvergleich vergleich =
+        new Lage()
+            .pakete(1, 3)
+            .imPaket(PAKET_A, 100_000L, vorgang(UMSETZUNG, 1, OPUS, "high", true, null, List.of()))
+            .imPaket(PAKET_A, 100_000L, vorgang(UMSETZUNG, 1, OPUS, "low", true, null, List.of()))
+            .imPaket(PAKET_B, 200_000L, umsetzung(2, OPUS))
+            .imPaket(PAKET_B, 200_000L, pruefung(2, OPUS))
+            .imPaket(PAKET_C, 300_000L, umsetzung(3, OPUS))
+            .imPaket(PAKET_C, 300_000L, umsetzung(3, null))
+            .ermittle();
+
+    assertThat(zeile(vergleich, UMSETZUNG, OPUS, "high").paketDauerMedianMs()).isNull();
+    assertThat(zeile(vergleich, UMSETZUNG, OPUS, "low").paketDauerMedianMs()).isNull();
+    Zeile opus = zeile(vergleich, UMSETZUNG, OPUS);
+    assertThat(opus.paketDauerMedianMs()).isNull();
+    assertThat(opus.paketDauerAus()).isZero();
+    assertThat(opus.pakete()).isEqualTo(2);
+  }
+
+  @Test
+  void einPaketOhneDauerStehtNurInDerTeilmenge() {
+    Modellvergleich vergleich =
+        new Lage()
+            .pakete(1, 2)
+            .imPaket(PAKET_A, 400_000L, umsetzung(1, OPUS))
+            .imPaket(PAKET_B, null, umsetzung(2, OPUS))
+            .ermittle();
+
+    Zeile opus = zeile(vergleich, UMSETZUNG, OPUS);
+    assertThat(opus.paketDauerMedianMs()).isEqualTo(400_000L);
+    assertThat(opus.paketDauerAus()).isEqualTo(1);
+    assertThat(opus.pakete()).isEqualTo(2);
+  }
+
+  @Test
+  void ohneGemeldeteDauerBleibtDerMedianLeer() {
+    Modellvergleich vergleich =
+        new Lage().paket(1).imPaket(PAKET_A, null, umsetzung(1, OPUS)).ermittle();
+
+    Zeile opus = zeile(vergleich, UMSETZUNG, OPUS);
+    assertThat(opus.paketDauerMedianMs()).isNull();
+    assertThat(opus.paketDauerAus()).isZero();
+    assertThat(opus.pakete()).isEqualTo(1);
+  }
+
+  @Test
+  void dieUebrigenStufenTragenKeineDauerJePaket() {
+    Modellvergleich vergleich =
+        new Lage()
+            .dokument(500)
+            .dokument(600)
+            .imPaket(PAKET_A, 700_000L, plan(500, OPUS))
+            .imPaket(PAKET_B, 700_000L, pruefung(600, OPUS))
+            .ermittle();
+
+    for (NightRunAttemptStage stufe : List.of(PLAN, REVIEW)) {
+      Zeile opus = zeile(vergleich, stufe, OPUS);
+      assertThat(opus.paketDauerMedianMs()).isNull();
+      assertThat(opus.paketDauerAus()).isZero();
+      assertThat(opus.pakete()).isZero();
+    }
+  }
+
+  @Test
+  void beiGeraderAnzahlIstDieDauerJePaketDasMittelDerBeidenMittleren() {
+    Modellvergleich vergleich =
+        new Lage()
+            .pakete(1, 2)
+            .imPaket(PAKET_A, 2001L, umsetzung(1, OPUS))
+            .imPaket(PAKET_B, 1000L, umsetzung(2, OPUS))
+            .ermittle();
+
+    assertThat(zeile(vergleich, UMSETZUNG, OPUS).paketDauerMedianMs()).isEqualTo(1501L);
+  }
+
+  @Test
+  void beiUngeraderAnzahlIstDieDauerJePaketDerMittlereWert() {
+    Modellvergleich vergleich =
+        new Lage()
+            .pakete(1, 3)
+            .imPaket(PAKET_A, 9000L, umsetzung(1, OPUS))
+            .imPaket(PAKET_B, 1000L, umsetzung(2, OPUS))
+            .imPaket(PAKET_C, 4000L, umsetzung(3, OPUS))
+            .ermittle();
+
+    assertThat(zeile(vergleich, UMSETZUNG, OPUS).paketDauerMedianMs()).isEqualTo(4000L);
   }
 
   // --- Zeilen, Stufen und Kopf (E11, E12) ----------------------------------------------------

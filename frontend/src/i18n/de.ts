@@ -1298,6 +1298,8 @@ export const de = {
     MODELLE_SPALTE_VORGAENGE: 'Vorgänge',
     MODELLE_SPALTE_KOSTEN: 'Kosten je Vorgang',
     MODELLE_SPALTE_MODELLZEIT: 'Modellzeit je Vorgang',
+    MODELLE_SPALTE_PAKETDAUER: 'Dauer je Paket',
+    MODELLE_PAKETDAUER_ERKLAERUNG: 'Wanduhr-Dauer des Pakets, mit Prüfläufen; die Modellzeit ist nur die Rechenzeit des Modells.',
     MODELLE_SPALTE_ERFOLGREICH: 'erfolgreich',
     MODELLE_QUOTE: (erfolgreich: number, vorgaenge: number) => `${erfolgreich} von ${vorgaenge} erfolgreich`,
     MODELLE_ZU_WENIG_DATEN: 'zu wenig Daten',

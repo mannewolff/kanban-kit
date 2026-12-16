@@ -499,7 +499,11 @@ Wochen**; der Kopf nennt sie oder „seit ‹Datum›“, wenn die Daten mit gem
 beginnen, und die Zahl der Vorgänge ohne Modellangabe, die nicht gezählt sind. Unter der
 **Mindestzahl von fünf** Vorgängen steht „zu wenig Daten“ statt der Quote. Fehlt einem Teil der
 Vorgänge die Kosten- oder Zeitangabe, steht die Teilmenge daneben („aus 9 von 12“), fehlt sie allen,
-„nicht gemessen“. Eine Stufe ohne Vorgang trägt den Satz „Kein Vorgang mit gemeldetem Modell“, ganz
+„nicht gemessen“. Die Tabelle der Umsetzung trägt rechts neben der Modellzeit die Spalte **„Dauer
+je Paket“**: den Median der Wanduhr-Dauer je Paket mit allen Prüfläufen, während die Modellzeit nur
+die Rechenzeit des Modells ist. Ein Paket zählt dort einmal, auch mit mehreren Versuchen, und nur,
+wenn es eine Dauer gemeldet hat und alle seine Vorgänge Umsetzungen desselben Modells und derselben
+Denktiefe sind; die Teilmenge („aus 9 von 12“) bezieht sich auf die Pakete der Zeile. Eine Stufe ohne Vorgang trägt den Satz „Kein Vorgang mit gemeldetem Modell“, ganz
 ohne Vorgang steht ein Satz statt der Tabellen. Die Platte ordnet die Modelle nach Namen, hebt keines
 hervor und empfiehlt keines.
 

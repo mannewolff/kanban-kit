@@ -3,7 +3,7 @@ import type { NightRunModelRow, NightRunModels } from '../api/nightRuns'
 import { de } from '../i18n/de'
 import { en } from '../i18n/en'
 import { formatierer } from '../i18n/format'
-import { denktiefe, erfolgErklaerung, kopfText, kostenText, modellzeitText, quoteText, teilmenge, zeilenName } from './modelle'
+import { denktiefe, erfolgErklaerung, kopfText, kostenText, modellzeitText, paketDauerText, quoteText, teilmenge, zeilenName } from './modelle'
 
 /** Reine Hilfen der Platte „Modelle“ (Issue #1949, Plan #1905 E10–E12), in beiden Sprachen. */
 
@@ -29,6 +29,9 @@ const zeile = (teil: Partial<NightRunModelRow> = {}): NightRunModelRow => ({
   costFrom: 5,
   modelTimeMedianMs: 95_000,
   modelTimeFrom: 5,
+  packageDurationMedianMs: null,
+  packageDurationFrom: 0,
+  packages: 0,
   ...teil,
 })
 
@@ -127,5 +130,20 @@ describe('kostenText und modellzeitText', () => {
     expect(kostenText(T.de, f.de, zeile({ costMedianUsd: null, costFrom: 0 }))).toBe('nicht gemessen')
     expect(modellzeitText(T.de, f.de, zeile({ modelTimeMedianMs: null, modelTimeFrom: 0 }))).toBe('nicht gemessen')
     expect(modellzeitText(T.en, f.en, zeile({ attempts: 12, modelTimeMedianMs: 30_000, modelTimeFrom: 9 }))).toBe('30 s (from 9 of 12)')
+  })
+})
+
+describe('paketDauerText (Issue #2452)', () => {
+  const f = { de: formatierer('de'), en: formatierer('en') }
+
+  it('formatiert die Dauer je Paket als Dauer, mit Teilmenge über die Pakete', () => {
+    expect(paketDauerText(T.en, f.en, zeile({ packageDurationMedianMs: 1_500_000, packageDurationFrom: 4, packages: 4 }))).toBe(f.en.dauer(1500))
+    expect(paketDauerText(T.de, f.de, zeile({ packageDurationMedianMs: 1_500_000, packageDurationFrom: 9, packages: 12 }))).toBe(
+      `${f.de.dauer(1500)} (aus 9 von 12)`,
+    )
+  })
+
+  it('nennt eine fehlende Messung', () => {
+    expect(paketDauerText(T.de, f.de, zeile({ packageDurationMedianMs: null, packageDurationFrom: 0, packages: 3 }))).toBe('nicht gemessen')
   })
 })

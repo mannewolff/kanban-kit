@@ -1213,6 +1213,8 @@ export const en: Woerterbuch = {
     MODELLE_SPALTE_VORGAENGE: 'Attempts',
     MODELLE_SPALTE_KOSTEN: 'Cost per attempt',
     MODELLE_SPALTE_MODELLZEIT: 'Model time per attempt',
+    MODELLE_SPALTE_PAKETDAUER: 'Duration per package',
+    MODELLE_PAKETDAUER_ERKLAERUNG: 'Wall-clock duration of the package, including check runs; the model time is only the computing time of the model.',
     MODELLE_SPALTE_ERFOLGREICH: 'successful',
     MODELLE_QUOTE: (erfolgreich, vorgaenge) => `${erfolgreich} of ${vorgaenge} successful`,
     MODELLE_ZU_WENIG_DATEN: 'too little data',

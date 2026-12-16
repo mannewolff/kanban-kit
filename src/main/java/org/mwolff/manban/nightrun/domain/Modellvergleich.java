@@ -8,7 +8,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * Der Modellvergleich der Runs an einem Board (Issue #1946, Plan #1905): je Stufe der Kette eine
  * Zeile je Modell und Denktiefe mit Zahl der Vorgänge, Erfolgen und den Medians von Kosten und
- * Modellzeit. Gebildet von {@link ModellvergleichErmittlung}.
+ * Modellzeit, in der Umsetzung dazu der Median der Dauer je Paket (Issue #2452). Gebildet von
+ * {@link ModellvergleichErmittlung}.
  *
  * @param kopf der Kopf der Platte (E11)
  * @param stufen alle fünf Stufen in der Reihenfolge der Kette, auch ohne Vorgang (E12)
@@ -60,6 +61,10 @@ public record Modellvergleich(Kopf kopf, List<Stufe> stufen) {
    * @param modellzeitMedianMs Median der Modellzeit je Vorgang; {@code null}, wenn kein Vorgang sie
    *     trägt
    * @param modellzeitAus Zahl der Vorgänge, die eine Modellzeit tragen
+   * @param paketDauerMedianMs Median der Gesamtdauer je Paket, nur in der Stufe Umsetzung; {@code
+   *     null} sonst oder ohne gezähltes Paket (Issue #2452)
+   * @param paketDauerAus Zahl der Pakete, die in den Median eingehen
+   * @param pakete Zahl der Pakete mit einem Vorgang der Zeile, nur in der Stufe Umsetzung; sonst 0
    */
   public record Zeile(
       String model,
@@ -70,5 +75,8 @@ public record Modellvergleich(Kopf kopf, List<Stufe> stufen) {
       @Nullable BigDecimal kostenMedian,
       int kostenAus,
       @Nullable Long modellzeitMedianMs,
-      int modellzeitAus) {}
+      int modellzeitAus,
+      @Nullable Long paketDauerMedianMs,
+      int paketDauerAus,
+      int pakete) {}
 }

@@ -261,7 +261,7 @@ const modelle = (): NightRunModels => ({
     stage,
     rows:
       stage === 'REVIEW'
-        ? [{ model: 'claude-opus-5-5', effort: null, attempts: 3, succeeded: 3, enoughData: false, costMedianUsd: 1.25, costFrom: 3, modelTimeMedianMs: 30_000, modelTimeFrom: 3 }]
+        ? [{ model: 'claude-opus-5-5', effort: null, attempts: 3, succeeded: 3, enoughData: false, costMedianUsd: 1.25, costFrom: 3, modelTimeMedianMs: 30_000, modelTimeFrom: 3, packageDurationMedianMs: null, packageDurationFrom: 0, packages: 0 }]
         : [],
   })),
 })

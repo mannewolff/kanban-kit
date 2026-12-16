@@ -711,6 +711,15 @@ export interface NightRunModelRow {
   modelTimeMedianMs: number | null
   /** Zahl der Vorgänge, die eine Modellzeit tragen. */
   modelTimeFrom: number
+  /**
+   * Median der Gesamtdauer je Paket in Millisekunden, nur Stufe Umsetzung; `null` sonst oder ohne
+   * Daten (Issue #2452). Wanduhr-Dauer mit Prüfläufen, nicht nur die Rechenzeit des Modells.
+   */
+  packageDurationMedianMs: number | null
+  /** Zahl der Pakete, die in den Median der Dauer eingehen; 0 außerhalb der Umsetzung. */
+  packageDurationFrom: number
+  /** Zahl der Pakete mit einem Vorgang dieser Zeile, nur Stufe Umsetzung; sonst 0. */
+  packages: number
 }
 
 /** Eine Stufe der Kette mit ihren Zeilen, nach Namen geordnet; leer ohne Vorgang. */
