@@ -60,6 +60,7 @@ class ApiZugangTest {
     "/api/kanban/night-runs, NUR_PROJEKT_TOKEN",
     "/api/kanban/labels, NUR_PROJEKT_TOKEN",
     "/api/kanban/access, NUR_PROJEKT_TOKEN",
+    "/api/kanban/dialog-items, NUR_PROJEKT_TOKEN",
     "/api/kanban/publish-orders/{id}/confirmation, NUR_PROJEKT_TOKEN",
     "/api/kanban/publish-orders/{id}/phrase-confirmation, NUR_PROJEKT_TOKEN",
     "/api/kanban/publish-orders/{id}/state, NUR_PROJEKT_TOKEN",

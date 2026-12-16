@@ -4,6 +4,7 @@ import static org.mwolff.manban.card.application.KartenGrundlage.normalize;
 import static org.mwolff.manban.card.application.KartenSicht.statusName;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -130,7 +131,8 @@ public class CardIngestService {
                             ? null
                             : herkunftsnummern.get(c.derivedFromCardId()),
                         verborgen),
-                    statusName(c)))
+                    statusName(c),
+                    c.createdAt()))
         .toList();
   }
 
@@ -250,7 +252,8 @@ public class CardIngestService {
         card.type() == CardType.EPIC,
         card.externalKey(),
         sicht.herkunftsnummer(card),
-        statusName(card));
+        statusName(card),
+        card.createdAt());
   }
 
   /**
@@ -405,6 +408,9 @@ public class CardIngestService {
    * <p>{@code status} ist der eigene Status als Konstantenname von {@code CardStatus} — als Text,
    * weil {@code card.domain} modulintern bleibt (Plan #1294, E24); {@code null} bei Vorhaben und
    * Dokumentarten.
+   *
+   * <p>{@code createdAt} ist der Anlagezeitpunkt der Karte; der Taktgeber des Kits liest ihn über
+   * {@code GET /api/kanban/dialog-items} (Issue #2460).
    */
   public record BoardItemView(
       long id,
@@ -416,5 +422,6 @@ public class CardIngestService {
       boolean epic,
       @Nullable String externalKey,
       @Nullable Integer derivedFrom,
-      @Nullable String status) {}
+      @Nullable String status,
+      Instant createdAt) {}
 }

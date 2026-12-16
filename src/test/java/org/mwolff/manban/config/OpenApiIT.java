@@ -76,14 +76,15 @@ class OpenApiIT extends AbstractIntegrationTest {
    * (Plan #1831 E2, Issue #1834), die Labelliste des Boards (Issue #1855), der Anstoß des fremden
    * Boards (Issue #2167, Plan #2152 A16), das Melden der Messungen der Codeanalyse (Issue #2277,
    * Plan #2272 V1) sowie Anlegen, Lesen, Melden und Bestätigen des Veröffentlichungsauftrags
-   * (Issues #2319, #2320 und #2322, Plan #2310 V2 bis V5) und das Bestätigen durch getippte Phrase
-   * (Plan #2347 E14, Issue #2435).
+   * (Issues #2319, #2320 und #2322, Plan #2310 V2 bis V5), das Bestätigen durch getippte Phrase
+   * (Plan #2347 E14, Issue #2435) und die Karten im Backlog mit Kommentaren (Issue #2460).
    */
   private static final List<String> VERLAESSLICH_ZUM_START =
       List.of(
           "DELETE /api/kanban/items/{id}/labels",
           "GET /api/kanban/access",
           "GET /api/kanban/deployments/latest",
+          "GET /api/kanban/dialog-items",
           "GET /api/kanban/epics",
           "GET /api/kanban/items",
           "GET /api/kanban/items/by-number/{number}",

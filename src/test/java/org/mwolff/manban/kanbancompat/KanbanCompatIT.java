@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.EntityManagerFactory;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -18,6 +19,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.AbstractIntegrationTest;
@@ -48,6 +51,8 @@ import org.springframework.test.web.servlet.ResultActions;
 @AutoConfigureMockMvc
 class KanbanCompatIT extends AbstractIntegrationTest {
 
+  private static final String DIALOG_ITEMS = "/api/kanban/dialog-items";
+
   @Autowired private MockMvc mvc;
 
   @Autowired private AppUserRepository users;
@@ -59,6 +64,8 @@ class KanbanCompatIT extends AbstractIntegrationTest {
   @Autowired private JdbcTemplate jdbc;
 
   @Autowired private ProjectMembershipRepository memberships;
+
+  @Autowired private EntityManagerFactory entityManagerFactory;
 
   // --- Setup-Helfer ---------------------------------------------------------
 
@@ -497,6 +504,212 @@ class KanbanCompatIT extends AbstractIntegrationTest {
                 .contentType("application/json")
                 .content("{\"body\":\"%s\"}".formatted(body)))
         .andExpect(status().isCreated());
+  }
+
+  // --- GET /api/kanban/dialog-items (Issue #2460) ----------------------------------------------
+
+  private JsonNode dialogItems(String token) throws Exception {
+    return json.readTree(
+        mvc.perform(get(DIALOG_ITEMS).header("X-Kanban-Token", token))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString());
+  }
+
+  private void sessionComment(Cookie session, long cardId, String body) throws Exception {
+    mvc.perform(
+            post("/api/cards/" + cardId + "/comments")
+                .cookie(session)
+                .contentType("application/json")
+                .content("{\"body\":\"%s\"}".formatted(body)))
+        .andExpect(status().isCreated());
+  }
+
+  @Test
+  @DisplayName("dialog-items liefert genau die Backlog-Karten von /items, mit Zeit und Kommentaren")
+  void dialogItems_liefertDieBacklogKartenMitAnlagezeitUndKommentaren() throws Exception {
+    // Given: drei Karten im Backlog (eine mit zwei Kommentaren verschiedener Herkunft, eine ohne,
+    // eine mit Label), eine in Ready, eine archivierte, und eine Karte auf einem zweiten Board.
+    Cookie session = loginAs("dialog-items@example.com");
+    long projectId = createProject("dialog-items@example.com", "Dialog");
+    long boardId = createBoard(session, projectId, "Dialog-Board");
+    long otherBoard = createBoard(session, projectId, "Anderes Board");
+    String token = boundToken(session, projectId, boardId);
+    long backlog = firstColumnId(session, boardId);
+    long ready = columnIdByName(session, boardId, "Ready");
+    long mitKommentaren = createCard(session, boardId, backlog, "Mit Kommentaren");
+    createCard(session, boardId, backlog, "Ohne Kommentar");
+    long mitLabel = createCard(session, boardId, backlog, "Mit Label");
+    createCard(session, boardId, ready, "In Ready");
+    long archiviert = createCard(session, boardId, backlog, "Archiviert");
+    long fremd = createCard(session, otherBoard, firstColumnId(session, otherBoard), "Fremd");
+    sessionComment(session, mitKommentaren, "Von Hand");
+    kanbanComment(token, mitKommentaren, "Vom Token");
+    kanbanComment(token, archiviert, "Am Archiv");
+    sessionComment(session, fremd, "Fremd");
+    mvc.perform(post("/api/cards/" + archiviert + "/archive").cookie(session))
+        .andExpect(status().isOk());
+    long label =
+        json.readTree(
+                mvc.perform(
+                        post("/api/boards/" + boardId + "/labels")
+                            .cookie(session)
+                            .contentType("application/json")
+                            .content("{\"name\":\"kit:clarified\",\"color\":\"#c62828\"}"))
+                    .andExpect(status().isCreated())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString())
+            .get("id")
+            .asLong();
+    setCardLabels(session, mitLabel, label);
+    String itemsVorher =
+        mvc.perform(get("/api/kanban/items").header("X-Kanban-Token", token))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+    // When
+    JsonNode antwort = dialogItems(token);
+
+    // Then: dieselben Karten wie /items unter BACKLOG, in derselben Reihenfolge und Form
+    JsonNode backlogItems = kanbanItems(token).get("BACKLOG");
+    JsonNode items = antwort.get("items");
+    assertThat(antwort.get("access").asText()).isEqualTo("STANDARD");
+    assertThat(items.valueStream().map(i -> i.get("number").asInt()).toList())
+        .isEqualTo(backlogItems.valueStream().map(i -> i.get("number").asInt()).toList())
+        .hasSize(3);
+    for (int i = 0; i < items.size(); i++) {
+      JsonNode karte = items.get(i);
+      JsonNode erwartet = backlogItems.get(i);
+      assertThat(karte.get("title")).isEqualTo(erwartet.get("title"));
+      assertThat(karte.get("body")).isEqualTo(erwartet.get("body"));
+      assertThat(karte.get("labels")).isEqualTo(erwartet.get("labels"));
+      assertThat(karte.get("column").asText()).isEqualTo("BACKLOG");
+      assertThat(Instant.parse(karte.get("createdAt").asText())).isBefore(Instant.now());
+      long cardId = erwartet.get("id").asLong();
+      // Kommentare wie GET /items/{id}/comments: dieselben Kennungen, Texte, Zeiten und vonKi.
+      assertThat(karte.get("comments")).isEqualTo(kanbanComments(token, cardId));
+    }
+    assertThat(items.valueStream().map(i -> i.get("title").asText()))
+        .containsExactlyInAnyOrder("Mit Kommentaren", "Ohne Kommentar", "Mit Label")
+        .doesNotContain("In Ready", "Archiviert", "Fremd");
+    JsonNode kommentare =
+        items
+            .valueStream()
+            .filter(i -> "Mit Kommentaren".equals(i.get("title").asText()))
+            .findFirst()
+            .orElseThrow()
+            .get("comments");
+    assertThat(kommentare.valueStream().map(c -> c.get("body").asText()))
+        .containsExactly("Von Hand", "Vom Token");
+    assertThat(kommentare.get(0).has("vonKi")).isTrue();
+    assertThat(
+            items
+                .valueStream()
+                .filter(i -> "Ohne Kommentar".equals(i.get("title").asText()))
+                .findFirst()
+                .orElseThrow()
+                .get("comments")
+                .isEmpty())
+        .isTrue();
+
+    // Und /items antwortet unverändert.
+    mvc.perform(get("/api/kanban/items").header("X-Kanban-Token", token))
+        .andExpect(content().json(itemsVorher, JsonCompareMode.STRICT));
+  }
+
+  @Test
+  @DisplayName("dialog-items: die Zahl der Datenbankabfragen wächst nicht mit der Zahl der Karten")
+  void dialogItems_abfragenWachsenNichtMitDenKarten() throws Exception {
+    // Given: dasselbe Board einmal mit einer, dann mit vier kommentierten Karten im Backlog
+    Cookie session = loginAs("dialog-abfragen@example.com");
+    long projectId = createProject("dialog-abfragen@example.com", "Abfragen");
+    long boardId = createBoard(session, projectId, "Abfragen-Board");
+    String token = boundToken(session, projectId, boardId);
+    long backlog = firstColumnId(session, boardId);
+    long erste = createCard(session, boardId, backlog, "Karte 1");
+    kanbanComment(token, erste, "Kommentar");
+    dialogItems(token);
+    long eine = abfragenFuer(token);
+    for (int i = 2; i <= 4; i++) {
+      long karte = createCard(session, boardId, backlog, "Karte " + i);
+      kanbanComment(token, karte, "Kommentar " + i);
+      sessionComment(session, karte, "Von Hand " + i);
+    }
+
+    // When
+    long vier = abfragenFuer(token);
+
+    // Then
+    assertThat(dialogItems(token).get("items")).hasSize(4);
+    assertThat(eine).isPositive();
+    assertThat(vier).isEqualTo(eine);
+  }
+
+  /** Die Zahl der JDBC-Anweisungen, die ein Abruf von dialog-items vorbereitet. */
+  private long abfragenFuer(String token) throws Exception {
+    Statistics statistik = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+    boolean vorher = statistik.isStatisticsEnabled();
+    statistik.setStatisticsEnabled(true);
+    try {
+      statistik.clear();
+      dialogItems(token);
+      return statistik.getPrepareStatementCount();
+    } finally {
+      statistik.setStatisticsEnabled(vorher);
+    }
+  }
+
+  @Test
+  @DisplayName("dialog-items nennt die Art des Zugangs: KIT, STANDARD und APP")
+  void dialogItems_nenntDieArtDesZugangs() throws Exception {
+    // Given
+    Cookie session = loginAs("dialog-zugang@example.com");
+    long projectId = createProject("dialog-zugang@example.com", "Zugangsart");
+    long boardId = createBoard(session, projectId, "Zugang-Board");
+    String rumpf = "{\"projectId\":%d,\"boardId\":%d,\"name\":\"Rechner\"}";
+    String kit = tokenAus(session, "/api/access-tokens/kit", rumpf.formatted(projectId, boardId));
+    String app = tokenAus(session, "/api/access-tokens/app", rumpf.formatted(projectId, boardId));
+    String standard = boundToken(session, projectId, boardId);
+
+    // When / Then
+    assertThat(dialogItems(kit).get("access").asText()).isEqualTo("KIT");
+    assertThat(dialogItems(standard).get("access").asText()).isEqualTo("STANDARD");
+    assertThat(dialogItems(app).get("access").asText()).isEqualTo("APP");
+  }
+
+  @Test
+  @DisplayName("dialog-items: ohne Bindung 409, für den Zugang der Prüfung 403")
+  void dialogItems_ohneBindungKonflikt_pruefZugangVerboten() throws Exception {
+    // Given
+    Cookie session = loginAs("dialog-grenzen@example.com");
+    long projectId = createProject("dialog-grenzen@example.com", "Grenzen");
+    long boardId = createBoard(session, projectId, "Grenzen-Board");
+    String ungebunden = unboundToken(session, "ungebunden");
+    String pruefung =
+        tokenAus(
+            session,
+            "/api/access-tokens",
+            "{\"name\":\"Prüfung\",\"art\":\"PRUEFUNG\",\"projectId\":%d,\"boardId\":%d}"
+                .formatted(projectId, boardId));
+
+    // When / Then
+    mvc.perform(get(DIALOG_ITEMS).header("X-Kanban-Token", ungebunden))
+        .andExpect(status().isConflict());
+    mvc.perform(get(DIALOG_ITEMS).header("X-Kanban-Token", pruefung))
+        .andExpect(status().isForbidden());
+  }
+
+  private String tokenAus(Cookie session, String pfad, String rumpf) throws Exception {
+    String body =
+        mvc.perform(post(pfad).cookie(session).contentType("application/json").content(rumpf))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    return json.readTree(body).get("plaintext").asText();
   }
 
   @Test

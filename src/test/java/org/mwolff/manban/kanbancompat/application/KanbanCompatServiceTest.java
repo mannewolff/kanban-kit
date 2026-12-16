@@ -71,6 +71,7 @@ class KanbanCompatServiceTest {
   private static final long BOARD = 10L;
   private static final long PROJECT = 5L;
   private static final Instant LAUF = Instant.parse("2026-10-05T08:58:22.123Z");
+  private static final Instant ANLAGE = Instant.parse("2026-12-15T08:00:00Z");
   private static final String BACKLOG_KEY = "BACKLOG";
   private static final String PRUEFKARTE = "Mutations-Überlebende in src/A.java";
 
@@ -99,12 +100,13 @@ class KanbanCompatServiceTest {
   }
 
   private static BoardItemView item(long id, long columnId, int number) {
-    return new BoardItemView(id, number, "T", "body", columnId, 0, false, null, null, null);
+    return new BoardItemView(id, number, "T", "body", columnId, 0, false, null, null, null, ANLAGE);
   }
 
   /** Ein Arbeitspaket: Es trägt einen eigenen Status (Plan #1294, E2). */
   private static BoardItemView paket(long id, long columnId, int number, String status) {
-    return new BoardItemView(id, number, "T", "body", columnId, 0, false, null, null, status);
+    return new BoardItemView(
+        id, number, "T", "body", columnId, 0, false, null, null, status, ANLAGE);
   }
 
   /** Die Karte, wie {@code getCard} sie liefert — mit oder ohne eigenen Status. */
@@ -230,7 +232,8 @@ class KanbanCompatServiceTest {
     when(boardService.listColumns(BOARD)).thenReturn(standardColumns());
     when(ingest.listBoardItems(1L, BOARD))
         .thenReturn(
-            List.of(new BoardItemView(3L, 3, "E", "body", 100L, 0, true, null, null, null)));
+            List.of(
+                new BoardItemView(3L, 3, "E", "body", 100L, 0, true, null, null, null, ANLAGE)));
 
     // When
     Map<String, List<KanbanCompatService.Item>> grouped = service.items(bound());
@@ -937,7 +940,17 @@ class KanbanCompatServiceTest {
     when(ingest.updateContent(1L, 7L, "Neuer Titel", "Neuer Rumpf"))
         .thenReturn(
             new BoardItemView(
-                7L, 42, "Neuer Titel", "Neuer Rumpf", 102L, 3, false, "github#7", null, null));
+                7L,
+                42,
+                "Neuer Titel",
+                "Neuer Rumpf",
+                102L,
+                3,
+                false,
+                "github#7",
+                null,
+                null,
+                ANLAGE));
     when(labelService.namesByCard(BOARD, List.of(7L))).thenReturn(Map.of(7L, List.of("bug")));
 
     // When
@@ -963,7 +976,8 @@ class KanbanCompatServiceTest {
     // Given: Epic ohne bekannte Spalte (columnId trifft keine Board-Spalte) und ohne Labels.
     when(boardService.listColumns(BOARD)).thenReturn(standardColumns());
     when(ingest.updateContent(1L, 8L, "Epic", null))
-        .thenReturn(new BoardItemView(8L, 43, "Epic", null, 999L, 0, true, null, null, null));
+        .thenReturn(
+            new BoardItemView(8L, 43, "Epic", null, 999L, 0, true, null, null, null, ANLAGE));
     when(labelService.namesByCard(BOARD, List.of(8L))).thenReturn(Map.of());
 
     // When
@@ -991,7 +1005,7 @@ class KanbanCompatServiceTest {
     when(ingest.updateContent(1L, 7L, "Neuer Titel", "Neuer Rumpf"))
         .thenReturn(
             new BoardItemView(
-                7L, 42, "Neuer Titel", "Neuer Rumpf", 101L, 0, false, null, null, null));
+                7L, 42, "Neuer Titel", "Neuer Rumpf", 101L, 0, false, null, null, null, ANLAGE));
     when(labelService.namesByCard(BOARD, List.of(7L))).thenReturn(Map.of());
 
     // When
@@ -1012,7 +1026,8 @@ class KanbanCompatServiceTest {
                 new ColumnView(101L, "Anstehend", 1, null)));
     when(ingest.updateContent(1L, 7L, "Neu", "Rumpf"))
         .thenReturn(
-            new BoardItemView(7L, 42, "Neu", "Rumpf", 101L, 0, false, null, null, "IN_PROGRESS"));
+            new BoardItemView(
+                7L, 42, "Neu", "Rumpf", 101L, 0, false, null, null, "IN_PROGRESS", ANLAGE));
     when(labelService.namesByCard(BOARD, List.of(7L))).thenReturn(Map.of());
 
     // When
@@ -1040,7 +1055,7 @@ class KanbanCompatServiceTest {
   }
 
   private static BoardItemView bestandskarte(String titel, long columnId, @Nullable String status) {
-    return new BoardItemView(7L, 42, titel, "body", columnId, 0, false, null, null, status);
+    return new BoardItemView(7L, 42, titel, "body", columnId, 0, false, null, null, status, ANLAGE);
   }
 
   private void erwarteAbgewiesen(String titel, @Nullable String body) {
@@ -1144,7 +1159,8 @@ class KanbanCompatServiceTest {
   void update_mitPruefZugang_weistEinVorhabenAb() {
     when(boardService.listColumns(BOARD)).thenReturn(standardColumns());
     when(ingest.itemOnBoard(1L, 7L, BOARD))
-        .thenReturn(new BoardItemView(7L, 43, PRUEFKARTE, "body", 100L, 0, true, null, null, null));
+        .thenReturn(
+            new BoardItemView(7L, 43, PRUEFKARTE, "body", 100L, 0, true, null, null, null, ANLAGE));
 
     erwarteAbgewiesen(PRUEFKARTE, "neu");
   }
