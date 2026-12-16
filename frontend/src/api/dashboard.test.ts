@@ -59,7 +59,7 @@ describe('dashboardApi.implementationTime', () => {
   })
 })
 
-describe('dashboardApi.flow und aging', () => {
+describe('dashboardApi.flow', () => {
   const antwort = (body: unknown) =>
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: true,
@@ -89,19 +89,6 @@ describe('dashboardApi.flow und aging', () => {
     expect(f.mock.calls[f.mock.calls.length - 1][0]).toBe(
       '/api/boards/7/dashboard/flow?zone=America%2FArgentina%2FBuenos_Aires',
     )
-  })
-
-  it('aging ruft GET /api/boards/{id}/dashboard/aging', async () => {
-    const leer = { comparisonCount: 0, thresholdSeconds: null, cards: [] }
-    const alter = { ready: leer, inProgress: leer, inReview: leer }
-    const f = antwort(alter)
-
-    const result = await dashboardApi.aging(7)
-
-    const [url, init] = f.mock.calls[f.mock.calls.length - 1]
-    expect(url).toBe('/api/boards/7/dashboard/aging')
-    expect(init?.method).toBeUndefined()
-    expect(result).toEqual(alter)
   })
 })
 

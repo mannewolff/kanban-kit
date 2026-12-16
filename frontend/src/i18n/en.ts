@@ -894,10 +894,6 @@ export const en: Woerterbuch = {
     KEINE_DATEN: 'no data',
     SEIT: (datum) => `since ${datum}`,
     LETZTE_WOCHEN: 'last 12 weeks',
-    UNTER_EINER_STUNDE: 'under 1 h',
-    STUNDEN: (anzahl) => `${anzahl} h`,
-    TAGE: (anzahl) => (anzahl === 1 ? '1 day' : `${anzahl} days`),
-    MINDESTENS: (alter) => `at least ${alter}`,
     TITEL: 'Flow',
     NOTIZ: (kopf) => `Cards per state at the end of each day · ${kopf}`,
     DONE_HINWEIS: 'Done counts the cards finished on that day.',
@@ -908,11 +904,6 @@ export const en: Woerterbuch = {
     TAG_ARIA: (datum, zahlen) => `${datum}: ${zahlen}`,
     ARIA: (tage, datum, zahlen) =>
       `Flow over ${tage} days, stacked from the bottom Done, In Review, In Progress, Ready, Backlog. Last day ${datum}: ${zahlen}`,
-    ALTER_TITEL: 'Work item age',
-    ALTER_NOTIZ: 'Amber: longer than 85 % of the stays in this state over the last 12 weeks',
-    ALTER_LEER: (spalte) => `No card in ${spalte}`,
-    ALTER_MELDER: 'unusually long',
-    ALTER_KARTE_OEFFNEN: (nummer, titel) => `Open card #${nummer}: ${titel}`,
   },
 
   LEITSTAND_AUSLIEFERUNG: {

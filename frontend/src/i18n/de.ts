@@ -940,7 +940,7 @@ export const de = {
     TOKEN: 'Token',
   },
 
-  /** Rechnung der Platten „Fluss“ und „Alter in Arbeit“, `lib/fluss.ts` (Plan #1765). */
+  /** Rechnung der Platte „Fluss“, `lib/fluss.ts` (Plan #1765). */
   LEITSTAND_FLUSS: {
     BAND: {
       done: 'Done',
@@ -953,10 +953,6 @@ export const de = {
     KEINE_DATEN: 'keine Daten',
     SEIT: (datum: string) => `seit ${datum}`,
     LETZTE_WOCHEN: 'letzte 12 Wochen',
-    UNTER_EINER_STUNDE: 'unter 1 Std',
-    STUNDEN: (anzahl: number) => `${anzahl} Std`,
-    TAGE: (anzahl: number) => (anzahl === 1 ? '1 Tag' : `${anzahl} Tage`),
-    MINDESTENS: (alter: string) => `mindestens ${alter}`,
     /** Die Platte „Fluss“ (Issue #1776). */
     TITEL: 'Fluss',
     NOTIZ: (kopf: string) => `Karten je Zustand am Tagesende · ${kopf}`,
@@ -968,12 +964,6 @@ export const de = {
     TAG_ARIA: (datum: string, zahlen: string) => `${datum}: ${zahlen}`,
     ARIA: (tage: number, datum: string, zahlen: string) =>
       `Fluss über ${tage} Tage, gestapelt von unten Done, In Review, In Progress, Ready, Backlog. Letzter Tag ${datum}: ${zahlen}`,
-    /** Die Platte „Alter in Arbeit“ (Issue #1777). */
-    ALTER_TITEL: 'Alter in Arbeit',
-    ALTER_NOTIZ: 'Bernstein: länger als 85 % der Aufenthalte der letzten 12 Wochen in diesem Zustand',
-    ALTER_LEER: (spalte: string) => `Keine Karte in ${spalte}`,
-    ALTER_MELDER: 'ungewöhnlich lange',
-    ALTER_KARTE_OEFFNEN: (nummer: number, titel: string) => `Karte #${nummer} öffnen: ${titel}`,
   },
 
   /** Die Platte „Auslieferung“ mit den DORA-Kennzahlen, `lib/auslieferung.ts` (Plan #1831). */

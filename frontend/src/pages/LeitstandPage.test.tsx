@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { boardsApi } from '../api/boards'
 import { cardsApi, type Card } from '../api/cards'
 import { ApiError } from '../api/client'
-import { dashboardApi, type AgingWip, type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
+import { dashboardApi, type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
 import { epicsApi, type Epic } from '../api/epics'
 import { nightRunsApi, type NightRunItemView, type NightRunModels, type NightRunRework, type NightRunView } from '../api/nightRuns'
 import { projectsApi } from '../api/projects'
@@ -18,7 +18,7 @@ import { renderMitSprache } from '../i18n/renderMitSprache'
 
 vi.mock('../api/boards', () => ({ boardsApi: { get: vi.fn() } }))
 vi.mock('../api/cards', () => ({ cardsApi: { byNumber: vi.fn() } }))
-vi.mock('../api/dashboard', () => ({ dashboardApi: { get: vi.fn(), implementationTime: vi.fn(), flow: vi.fn(), aging: vi.fn(), delivery: vi.fn() } }))
+vi.mock('../api/dashboard', () => ({ dashboardApi: { get: vi.fn(), implementationTime: vi.fn(), flow: vi.fn(), delivery: vi.fn() } }))
 vi.mock('../api/epics', () => ({ epicsApi: { list: vi.fn() } }))
 vi.mock('../api/projects', () => ({ projectsApi: { list: vi.fn() } }))
 vi.mock('../api/nightRuns', () => ({ nightRunsApi: { list: vi.fn(), errorClassCounts: vi.fn(), rework: vi.fn(), models: vi.fn() } }))
@@ -51,7 +51,6 @@ const m = {
   kpis: dashboardApi.get as ReturnType<typeof vi.fn>,
   implementierung: dashboardApi.implementationTime as ReturnType<typeof vi.fn>,
   fluss: dashboardApi.flow as ReturnType<typeof vi.fn>,
-  alter: dashboardApi.aging as ReturnType<typeof vi.fn>,
   auslieferung: dashboardApi.delivery as ReturnType<typeof vi.fn>,
   epics: epicsApi.list as ReturnType<typeof vi.fn>,
   laeufe: nightRunsApi.list as ReturnType<typeof vi.fn>,
@@ -276,21 +275,6 @@ const fluss = (): BoardFlow => ({
   dataSince: null,
 })
 
-/** Die Antwort der Platte „Alter in Arbeit“ (Issue #1778); Ready ist leer. */
-const alter = (): AgingWip => ({
-  ready: { comparisonCount: 0, thresholdSeconds: null, cards: [] },
-  inProgress: {
-    comparisonCount: 2,
-    thresholdSeconds: null,
-    cards: [{ id: 4, number: 1720, title: 'Port anlegen', ageSeconds: 7_200, ageIsMinimum: false, overThreshold: false }],
-  },
-  inReview: {
-    comparisonCount: 6,
-    thresholdSeconds: 86_400,
-    cards: [{ id: 3, number: 1712, title: 'Endpunkt bereitstellen', ageSeconds: 172_800, ageIsMinimum: false, overThreshold: true }],
-  },
-})
-
 /** Die Antwort der Platte „Auslieferung“ (Issue #1836). */
 const auslieferung = (): DeliveryView => ({
   hasReports: true,
@@ -362,7 +346,6 @@ beforeEach(() => {
   m.nacharbeit.mockResolvedValue(nacharbeit())
   m.modelle.mockResolvedValue(modelle())
   m.fluss.mockResolvedValue(fluss())
-  m.alter.mockResolvedValue(alter())
   m.auslieferung.mockResolvedValue(auslieferung())
   m.veroeffentlichung.mockResolvedValue([])
 })
@@ -982,77 +965,60 @@ describe('LeitstandPage — Ansicht als XY (Issue #1928, Plan #1914 E16)', () =>
   })
 })
 
-describe('LeitstandPage — Fluss und Alter in Arbeit (Issue #1778)', () => {
-  it('stellt „Fluss“ und darunter „Alter in Arbeit“ nach dem Rumpf-Raster in voller Breite (AK 12)', async () => {
+describe('LeitstandPage — Fluss (Issue #1778)', () => {
+  it('stellt „Fluss“ nach dem Rumpf-Raster in voller Breite (AK 12)', async () => {
     renderPage()
     const flussPlatte = await screen.findByRole('region', { name: 'Fluss' })
-    const alterPlatte = await screen.findByRole('region', { name: 'Alter in Arbeit' })
     expect(m.fluss).toHaveBeenCalledWith(1)
-    expect(m.alter).toHaveBeenCalledWith(1)
     for (const platte of [screen.getByRole('region', { name: 'Durchsatz' }), await screen.findByRole('region', { name: 'Modelle' })]) {
       expect(platte.compareDocumentPosition(flussPlatte) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       expect(platte.contains(flussPlatte)).toBe(false)
     }
-    expect(flussPlatte.compareDocumentPosition(alterPlatte) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // Voller Breite: Der Abschnitt liegt neben dem Rumpf-Raster, nicht in einer seiner Spalten.
     const abschnitt = screen.getByTestId('leitstand-fluss')
     expect(abschnitt).toContainElement(flussPlatte)
-    expect(abschnitt).toContainElement(alterPlatte)
     expect(abschnitt.contains(screen.getByRole('region', { name: 'Durchsatz' }))).toBe(false)
     const rumpf = screen.getByTestId('leitstand-rumpf')
     expect(rumpf).not.toContainElement(abschnitt)
     expect(rumpf.compareDocumentPosition(abschnitt) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('trägt in einer leeren Spalte ihren Leersatz (AK 13)', async () => {
-    renderPage()
-    const alterPlatte = await screen.findByRole('region', { name: 'Alter in Arbeit' })
-    expect(within(alterPlatte).getByTestId('alter-leer-ready')).toHaveTextContent('Keine Karte in Ready')
-  })
-
-  it('öffnet die Karte über ihre Nummer wie „Letzter Run“, nur zum Lesen (AK 9)', async () => {
-    m.karteNachNummer.mockResolvedValue(karte('Endpunkt im Detail'))
-    renderPage()
-    const alterPlatte = await screen.findByRole('region', { name: 'Alter in Arbeit' })
-    fireEvent.click(within(alterPlatte).getByRole('button', { name: 'Karte #1712 öffnen: Endpunkt bereitstellen' }))
-    expect(await screen.findByTestId('karten-detail')).toHaveTextContent('Endpunkt im Detail')
-    expect(screen.getByTestId('karten-detail')).toHaveAttribute('data-can-edit', 'false')
-    expect(m.karteNachNummer).toHaveBeenCalledWith(5, 1712)
-  })
-
-  it('zeigt beide Platten auch ohne Recht auf die Runs (AK 10)', async () => {
+  it('zeigt „Fluss“ auch ohne Recht auf die Runs (AK 10)', async () => {
     m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden'))
     m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
     m.nacharbeit.mockRejectedValue(new ApiError(403, 'Forbidden'))
     renderPage()
     expect(await screen.findByRole('region', { name: 'Fluss' })).toBeInTheDocument()
-    expect(await screen.findByRole('region', { name: 'Alter in Arbeit' })).toBeInTheDocument()
   })
 
-  it('lässt eine Platte bei einem Fehler still weg und zeigt die andere weiter', async () => {
+  it('lässt „Fluss“ bei einem Fehler still weg und zeigt „Auslieferung“ weiter', async () => {
     m.fluss.mockRejectedValue(new ApiError(500, 'Kaputt'))
     renderPage()
-    expect(await screen.findByRole('region', { name: 'Alter in Arbeit' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Auslieferung' })).toBeInTheDocument()
     await waitFor(() => expect(m.fluss).toHaveBeenCalled())
     expect(screen.queryByRole('region', { name: 'Fluss' })).not.toBeInTheDocument()
   })
+})
 
-  it('zeigt „Fluss“ weiter, wenn „Alter in Arbeit“ ausfällt', async () => {
-    m.alter.mockRejectedValue(new ApiError(500, 'Kaputt'))
+describe('LeitstandPage — ohne Alter in Arbeit (Issue #2451)', () => {
+  it('zeigt keine Platte „Alter in Arbeit“ mehr; unter „Fluss“ folgt direkt „Auslieferung“', async () => {
     renderPage()
-    expect(await screen.findByRole('region', { name: 'Fluss' })).toBeInTheDocument()
-    await waitFor(() => expect(m.alter).toHaveBeenCalled())
+    const auslieferungPlatte = await screen.findByRole('region', { name: 'Auslieferung' })
+    const flussPlatte = screen.getByRole('region', { name: 'Fluss' })
+    const bereich = screen.getByTestId('leitstand-fluss')
+    expect(within(bereich).getAllByRole('region')).toEqual([flussPlatte, auslieferungPlatte])
     expect(screen.queryByRole('region', { name: 'Alter in Arbeit' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Alter in Arbeit')).not.toBeInTheDocument()
   })
 })
 
 describe('LeitstandPage — Auslieferung (Issue #1836)', () => {
-  it('stellt „Auslieferung“ nach „Alter in Arbeit“ in den Abschnitt voller Breite', async () => {
+  it('stellt „Auslieferung“ nach „Fluss“ in den Abschnitt voller Breite', async () => {
     renderPage()
     const platte = await screen.findByRole('region', { name: 'Auslieferung' })
-    const alterPlatte = await screen.findByRole('region', { name: 'Alter in Arbeit' })
+    const flussPlatte = await screen.findByRole('region', { name: 'Fluss' })
     expect(m.auslieferung).toHaveBeenCalledWith(1)
-    expect(alterPlatte.compareDocumentPosition(platte) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(flussPlatte.compareDocumentPosition(platte) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByTestId('leitstand-fluss')).toContainElement(platte)
     expect(within(platte).getAllByRole('article')).toHaveLength(4)
   })
@@ -1071,8 +1037,7 @@ describe('LeitstandPage — Auslieferung (Issue #1836)', () => {
   ])('lässt die Platte bei %s still weg und die übrigen stehen', async (_name, fehler) => {
     m.auslieferung.mockRejectedValue(fehler)
     renderPage()
-    expect(await screen.findByRole('region', { name: 'Alter in Arbeit' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Fluss' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Fluss' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Durchsatz' })).toBeInTheDocument()
     await waitFor(() => expect(m.auslieferung).toHaveBeenCalled())
     expect(screen.queryByRole('region', { name: 'Auslieferung' })).not.toBeInTheDocument()
@@ -1080,12 +1045,11 @@ describe('LeitstandPage — Auslieferung (Issue #1836)', () => {
 })
 
 describe('LeitstandPage — ohne Codeanalyse (Issue #2449)', () => {
-  it('zeigt unten „Fluss“, „Alter in Arbeit“ und „Auslieferung“, aber keine Platte „Codeanalyse“ mehr', async () => {
+  it('zeigt unten „Fluss“ und „Auslieferung“, aber keine Platte „Codeanalyse“ mehr', async () => {
     renderPage()
     const auslieferungPlatte = await screen.findByRole('region', { name: 'Auslieferung' })
     const bereich = screen.getByTestId('leitstand-fluss')
     expect(within(bereich).getByRole('region', { name: 'Fluss' })).toBeInTheDocument()
-    expect(within(bereich).getByRole('region', { name: 'Alter in Arbeit' })).toBeInTheDocument()
     expect(bereich).toContainElement(auslieferungPlatte)
     expect(screen.queryByRole('region', { name: 'Codeanalyse' })).not.toBeInTheDocument()
     expect(screen.queryByText('Codeanalyse')).not.toBeInTheDocument()

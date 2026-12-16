@@ -43,8 +43,8 @@ import org.springframework.test.web.servlet.MockMvc;
 /**
  * Die vier Szenarien der fachlichen Quelle #1751, die am Zusammenspiel von Erfassung (Issue #1768)
  * und Endpunkten (Issue #1773) hängen (Issue #1774, Plan #1765 E3, E4, E10): durchgehend über die
- * Schreibwege, die das Board benutzt, und gelesen über {@code /dashboard/flow} und {@code
- * /dashboard/aging}.
+ * Schreibwege, die das Board benutzt, und gelesen über {@code /dashboard/flow}. Die Platte „Alter
+ * in Arbeit“ ist entfallen (Issue #2451), ihre Fälle mit ihr.
  *
  * <p>Jeder Fall stellt die Uhr zuerst auf den nächsten Mittag in der Zone des Lesers, damit kein
  * Vorher-nachher-Vergleich über eine Tagesgrenze läuft.
@@ -52,7 +52,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @AutoConfigureMockMvc
 @Import(StellbareUhrConfig.class)
-class FlussUndAlterSzenarienIT extends AbstractIntegrationTest {
+class FlussSzenarienIT extends AbstractIntegrationTest {
 
   private static final String OWNER = "szenario-owner@example.com";
   private static final String ZONE = "Europe/Berlin";
@@ -124,12 +124,6 @@ class FlussUndAlterSzenarienIT extends AbstractIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath(tag("ready")).value(1))
         .andExpect(jsonPath(tag("backlog")).value(0));
-    mvc.perform(get(aging()).cookie(login))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.ready.cards.length()").value(1))
-        .andExpect(jsonPath("$.ready.cards[0].id").value(karte))
-        .andExpect(jsonPath("$.ready.cards[0].ageSeconds").value(Duration.ofHours(2).toSeconds()))
-        .andExpect(jsonPath("$.ready.cards[0].ageIsMinimum").value(false));
   }
 
   @Test
@@ -143,35 +137,27 @@ class FlussUndAlterSzenarienIT extends AbstractIntegrationTest {
     LocalDate heute = LocalDate.ofInstant(uhr.instant(), ZoneId.of(ZONE));
     int fertigIndex = LETZTER_TAG - (int) ChronoUnit.DAYS.between(fertigTag, heute);
     String flussVorher = fluss();
-    String alterVorher = alter();
     mvc.perform(get(flow()).param("zone", ZONE).cookie(login))
         .andExpect(jsonPath("$.days[" + fertigIndex + "].done").value(1))
         .andExpect(jsonPath(tag("done")).value(0));
-    mvc.perform(get(aging()).cookie(login))
-        .andExpect(jsonPath("$.inReview.comparisonCount").value(1));
 
     assertThat(doneRetention.archiveExpiredDoneCards(uhr.instant(), 14)).isEqualTo(1);
 
     assertThat(jdbc.queryForObject("SELECT archived FROM card WHERE id = ?", Boolean.class, karte))
         .isTrue();
     assertThat(fluss()).isEqualTo(flussVorher);
-    assertThat(alter()).isEqualTo(alterVorher);
   }
 
   @Test
   @DisplayName("Szenario: Dokumente bleiben draußen")
   void dokumenteBleibenDraussen() throws Exception {
     long plan = anlegen("In Review", "[Plan] Leitstand");
-    long paket = anlegen("In Review", "Paket");
+    anlegen("In Review", "Paket");
     weiter(Duration.ofDays(21));
 
     mvc.perform(get(flow()).param("zone", ZONE).cookie(login))
         .andExpect(status().isOk())
         .andExpect(jsonPath(tag("inReview")).value(1));
-    mvc.perform(get(aging()).cookie(login))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.inReview.cards.length()").value(1))
-        .andExpect(jsonPath("$.inReview.cards[0].id").value(paket));
     assertThat(aufenthalte(plan)).isEmpty();
   }
 
@@ -181,24 +167,12 @@ class FlussUndAlterSzenarienIT extends AbstractIntegrationTest {
     return "/api/boards/" + board.id() + "/dashboard/flow";
   }
 
-  private String aging() {
-    return "/api/boards/" + board.id() + "/dashboard/aging";
-  }
-
   private static String tag(String band) {
     return "$.days[" + LETZTER_TAG + "]." + band;
   }
 
   private String fluss() throws Exception {
     return mvc.perform(get(flow()).param("zone", ZONE).cookie(login))
-        .andExpect(status().isOk())
-        .andReturn()
-        .getResponse()
-        .getContentAsString();
-  }
-
-  private String alter() throws Exception {
-    return mvc.perform(get(aging()).cookie(login))
         .andExpect(status().isOk())
         .andReturn()
         .getResponse()

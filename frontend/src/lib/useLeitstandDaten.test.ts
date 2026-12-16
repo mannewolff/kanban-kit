@@ -2,14 +2,14 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { boardsApi, type Board } from '../api/boards'
 import { ApiError } from '../api/client'
-import { dashboardApi, type AgingWip, type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
+import { dashboardApi, type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
 import { epicsApi, type Epic } from '../api/epics'
 import { nightRunsApi, type NightRunModels, type NightRunRework, type NightRunView } from '../api/nightRuns'
 import { publishOrdersApi, type PublishOrder } from '../api/publishOrders'
 import { useLeitstandDaten } from './useLeitstandDaten'
 
 vi.mock('../api/boards', () => ({ boardsApi: { get: vi.fn() } }))
-vi.mock('../api/dashboard', () => ({ dashboardApi: { get: vi.fn(), flow: vi.fn(), aging: vi.fn(), delivery: vi.fn() } }))
+vi.mock('../api/dashboard', () => ({ dashboardApi: { get: vi.fn(), flow: vi.fn(), delivery: vi.fn() } }))
 vi.mock('../api/epics', () => ({ epicsApi: { list: vi.fn() } }))
 vi.mock('../api/nightRuns', () => ({ nightRunsApi: { list: vi.fn(), errorClassCounts: vi.fn(), rework: vi.fn(), models: vi.fn() } }))
 vi.mock('../api/publishOrders', () => ({ publishOrdersApi: { listByBoard: vi.fn() } }))
@@ -18,7 +18,6 @@ const m = {
   board: boardsApi.get as ReturnType<typeof vi.fn>,
   kpis: dashboardApi.get as ReturnType<typeof vi.fn>,
   fluss: dashboardApi.flow as ReturnType<typeof vi.fn>,
-  alter: dashboardApi.aging as ReturnType<typeof vi.fn>,
   auslieferung: dashboardApi.delivery as ReturnType<typeof vi.fn>,
   epics: epicsApi.list as ReturnType<typeof vi.fn>,
   laeufe: nightRunsApi.list as ReturnType<typeof vi.fn>,
@@ -51,16 +50,6 @@ const kpis = (): BoardDashboardKpis => ({
 const fluss = (): BoardFlow => ({
   days: [{ date: '2026-10-15', known: true, backlog: 4, ready: 2, inProgress: 1, inReview: 3, done: 5 }],
   dataSince: null,
-})
-
-const alter = (): AgingWip => ({
-  ready: { comparisonCount: 0, thresholdSeconds: null, cards: [] },
-  inProgress: { comparisonCount: 0, thresholdSeconds: null, cards: [] },
-  inReview: {
-    comparisonCount: 6,
-    thresholdSeconds: 86_400,
-    cards: [{ id: 3, number: 1712, title: 'Endpunkt', ageSeconds: 172_800, ageIsMinimum: false, overThreshold: true }],
-  },
 })
 
 const auslieferung = (): DeliveryView => ({
@@ -161,7 +150,6 @@ beforeEach(() => {
   m.board.mockResolvedValue(board())
   m.kpis.mockResolvedValue(kpis())
   m.fluss.mockResolvedValue(fluss())
-  m.alter.mockResolvedValue(alter())
   m.auslieferung.mockResolvedValue(auslieferung())
   m.epics.mockResolvedValue([epic(1, 'Nachtlauf-Auswertung')])
   m.laeufe.mockResolvedValue([lauf(1, '2026-09-10T21:00:00Z'), lauf(3, '2026-09-14T21:10:00Z')])
@@ -201,7 +189,6 @@ describe('useLeitstandDaten — Board-ID', () => {
     expect(m.nacharbeit).not.toHaveBeenCalled()
     expect(m.modelle).not.toHaveBeenCalled()
     expect(m.fluss).not.toHaveBeenCalled()
-    expect(m.alter).not.toHaveBeenCalled()
     expect(m.auslieferung).not.toHaveBeenCalled()
     expect(m.veroeffentlichung).not.toHaveBeenCalled()
   })
@@ -348,41 +335,28 @@ describe('useLeitstandDaten — Modelle (Issue #1949)', () => {
   })
 })
 
-describe('useLeitstandDaten — Fluss und Alter in Arbeit (Issue #1778)', () => {
-  it('lädt Fluss und Alter zum Board neben den Kennzahlen, ohne auf das Projekt zu warten', async () => {
+describe('useLeitstandDaten — Fluss (Issue #1778)', () => {
+  it('lädt den Fluss zum Board neben den Kennzahlen, ohne auf das Projekt zu warten', async () => {
     const erstes = offen<Board>()
     m.board.mockReturnValue(erstes.versprechen)
     const { result } = renderHook(() => useLeitstandDaten('7'))
     expect(result.current.fluss).toEqual({ art: 'laedt' })
-    expect(result.current.alter).toEqual({ art: 'laedt' })
     expect(m.fluss).toHaveBeenCalledWith(7)
-    expect(m.alter).toHaveBeenCalledWith(7)
     await waitFor(() => expect(result.current.fluss).toEqual({ art: 'da', wert: fluss() }))
-    await waitFor(() => expect(result.current.alter).toEqual({ art: 'da', wert: alter() }))
   })
 
-  it('lädt zu einer neuen Board-ID Fluss und Alter neu', async () => {
+  it('lädt zu einer neuen Board-ID den Fluss neu', async () => {
     const { result, rerender } = renderHook((boardId: string) => useLeitstandDaten(boardId), { initialProps: '7' })
-    await waitFor(() => expect(result.current.alter.art).toBe('da'))
+    await waitFor(() => expect(result.current.fluss.art).toBe('da'))
     rerender('8')
     expect(m.fluss).toHaveBeenLastCalledWith(8)
-    expect(m.alter).toHaveBeenLastCalledWith(8)
   })
 
   it('lässt bei einem Fehler des Flusses die übrigen Abrufe stehen', async () => {
     m.fluss.mockRejectedValue(new Error('Netz'))
     const { result } = renderHook(() => useLeitstandDaten('7'))
     await waitFor(() => expect(result.current.fluss).toEqual({ art: 'fehler' }))
-    await waitFor(() => expect(result.current.alter).toEqual({ art: 'da', wert: alter() }))
-    expect(result.current.kpis).toEqual({ art: 'da', wert: kpis() })
-  })
-
-  it('deutet 403 beim Alter als „ohne Recht" und lässt Fluss und Kennzahlen stehen', async () => {
-    m.alter.mockRejectedValue(new ApiError(403, 'Forbidden'))
-    const { result } = renderHook(() => useLeitstandDaten('7'))
-    await waitFor(() => expect(result.current.alter).toEqual({ art: 'ohneRecht' }))
-    await waitFor(() => expect(result.current.fluss).toEqual({ art: 'da', wert: fluss() }))
-    expect(result.current.kpis).toEqual({ art: 'da', wert: kpis() })
+    await waitFor(() => expect(result.current.kpis).toEqual({ art: 'da', wert: kpis() }))
   })
 })
 
@@ -484,8 +458,7 @@ describe('useLeitstandDaten — Auslieferung (Issue #1836)', () => {
     m.auslieferung.mockRejectedValue(fehler)
     const { result } = renderHook(() => useLeitstandDaten('7'))
     await waitFor(() => expect(result.current.auslieferung).toEqual(erwartet))
-    await waitFor(() => expect(result.current.alter).toEqual({ art: 'da', wert: alter() }))
-    expect(result.current.fluss).toEqual({ art: 'da', wert: fluss() })
+    await waitFor(() => expect(result.current.fluss).toEqual({ art: 'da', wert: fluss() }))
     expect(result.current.kpis).toEqual({ art: 'da', wert: kpis() })
   })
 })

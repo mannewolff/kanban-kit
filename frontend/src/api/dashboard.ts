@@ -89,32 +89,6 @@ export interface BoardFlow {
   dataSince: string | null
 }
 
-/** Eine Karte der Platte „Alter in Arbeit“ mit ihrem Alter seit dem letzten Eintritt. */
-export interface AgingCard {
-  id: number
-  number: number
-  title: string
-  ageSeconds: number
-  /** Eintritt unbekannt: `ageSeconds` ist nur der Mindestwert ab dem frühesten bekannten Zeitpunkt. */
-  ageIsMinimum: boolean
-  overThreshold: boolean
-}
-
-/** Ein Zustand der Platte „Alter in Arbeit“: Vergleichswerte, Schwelle und Karten, die älteste zuerst. */
-export interface AgingState {
-  comparisonCount: number
-  /** Die 85-%-Schwelle in Sekunden; `null` unter fünf Vergleichswerten. */
-  thresholdSeconds: number | null
-  cards: AgingCard[]
-}
-
-/** Die Platte „Alter in Arbeit“ je Zustand Ready, In Progress und In Review (Issue #1773). */
-export interface AgingWip {
-  ready: AgingState
-  inProgress: AgingState
-  inReview: AgingState
-}
-
 /** Versuche eines Wochenfensters der Platte „Auslieferung“ (dieselben Fenster wie beim Durchsatz). */
 export interface DeliveryWeek {
   weekStart: string
@@ -155,8 +129,6 @@ export const dashboardApi = {
   /** Die Tage der Platte „Fluss“ in der Zone des Lesers (Plan #1765, E9). */
   flow: (boardId: number, zone: string = leserZone()) =>
     apiFetch<BoardFlow>(`/api/boards/${boardId}/dashboard/flow?${new URLSearchParams({ zone })}`),
-  /** Die Platte „Alter in Arbeit“. */
-  aging: (boardId: number) => apiFetch<AgingWip>(`/api/boards/${boardId}/dashboard/aging`),
   /** Die Platte „Auslieferung“ mit den Daten des ganzen Projekts (Plan #1831, E1, E5). */
   delivery: (boardId: number) => apiFetch<DeliveryView>(`/api/boards/${boardId}/dashboard/delivery`),
 }

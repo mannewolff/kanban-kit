@@ -6,12 +6,11 @@ import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { cardsApi, type CardByNumber } from '../api/cards'
 import { ApiError } from '../api/client'
-import { type AgingWip, type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
+import { type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
 import { type Epic } from '../api/epics'
 import { type NightRunErrorClassCounts, type NightRunItemView, type NightRunModels, type NightRunRework, type NightRunView } from '../api/nightRuns'
 import { CardDetailModal } from '../components/CardDetailModal'
 import { Erklaerung } from '../components/Erklaerung'
-import { AlterInArbeitPlatte } from '../components/leitstand/AlterInArbeitPlatte'
 import { AuslieferungPlatte } from '../components/leitstand/AuslieferungPlatte'
 import { FestgefahrenAngaben } from '../components/leitstand/FestgefahrenAngaben'
 import { GleichzeitigkeitMarken } from '../components/leitstand/GleichzeitigkeitMarken'
@@ -92,9 +91,9 @@ import {
  * `docs/entwurf-leitstand.html` (CSS Z. 390–722, 977–1017; HTML Z. 1200–1678). Er ersetzt die
  * Kennzahlen-Ansicht: Laufband des jüngsten Laufs, vier Kennzahl-Kacheln, Verbrauch mit
  * Zeitraum-Wahl und der Rumpf aus „Letzter Lauf", „Durchsatz", „Implementierungszeit",
- * „Abbruchgründe", „Nacharbeit" und „Modelle"; darunter in voller Breite „Fluss", „Alter in
- * Arbeit" (Issue #1778) und „Auslieferung" (Issue #1836); die Platte „Codeanalyse" (Issue #2280)
- * entfällt vorerst (Issue #2449).
+ * „Abbruchgründe", „Nacharbeit" und „Modelle"; darunter in voller Breite „Fluss" (Issue #1778) und
+ * „Auslieferung" (Issue #1836); die Platte „Codeanalyse" (Issue #2280) entfällt vorerst (Issue #2449),
+ * die Platte „Alter in Arbeit" ersatzlos (Issue #2451).
  * Die Platte „Liegengeblieben" des Entwurfs entfällt (Manne, 2026-09-17, #983) — die Kennzahl
  * `outliers` bleibt im Backend, wird hier aber nicht mehr dargestellt.
  *
@@ -107,7 +106,7 @@ import {
  *
  * **Die Läufe sieht nur, wer sie auch auf der Nachtlauf-Seite sieht** (Owner-Recht im Backend).
  * Ohne das Recht entfallen Laufband, Nachtlauf-Kachel, Verbrauch, Letzter Lauf, Abbruchgründe,
- * Nacharbeit und Modelle still; die Board-Kennzahlen, beide Wochenplatten, „Fluss", „Alter in Arbeit" und „Auslieferung" bleiben.
+ * Nacharbeit und Modelle still; die Board-Kennzahlen, beide Wochenplatten, „Fluss" und „Auslieferung" bleiben.
  * In der „Ansicht als XY“ steht dort, wo XY die Läufe sähe, der Admin selbst aber nicht
  * (`403 vorschau-verborgen`), ein Hinweis: einer statt Laufband, Kachel, Verbrauch und Letztem Lauf,
  * je einer in „Abbruchgründe“ und „Nacharbeit“ (Plan #1914, E16).
@@ -121,7 +120,7 @@ export function LeitstandPage() {
   const t = useT().LEITSTAND
   const daten = useLeitstandDaten(boardId)
   const strenge = useProjectStrictness(daten.board.art === 'da' ? daten.board.wert.projectId : null)
-  // Die Karte kommt aus „Letzter Lauf", „Nacharbeit" oder „Alter in Arbeit" und damit immer aus einem
+  // Die Karte kommt aus „Letzter Lauf" oder „Nacharbeit" und damit immer aus einem
   // bekannten Projekt; das Projekt reist im Zustand mit, statt beim Rendern des Dialogs noch einmal gegen `null` geprüft zu werden.
   const [detail, setDetail] = useState<Auswahl | null>(null)
 
@@ -129,7 +128,7 @@ export function LeitstandPage() {
     return <Alert severity="error">{t.UNGUELTIGE_ID}</Alert>
   }
 
-  const { board, kpis, fluss, alter, auslieferung, veroeffentlichung, veroeffentlichungNeuLaden, klassen, nacharbeit, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe } = daten
+  const { board, kpis, fluss, auslieferung, veroeffentlichung, veroeffentlichungNeuLaden, klassen, nacharbeit, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe } = daten
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -175,7 +174,7 @@ export function LeitstandPage() {
         onDetail={setDetail}
       />
 
-      <FlussBereich fluss={fluss} alter={alter} auslieferung={auslieferung} projectId={projectId} onDetail={setDetail} />
+      <FlussBereich fluss={fluss} auslieferung={auslieferung} />
 
       {detail && (
         <CardDetailModal card={detail.card} canEdit={false} projectId={detail.projectId} onClose={() => setDetail(null)} />
@@ -274,30 +273,20 @@ function LeitstandRumpf({
 }
 
 /**
- * Der Abschnitt unter dem Rumpf (Issue #1778, Plan #1765 E15): „Fluss“, darunter „Alter in Arbeit“ und
- * „Auslieferung“ (Issue #1836, Plan #1831 E15), alle in voller Seitenbreite und wie „Durchsatz“ für
- * alle, die das Board sehen dürfen. Fällt ein Abruf aus, fehlt nur seine Platte. Die Kartennummer öffnet die Karte wie in „Letzter Run“ (E18).
+ * Der Abschnitt unter dem Rumpf (Issue #1778, Plan #1765 E15): „Fluss“, darunter „Auslieferung“
+ * (Issue #1836, Plan #1831 E15), beide in voller Seitenbreite und wie „Durchsatz“ für alle, die das
+ * Board sehen dürfen. Fällt ein Abruf aus, fehlt nur seine Platte.
  */
 function FlussBereich({
   fluss,
-  alter,
   auslieferung,
-  projectId,
-  onDetail,
 }: Readonly<{
   fluss: Laden<BoardFlow>
-  alter: Laden<AgingWip>
   auslieferung: Laden<DeliveryView>
-  projectId: number | null
-  onDetail: (auswahl: Auswahl) => void
 }>) {
-  const oeffnen = useKarteOeffnen(onDetail)
   return (
     <Box data-testid="leitstand-fluss" sx={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
       {fluss.art === 'da' && <FlussPlatte daten={fluss.wert} />}
-      {alter.art === 'da' && projectId !== null && (
-        <AlterInArbeitPlatte daten={alter.wert} onOeffnen={(nummer) => void oeffnen(projectId, nummer)} />
-      )}
       {auslieferung.art === 'da' && <AuslieferungPlatte daten={auslieferung.wert} />}
     </Box>
   )

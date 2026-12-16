@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FlowDay } from '../api/dashboard'
-import { alterText, FLUSS_BAENDER, flussKopf, flussPfade, flussStapel, flussTagZeilen } from './fluss'
+import { FLUSS_BAENDER, flussKopf, flussPfade, flussStapel, flussTagZeilen } from './fluss'
 
 const tag = (
   date: string,
@@ -141,31 +141,5 @@ describe('flussKopf', () => {
   it('nennt ohne dataSince die letzten zwölf Wochen', () => {
     expect(flussKopf(null, 'de')).toBe('letzte 12 Wochen')
     expect(flussKopf(null, 'en')).toBe('last 12 weeks')
-  })
-})
-
-describe('alterText', () => {
-  const STUNDE = 3600
-  const TAG = 24 * STUNDE
-
-  it('zeigt unter einem Tag die vollen Stunden', () => {
-    expect(alterText(STUNDE - 1, false, 'de')).toBe('unter 1 Std')
-    expect(alterText(STUNDE, false, 'de')).toBe('1 Std')
-    expect(alterText(TAG - 1, false, 'de')).toBe('23 Std')
-    expect(alterText(5 * STUNDE, false, 'en')).toBe('5 h')
-    expect(alterText(0, false, 'en')).toBe('under 1 h')
-  })
-
-  it('zeigt ab einem Tag die vollen Tage', () => {
-    expect(alterText(TAG, false, 'de')).toBe('1 Tag')
-    expect(alterText(3 * TAG + 5 * STUNDE, false, 'de')).toBe('3 Tage')
-    expect(alterText(TAG, false, 'en')).toBe('1 day')
-    expect(alterText(2 * TAG, false, 'en')).toBe('2 days')
-  })
-
-  it('sagt bei unbekanntem Eintritt „mindestens ‹n› Tage“', () => {
-    expect(alterText(4 * TAG, true, 'de')).toBe('mindestens 4 Tage')
-    expect(alterText(4 * TAG, true, 'en')).toBe('at least 4 days')
-    expect(alterText(2 * STUNDE, true, 'de')).toBe('mindestens 2 Std')
   })
 })

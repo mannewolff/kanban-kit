@@ -201,9 +201,7 @@ class AnbietersichtIT extends AbstractIntegrationTest {
             .contentType(JSON)
             .content("{\"body\":\"Hallo\"}"));
 
-    // Dashboards: „Alter in Arbeit“ nennt Karten mit Titel, die Kennzahlen zählen sie.
-    kundeSiehtNichts(get("/api/boards/" + a.board() + "/dashboard/aging").cookie(a.kunde()));
-    ownerSieht(get("/api/boards/" + a.board() + "/dashboard/aging").cookie(a.owner()));
+    // Dashboards: Die Kennzahlen zählen die Karten.
     kundeSiehtNichts(get("/api/boards/" + a.board() + "/dashboard").cookie(a.kunde()));
 
     // Stand der Durchläufe
@@ -273,7 +271,7 @@ class AnbietersichtIT extends AbstractIntegrationTest {
             Instant.now()));
     JsonNode board = anlegen(owner, "/api/projects/" + projekt + "/boards", "{\"name\":\"B\"}");
     long boardId = board.get("id").asLong();
-    // Spalte „In Progress“: „Alter in Arbeit“ nennt die Karten dort mit Titel.
+    // Spalte „In Progress“: Die Karten liegen in Arbeit.
     long inArbeit = board.get("columns").get(2).get("id").asLong();
     JsonNode betroffen = karteAnlegen(owner, boardId, inArbeit, BETROFFEN_TITEL);
     JsonNode reparatur = karteAnlegen(owner, boardId, inArbeit, REPARATUR_TITEL);
