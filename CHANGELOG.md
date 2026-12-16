@@ -17,6 +17,21 @@ Was ein Versionssprung von Hand verlangt, steht an genau einer Stelle: [UPGRADIN
 Die Anmeldung per Einmalcode beendet einmal alle Sitzungen, löscht gespeicherte Passwörter und
 benennt Variablen der Zählbremse um — Einzelheiten dort.
 
+## [3.27.0] – 2026-12-16
+
+- chore: release (Kartenprüfung)
+- Platte „Abbruchgründe“ aus dem Leitstand entfernt ([#2454](https://github.com/mannewolff/kanban-kit/issues/2454))
+- Platte „Nacharbeit“ samt Endpunkt entfernt ([#2453](https://github.com/mannewolff/kanban-kit/issues/2453))
+- Modelle: Dauer je Paket neben der Modellzeit in der Umsetzung ([#2452](https://github.com/mannewolff/kanban-kit/issues/2452))
+- Platte „Alter in Arbeit“ samt Backend ersatzlos entfernt ([#2451](https://github.com/mannewolff/kanban-kit/issues/2451))
+- Fluss: Done je Tag zaehlen statt seit Beginn des Zeitraums ([#2450](https://github.com/mannewolff/kanban-kit/issues/2450))
+- Platte „Codeanalyse“ aus dem Leitstand entfernt ([#2449](https://github.com/mannewolff/kanban-kit/issues/2449))
+- Platte „Vorhaben“ aus dem Leitstand entfernt ([#2447](https://github.com/mannewolff/kanban-kit/issues/2447))
+- Platte „Veröffentlichung“ ganz oben im Leitstand ([#2448](https://github.com/mannewolff/kanban-kit/issues/2448))
+- Abgebrochenen Antwortkoerper als Board-Ausfall weiterreichen ([#2446](https://github.com/mannewolff/kanban-kit/issues/2446))
+- Unklaren Ausgang eines Schreibzugriffs bis zum Fristablauf behalten ([#2445](https://github.com/mannewolff/kanban-kit/issues/2445))
+- Sicherheit: Actions in den Jobs mit Board-Token an Commit-SHAs binden ([#2442](https://github.com/mannewolff/kanban-kit/issues/2442))
+
 ## [3.26.0] – 2026-12-15
 
 - **API-Änderung:** POST /api/kanban/publish-orders/{id}/phrase-confirmation — neu verlässlich ([#2435](https://github.com/mannewolff/kanban-kit/issues/2435))
