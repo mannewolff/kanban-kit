@@ -16,9 +16,9 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Die Platte „Modelle“ des Board-Leitstands an HTTP (Issue #1947, Plan #1905 E13).
  *
- * <p>Ein eigener Endpunkt neben {@link NightRunReworkController}, damit beide Platten einzeln
- * ausfallen können. Ein reiner Aufruf des Leitstands, darum ohne {@code @ApiVertrag}. Keine eigenen
- * Exceptions: 403 und 404 liefert der Service.
+ * <p>Ein eigener Endpunkt, damit die Platte einzeln ausfallen kann. Ein reiner Aufruf des
+ * Leitstands, darum ohne {@code @ApiVertrag}. Keine eigenen Exceptions: 403 und 404 liefert der
+ * Service.
  */
 @Tag(name = "Läufe (Runner)")
 @RestController

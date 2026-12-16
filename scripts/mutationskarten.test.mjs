@@ -976,6 +976,54 @@ test('ausfuehren: ein dauerhaftes 503 endet mit fehler, boardAusfall und 1', asy
   }
 });
 
+/** Eine 200-Antwort, deren Koerper beim Lesen mit `fehler` abbricht — wie an der Frist nach den Kopfzeilen. */
+const abgebrocheneAntwort = (fehler) => new Response(new ReadableStream({
+  start(controller) {
+    controller.enqueue(new TextEncoder().encode('{"BACKLOG": ['));
+    controller.error(fehler);
+  },
+}), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+test('ausfuehren: 200 empfangen, Antwortkoerper an der Frist abgebrochen — liegezeit endet mit fehler und boardAusfall, nicht mit leerer Liste (Issue #2446)', async () => {
+  const dir = loginVerzeichnis({ host: HOST, token: 'tk_test' });
+  try {
+    const fetchImpl = async () => abgebrocheneAntwort(new DOMException('timed out', 'TimeoutError'));
+    const lauf = await ausfuehren('{"auftrag":"liegezeit","frist":1000}', { env: {}, baseDir: dir, projektDir: dir, fetchImpl, uhr: testUhr() });
+    assert.equal(lauf.code, 1);
+    assert.equal(lauf.ausgabe.ueberfaellig, undefined);
+    assert.equal(lauf.ausgabe.boardAusfall, true);
+    assert.match(lauf.ausgabe.fehler, /GET \/api\/kanban\/items/);
+    assert.match(lauf.ausgabe.fehler, /Antwort/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ausfuehren: 200 mit unvollstaendigem JSON ersetzt keine leere Kartenliste (Issue #2446)', async () => {
+  const dir = loginVerzeichnis({ host: HOST, token: 'tk_test' });
+  try {
+    const fetchImpl = async () => new Response('{"BACKLOG": [', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const lauf = await ausfuehren('{"auftrag":"liegezeit"}', { env: {}, baseDir: dir, projektDir: dir, fetchImpl, uhr: testUhr() });
+    assert.equal(lauf.code, 1);
+    assert.equal(lauf.ausgabe.ueberfaellig, undefined);
+    assert.equal(lauf.ausgabe.boardAusfall, true);
+    assert.match(lauf.ausgabe.fehler, /GET \/api\/kanban\/items/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('liegezeit: ein abgebrochener Verlauf einer Karte wirft statt die Karte zu uebergehen (Issue #2446)', async () => {
+  const { fetchImpl: board } = fakeBoard({ spalten: { BACKLOG: [karte(1, 11, kartenTitel('src/a.ts'))] } });
+  const fetchImpl = async (url, opts) => (url.endsWith('/activity')
+    ? abgebrocheneAntwort(new DOMException('aborted', 'AbortError'))
+    : board(url, opts));
+  await assert.rejects(
+    liegezeit({ ...zugang(fetchImpl), uhr: testUhr(), jetzt: new Date('2026-10-07T00:00:00Z') }),
+    (e) => e.boardAusfall === true && /\/activity/.test(e.message),
+  );
+});
+
 test('ausfuehren: ein 404 endet mit fehler ohne boardAusfall', async () => {
   const dir = loginVerzeichnis({ host: HOST, token: 'tk_test' });
   try {

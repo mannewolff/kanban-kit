@@ -80,7 +80,7 @@ class NightRunModelsServiceTest {
 
   private static List<Vorgang> fuenfUmsetzungen() {
     return IntStream.range(0, 5)
-        .mapToObj(i -> new Vorgang(LAUF, NightRunKind.NIGHT, true, i, umsetzung("fable")))
+        .mapToObj(i -> new Vorgang(LAUF, NightRunKind.NIGHT, true, i, umsetzung("fable"), i, null))
         .toList();
   }
 
@@ -161,8 +161,9 @@ class NightRunModelsServiceTest {
   void dieSpurenWerdenAbDemFruehestenLaufstartGelesen_aufMillisekundenGekuerzt() {
     vorgaenge(
         List.of(
-            new Vorgang(LAUF, NightRunKind.NIGHT, true, 0, umsetzung("fable")),
-            new Vorgang(FRUEHER_LAUF, NightRunKind.NIGHT, true, 1, umsetzung("fable"))));
+            new Vorgang(LAUF, NightRunKind.NIGHT, true, 0, umsetzung("fable"), 1001L, null),
+            new Vorgang(
+                FRUEHER_LAUF, NightRunKind.NIGHT, true, 1, umsetzung("fable"), 1002L, null)));
     boardKarten();
 
     service.modelle(USER, BOARD);
@@ -173,7 +174,8 @@ class NightRunModelsServiceTest {
 
   @Test
   void derBeginnDerSpurenIstAufMillisekundenGekuerzt() {
-    vorgaenge(List.of(new Vorgang(LAUF, NightRunKind.NIGHT, true, 0, umsetzung("fable"))));
+    vorgaenge(
+        List.of(new Vorgang(LAUF, NightRunKind.NIGHT, true, 0, umsetzung("fable"), 1003L, null)));
     when(cards.boardKarten(BOARD)).thenReturn(List.of());
 
     service.modelle(USER, BOARD);
@@ -191,7 +193,8 @@ class NightRunModelsServiceTest {
 
     List<Vorgang> mitSitzung = new ArrayList<>(fuenfUmsetzungen());
     mitSitzung.add(
-        new Vorgang(FRUEHER_LAUF, NightRunKind.INTERACTIVE, true, 5, umsetzung("gpt-astra")));
+        new Vorgang(
+            FRUEHER_LAUF, NightRunKind.INTERACTIVE, true, 5, umsetzung("gpt-astra"), 1004L, null));
     vorgaenge(mitSitzung);
     Modellvergleich mitInteraktiverSitzung = service.modelle(USER, BOARD);
 
@@ -218,7 +221,9 @@ class NightRunModelsServiceTest {
                 null,
                 true,
                 null,
-                List.of(PLAN_KARTE))));
+                List.of(PLAN_KARTE)),
+            1005L,
+            null));
     vorgaenge(vorgaenge);
     boardKarten();
     when(cards.laufBewegungen(List.of(1L, 2L, 3L, 9L), LAUF_MS))
@@ -238,5 +243,48 @@ class NightRunModelsServiceTest {
     Zeile plan = zeile(vergleich, NightRunAttemptStage.PLAN);
     assertThat(plan.model()).isEqualTo("claude-opus-5-5");
     assertThat(plan.erfolgreich()).isZero();
+  }
+
+  // Eine Karte der Gruppe ANDERE trägt weder Rückzug noch Halt in die Quote (Issue #2453).
+  @Test
+  void eineAndereKarteZaehltWederAlsPaketNochAlsDokument() {
+    int andere = 1709;
+    vorgaenge(
+        List.of(
+            new Vorgang(
+                LAUF,
+                NightRunKind.NIGHT,
+                true,
+                0,
+                new NightRunAttempt(
+                    NightRunAttemptStage.UMSETZUNG, andere, "fable", null, true, null, List.of()),
+                1L,
+                null),
+            new Vorgang(
+                LAUF,
+                NightRunKind.NIGHT,
+                true,
+                1,
+                new NightRunAttempt(
+                    NightRunAttemptStage.PLAN,
+                    FACHPLAN,
+                    "claude-opus-5-5",
+                    null,
+                    true,
+                    null,
+                    List.of(andere)),
+                2L,
+                null)));
+    boardKarten();
+    when(cards.laufBewegungen(List.of(1L, 2L, 3L, 9L), LAUF_MS))
+        .thenReturn(
+            List.of(new LaufBewegungView(9L, "MOVED", LAUF_MS, LAUF_MS, "READY", "IN_PROGRESS")));
+    when(cards.labelEreignisse(List.of(1L, 2L, 3L, 9L), LAUF_MS))
+        .thenReturn(List.of(new LabelEreignisView(9L, "kit:clarify", LAUF_MS, LAUF_MS)));
+
+    Modellvergleich vergleich = service.modelle(USER, BOARD);
+
+    assertThat(zeile(vergleich, NightRunAttemptStage.UMSETZUNG).erfolgreich()).isEqualTo(1);
+    assertThat(zeile(vergleich, NightRunAttemptStage.PLAN).erfolgreich()).isEqualTo(1);
   }
 }

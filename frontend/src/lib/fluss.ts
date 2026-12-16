@@ -3,9 +3,9 @@ import { formatierer } from '../i18n/format'
 import { woerterbuch, type Sprache } from '../i18n/woerterbuch'
 
 /**
- * Die Rechnung der Platten „Fluss“ und „Alter in Arbeit“ (Plan #1765, E9, E16, E17): Stapel, SVG-Pfade
- * und Texte aus den Antworten von `/dashboard/flow` und `/dashboard/aging`. Ohne React, ohne
- * Netzzugriff und ohne Farben — die vergibt die Platte aus dem Theme.
+ * Die Rechnung der Platte „Fluss“ (Plan #1765, E9, E16, E17): Stapel, SVG-Pfade und Texte aus der
+ * Antwort von `/dashboard/flow`. Ohne React, ohne Netzzugriff und ohne Farben — die vergibt die
+ * Platte aus dem Theme.
  */
 
 /** Ein Band der Platte „Fluss“, benannt wie die Zahl in `FlowDay`. */
@@ -115,24 +115,4 @@ export function flussKopf(dataSince: string | null, sprache: Sprache): string {
   }
   const [jahr, monat, tag] = dataSince.split('-').map(Number)
   return t.SEIT(formatierer(sprache).datum(new Date(jahr, monat - 1, tag)))
-}
-
-const STUNDE = 3600
-const TAG = 24 * STUNDE
-
-/**
- * Das Alter einer Karte in ihrem Zustand: unter einem Tag in vollen Stunden, sonst in vollen Tagen.
- * Bei unbekanntem Eintritt ist es ein Mindestwert, „mindestens ‹n› Tage“ (Quelle #1751, AK 18).
- */
-export function alterText(ageSeconds: number, ageIsMinimum: boolean, sprache: Sprache): string {
-  const t = woerterbuch(sprache).LEITSTAND_FLUSS
-  let alter: string
-  if (ageSeconds >= TAG) {
-    alter = t.TAGE(Math.floor(ageSeconds / TAG))
-  } else if (ageSeconds >= STUNDE) {
-    alter = t.STUNDEN(Math.floor(ageSeconds / STUNDE))
-  } else {
-    alter = t.UNTER_EINER_STUNDE
-  }
-  return ageIsMinimum ? t.MINDESTENS(alter) : alter
 }

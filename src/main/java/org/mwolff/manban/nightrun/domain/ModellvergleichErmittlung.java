@@ -3,6 +3,7 @@ package org.mwolff.manban.nightrun.domain;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -49,6 +50,11 @@ import org.mwolff.manban.nightrun.domain.NacharbeitErmittlung.LabelEreignis;
  *
  * <p><b>Werte (E10):</b> Medians über die Vorgänge, die den Wert tragen; bei gerader Anzahl das
  * Mittel der beiden mittleren. Unter {@link #MINDESTZAHL} Vorgängen hat eine Zeile zu wenig Daten.
+ *
+ * <p><b>Dauer je Paket (Issue #2452):</b> nur in der Stufe Umsetzung. Ein Paket zählt in der Zeile
+ * seines Modells, wenn es eine Dauer gemeldet hat und alle seine gezählten Vorgänge Umsetzungen mit
+ * demselben Modell und derselben Denktiefe sind; ein Paket mit zwei Versuchen zählt einmal. Der
+ * Median läuft über diese Pakete, die Teilmenge über alle Pakete mit einem Vorgang der Zeile.
  */
 // PMD.CouplingBetweenObjects: Die reine Ermittlung zieht die Eingabetypen der Platte „Nacharbeit“,
 // die drei Ergebnistypen und die Sammlungen für die Zurechnung im Run zusammen; eine Aufteilung
@@ -79,13 +85,17 @@ public final class ModellvergleichErmittlung {
    * @param kind Gattung des Laufs
    * @param laufAbgeschlossen der Wert {@code run_complete} des Vorgangs
    * @param position Stelle des Vorgangs in der Reihenfolge der Ausführung
+   * @param paketId Kennung des Pakets, an dem der Vorgang hängt (Issue #2452)
+   * @param paketDauerMs gemeldete Gesamtdauer dieses Pakets in Millisekunden; {@code null} ohne
    */
   public record Vorgang(
       Instant laufStart,
       NightRunKind kind,
       boolean laufAbgeschlossen,
       int position,
-      NightRunAttempt attempt) {}
+      NightRunAttempt attempt,
+      long paketId,
+      @Nullable Long paketDauerMs) {}
 
   /**
    * Die Eingaben der Ermittlung.
@@ -119,10 +129,11 @@ public final class ModellvergleichErmittlung {
                         && nummern.contains(v.attempt().cardNumber()))
             .toList();
     List<Vorgang> mitModell = gezaehlt.stream().filter(v -> v.attempt().model() != null).toList();
+    Map<Schluessel, List<Long>> paketDauern = paketDauern(gezaehlt);
 
     List<Stufe> stufen =
         EnumSet.allOf(NightRunAttemptStage.class).stream()
-            .map(stufe -> new Stufe(stufe, zeilen(stufe, mitModell, getroffen)))
+            .map(stufe -> new Stufe(stufe, zeilen(stufe, mitModell, getroffen, paketDauern)))
             .toList();
     return new Modellvergleich(kopf(gezaehlt, mitModell, jetzt), stufen);
   }
@@ -201,6 +212,37 @@ public final class ModellvergleichErmittlung {
     return getroffen;
   }
 
+  /**
+   * Die Dauern der Pakete je Zeile der Umsetzung (Issue #2452): je Paket mit gemeldeter Dauer,
+   * dessen gezählte Vorgänge alle Umsetzungen desselben Modells und derselben Denktiefe sind.
+   */
+  private static Map<Schluessel, List<Long>> paketDauern(List<Vorgang> gezaehlt) {
+    Map<Long, List<Vorgang>> jePaket =
+        gezaehlt.stream()
+            .collect(
+                Collectors.groupingBy(Vorgang::paketId, LinkedHashMap::new, Collectors.toList()));
+    Map<Schluessel, List<Long>> dauern = new HashMap<>();
+    for (List<Vorgang> paket : jePaket.values()) {
+      Vorgang erster = paket.getFirst();
+      Long dauer = erster.paketDauerMs();
+      String modell = erster.attempt().model();
+      String denktiefe = erster.attempt().effort();
+      boolean einheitlich =
+          paket.stream()
+              .allMatch(
+                  v ->
+                      v.attempt().stage() == NightRunAttemptStage.UMSETZUNG
+                          && Objects.equals(v.attempt().model(), modell)
+                          && Objects.equals(v.attempt().effort(), denktiefe));
+      if (dauer != null && modell != null && einheitlich) {
+        dauern
+            .computeIfAbsent(new Schluessel(modell, denktiefe), k -> new ArrayList<>())
+            .add(dauer);
+      }
+    }
+    return dauern;
+  }
+
   private static Optional<Vorgang> letzter(List<Vorgang> vorgaenge, Predicate<Vorgang> passt) {
     return vorgaenge.stream().filter(passt).reduce((frueher, spaeter) -> spaeter);
   }
@@ -210,7 +252,10 @@ public final class ModellvergleichErmittlung {
   }
 
   private static List<Zeile> zeilen(
-      NightRunAttemptStage stufe, List<Vorgang> mitModell, Set<Vorgang> getroffen) {
+      NightRunAttemptStage stufe,
+      List<Vorgang> mitModell,
+      Set<Vorgang> getroffen,
+      Map<Schluessel, List<Long>> paketDauern) {
     Map<Schluessel, List<Vorgang>> jeSchluessel =
         mitModell.stream()
             .filter(v -> v.attempt().stage() == stufe)
@@ -220,13 +265,28 @@ public final class ModellvergleichErmittlung {
                         new Schluessel(
                             Objects.requireNonNull(v.attempt().model()), v.attempt().effort())));
     return jeSchluessel.entrySet().stream()
-        .map(e -> zeile(e.getKey(), e.getValue(), getroffen))
+        .map(
+            e ->
+                zeile(
+                    e.getKey(),
+                    e.getValue(),
+                    getroffen,
+                    stufe == NightRunAttemptStage.UMSETZUNG
+                        ? paketDauern.getOrDefault(e.getKey(), List.of())
+                        : null))
         .sorted(ORDNUNG)
         .toList();
   }
 
+  /**
+   * Eine Zeile; {@code paketDauern} ist außerhalb der Umsetzung {@code null}, dann bleiben Median
+   * und Teilmenge der Paketdauer leer.
+   */
   private static Zeile zeile(
-      Schluessel schluessel, List<Vorgang> vorgaenge, Set<Vorgang> getroffen) {
+      Schluessel schluessel,
+      List<Vorgang> vorgaenge,
+      Set<Vorgang> getroffen,
+      @Nullable List<Long> paketDauern) {
     int erfolgreich =
         (int)
             vorgaenge.stream()
@@ -234,6 +294,9 @@ public final class ModellvergleichErmittlung {
                 .count();
     List<BigDecimal> kosten = werte(vorgaenge, NightRunUsage::costUsd).sorted().toList();
     List<Long> modellzeiten = werte(vorgaenge, NightRunUsage::modelDurationMs).sorted().toList();
+    List<Long> dauern = paketDauern == null ? List.of() : paketDauern.stream().sorted().toList();
+    int pakete =
+        paketDauern == null ? 0 : (int) vorgaenge.stream().map(Vorgang::paketId).distinct().count();
     return new Zeile(
         schluessel.model(),
         schluessel.effort(),
@@ -243,7 +306,10 @@ public final class ModellvergleichErmittlung {
         median(kosten, ModellvergleichErmittlung::kostenMittel),
         kosten.size(),
         median(modellzeiten, ModellvergleichErmittlung::modellzeitMittel),
-        modellzeiten.size());
+        modellzeiten.size(),
+        median(dauern, ModellvergleichErmittlung::modellzeitMittel),
+        dauern.size(),
+        pakete);
   }
 
   private static <T> Stream<T> werte(
@@ -273,7 +339,7 @@ public final class ModellvergleichErmittlung {
     return a.add(b).divide(ZWEI);
   }
 
-  /** Auf ganze Millisekunden, die Hälfte aufgerundet. */
+  /** Auf ganze Millisekunden, die Hälfte aufgerundet; auch für die Dauer je Paket. */
   private static Long modellzeitMittel(Long a, Long b) {
     return (a + b + 1) / 2;
   }

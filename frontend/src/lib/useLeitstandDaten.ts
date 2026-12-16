@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
 import { boardsApi, type Board } from '../api/boards'
 import { ApiError, istVorschauVerborgen } from '../api/client'
-import { dashboardApi, type AgingWip, type BoardDashboardKpis, type BoardFlow, type CodeAnalysisView, type DeliveryView, type EpicForecast } from '../api/dashboard'
+import { dashboardApi, type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
 import { epicsApi, type Epic } from '../api/epics'
-import { nightRunsApi, type NightRunErrorClassCounts, type NightRunModels, type NightRunRework, type NightRunView } from '../api/nightRuns'
+import { nightRunsApi, type NightRunModels, type NightRunView } from '../api/nightRuns'
 import { publishOrdersApi, type PublishOrder } from '../api/publishOrders'
-import { vorhabenKostenApi, type VorhabenKostenView } from '../api/vorhabenKosten'
 import { juengsterLauf } from './leitstand'
 
 /**
@@ -76,27 +75,13 @@ export interface LeitstandDaten {
   kpis: Laden<BoardDashboardKpis>
   /** Die Platte „Fluss“ (Issue #1778); wie die Kennzahlen für alle, die das Board sehen dürfen. */
   fluss: Laden<BoardFlow>
-  /** Die Platte „Alter in Arbeit“ (Issue #1778). */
-  alter: Laden<AgingWip>
-  /** Die Prognose der Platte „Vorhaben“ (Issue #1828); lädt wie der Fluss sofort zum Board. */
-  prognose: Laden<EpicForecast>
-  /**
-   * Die Kostenzeilen der Platte „Vorhaben“ (Issue #2006); lädt wie die Prognose sofort zum Board.
-   * `null` als Wert heißt ohne Verbrauchsrecht — dann steht keine Kostenzeile.
-   */
-  kosten: Laden<VorhabenKostenView[] | null>
   /** Die Platte „Auslieferung“ (Issue #1836) mit den Daten des ganzen Projekts; lädt sofort zum Board. */
   auslieferung: Laden<DeliveryView>
-  /** Die Platte „Codeanalyse“ (Issue #2278) mit den Daten des ganzen Projekts; lädt sofort zum Board. */
-  codeanalyse: Laden<CodeAnalysisView>
   /** Die Platte „Veröffentlichung“ (Issue #2326); für jedes Mitglied, lädt sofort zum Board. */
   veroeffentlichung: Laden<PublishOrder[]>
   /** Holt die Veröffentlichungsaufträge neu; die alten bleiben bis zur Antwort stehen. */
   veroeffentlichungNeuLaden: () => Promise<void>
   epics: Laden<Epic[]>
-  klassen: Laden<NightRunErrorClassCounts>
-  /** Die Nacharbeit der Runs auf diesem Board (Issue #1760); ohne Run-Recht `ohneRecht`. */
-  nacharbeit: Laden<NightRunRework>
   /** Der Modellvergleich der Runs auf diesem Board (Issue #1949); ohne Run-Recht `ohneRecht`. */
   modelle: Laden<NightRunModels>
   /** Das Projekt des Boards; `null`, solange das Board nicht geladen ist. */
@@ -113,8 +98,8 @@ export interface LeitstandDaten {
 /**
  * Lädt die Daten des Leitstands zu einem Board und leitet die Sichtwerte ab (Issue #1053).
  *
- * Die Läufe, die Fehlerklassen und damit der Verbrauch hängen am Projekt des Boards und beginnen
- * erst, wenn das Board da ist; Nacharbeit, Modelle, Fluss, Alter, Prognose, Auslieferung, Codeanalyse und Veröffentlichung hängen am Board selbst und laden sofort. Wer die
+ * Die Läufe und damit der Verbrauch hängen am Projekt des Boards und beginnen
+ * erst, wenn das Board da ist; Modelle, Fluss, Auslieferung und Veröffentlichung hängen am Board selbst und laden sofort. Wer die
  * Läufe nicht sehen darf, bekommt vom Server 403 — das bleibt als `ohneRecht` still, und die Seite
  * lässt die Lauf-Bereiche weg. In der „Ansicht als XY“ antwortet er dort, wo XY sähe, was der Admin
  * nicht sehen darf, mit `403 vorschau-verborgen`; daraus wird `vorschauVerborgen`, und die Seite
@@ -128,11 +113,7 @@ export function useLeitstandDaten(boardId: string | undefined): LeitstandDaten {
   const board = useLadenWenn(gueltigeId, (bid) => boardsApi.get(bid), [gueltigeId])
   const kpis = useLadenWenn(gueltigeId, (bid) => dashboardApi.get(bid), [gueltigeId])
   const fluss = useLadenWenn(gueltigeId, (bid) => dashboardApi.flow(bid), [gueltigeId])
-  const alter = useLadenWenn(gueltigeId, (bid) => dashboardApi.aging(bid), [gueltigeId])
-  const prognose = useLadenWenn(gueltigeId, (bid) => dashboardApi.epicForecast(bid), [gueltigeId])
-  const kosten = useLadenWenn(gueltigeId, (bid) => vorhabenKostenApi.jeBoard(bid), [gueltigeId])
   const auslieferung = useLadenWenn(gueltigeId, (bid) => dashboardApi.delivery(bid), [gueltigeId])
-  const codeanalyse = useLadenWenn(gueltigeId, (bid) => dashboardApi.codeAnalysis(bid), [gueltigeId])
   const auftraege = useLadenWenn(gueltigeId, (bid) => publishOrdersApi.listByBoard(bid), [gueltigeId])
   // Das Ergebnis eines Neuladens gilt nur anstelle des Abrufs, zu dem es gehört (`statt`): Ein
   // Wechsel des Boards lädt neu und verwirft es damit, auch wenn es erst danach eintrifft.
@@ -145,11 +126,9 @@ export function useLeitstandDaten(boardId: string | undefined): LeitstandDaten {
     }
   }
   const epics = useLadenWenn(gueltigeId, (bid) => epicsApi.list(bid), [gueltigeId])
-  const nacharbeit = useLadenWenn(gueltigeId, (bid) => nightRunsApi.rework(bid), [gueltigeId])
   const modelle = useLadenWenn(gueltigeId, (bid) => nightRunsApi.models(bid), [gueltigeId])
   const projectId = board.art === 'da' ? board.wert.projectId : null
   const laeufe = useLadenWenn(projectId, (pid) => nightRunsApi.list(pid), [projectId])
-  const klassen = useLadenWenn(projectId, (pid) => nightRunsApi.errorClassCounts(pid), [projectId])
 
   const liste = laeufe.art === 'da' ? laeufe.wert : null
   const juengster = liste === null ? null : juengsterLauf(liste)
@@ -157,5 +136,5 @@ export function useLeitstandDaten(boardId: string | undefined): LeitstandDaten {
 
   const laeufeVerborgen = laeufe.art === 'vorschauVerborgen'
 
-  return { validId: gueltigeId !== null, board, kpis, fluss, alter, prognose, kosten, auslieferung, codeanalyse, veroeffentlichung, veroeffentlichungNeuLaden, epics, klassen, nacharbeit, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe }
+  return { validId: gueltigeId !== null, board, kpis, fluss, auslieferung, veroeffentlichung, veroeffentlichungNeuLaden, epics, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe }
 }

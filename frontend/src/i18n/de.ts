@@ -940,7 +940,7 @@ export const de = {
     TOKEN: 'Token',
   },
 
-  /** Rechnung der Platten „Fluss“ und „Alter in Arbeit“, `lib/fluss.ts` (Plan #1765). */
+  /** Rechnung der Platte „Fluss“, `lib/fluss.ts` (Plan #1765). */
   LEITSTAND_FLUSS: {
     BAND: {
       done: 'Done',
@@ -953,14 +953,10 @@ export const de = {
     KEINE_DATEN: 'keine Daten',
     SEIT: (datum: string) => `seit ${datum}`,
     LETZTE_WOCHEN: 'letzte 12 Wochen',
-    UNTER_EINER_STUNDE: 'unter 1 Std',
-    STUNDEN: (anzahl: number) => `${anzahl} Std`,
-    TAGE: (anzahl: number) => (anzahl === 1 ? '1 Tag' : `${anzahl} Tage`),
-    MINDESTENS: (alter: string) => `mindestens ${alter}`,
     /** Die Platte „Fluss“ (Issue #1776). */
     TITEL: 'Fluss',
     NOTIZ: (kopf: string) => `Karten je Zustand am Tagesende · ${kopf}`,
-    DONE_HINWEIS: 'Done zählt die seit Beginn des Zeitraums fertig gewordenen Karten.',
+    DONE_HINWEIS: 'Done zählt die an diesem Tag fertig gewordenen Karten.',
     HINWEIS: 'Einen Tag überfahren oder per Tab ansteuern, um seine Zahlen zu sehen.',
     LEGENDE: 'Legende',
     TAGE_GRUPPE: 'Tage im Fluss',
@@ -968,12 +964,6 @@ export const de = {
     TAG_ARIA: (datum: string, zahlen: string) => `${datum}: ${zahlen}`,
     ARIA: (tage: number, datum: string, zahlen: string) =>
       `Fluss über ${tage} Tage, gestapelt von unten Done, In Review, In Progress, Ready, Backlog. Letzter Tag ${datum}: ${zahlen}`,
-    /** Die Platte „Alter in Arbeit“ (Issue #1777). */
-    ALTER_TITEL: 'Alter in Arbeit',
-    ALTER_NOTIZ: 'Bernstein: länger als 85 % der Aufenthalte der letzten 12 Wochen in diesem Zustand',
-    ALTER_LEER: (spalte: string) => `Keine Karte in ${spalte}`,
-    ALTER_MELDER: 'ungewöhnlich lange',
-    ALTER_KARTE_OEFFNEN: (nummer: number, titel: string) => `Karte #${nummer} öffnen: ${titel}`,
   },
 
   /** Die Platte „Auslieferung“ mit den DORA-Kennzahlen, `lib/auslieferung.ts` (Plan #1831). */
@@ -1008,47 +998,6 @@ export const de = {
     WOCHE_ARIA: (kw: number, erfolg: number, fehlschlag: number) =>
       `KW ${kw}: ${erfolg} erfolgreich, ${fehlschlag} gescheitert`,
     WOCHEN_ARIA: (wochen: string) => `Auslieferungsversuche je Woche — ${wochen}`,
-  },
-
-  /** Die Platte „Codeanalyse“ mit der Befunddichte je Kalenderwoche, `lib/codeanalyse.ts` (Plan #2272). */
-  LEITSTAND_CODEANALYSE: {
-    TITEL: 'Codeanalyse',
-    LETZTE_WOCHEN: 'letzte 12 Wochen',
-    SEIT: (datum: string) => `seit ${datum}`,
-    KOPF: (zeitraum: string) => `Kalenderwochen, ${zeitraum}`,
-    VORHER: 'vor der Codeanalyse',
-    ENDZUSTAND: 'Endzustand',
-    FEHLER: 'Fehler',
-    SICHERHEITSLUECKEN: 'Sicherheitslücken',
-    WARTBARKEITSMAENGEL: 'Wartbarkeitsmängel',
-    SUMME: 'Summe',
-    FUNDE: 'Funde',
-    ZEILEN: 'Zeilen',
-    MESSUNGEN: 'Messungen',
-    KARTEN: 'Karten',
-    DICHTE_EINHEIT: 'Funde je 1.000 Zeilen',
-    RUECKGANG: 'Rückgang der Funde',
-    LEER: 'noch keine Messung',
-    KEINE_ZAEHLENDE_WOCHE: 'In diesem Zeitraum zählt keine Messung.',
-    KEINE_DICHTE: 'keine Dichte (0 Zeilen)',
-    WOCHE_WAEHLEN: 'Eine Woche überfahren, antippen oder mit der Tastatur wählen, um alle ihre Zahlen zu sehen.',
-    NICHT_ZAEHLEND: 'nicht zählende Messungen',
-    WOCHE_ARIA: (kw: number, vorher: string, endzustand: string) =>
-      `KW ${kw}: vor der Codeanalyse ${vorher}, Endzustand ${endzustand} Funde je 1.000 Zeilen`,
-    WOCHE_LUECKE_ARIA: (kw: number) => `KW ${kw}: keine zählende Messung`,
-    WOCHE_OHNE_DICHTE_ARIA: (kw: number) => `KW ${kw}: keine Dichte (0 Zeilen)`,
-    WOCHEN_ARIA: (wochen: string) => `Befunddichte je Kalenderwoche — ${wochen}`,
-    WOCHE_TITEL: (kw: number) => `KW ${kw}`,
-    JUENGSTE_WOCHE: (kw: number) => `Jüngste Woche mit zählenden Messungen: KW ${kw}`,
-    ART: 'Art',
-    GRUENDE: {
-      'no-measurement': 'keine Messung der Codeanalyse',
-      'missing-before': 'Urteil vor der Codeanalyse fehlt',
-      'missing-final': 'Urteil über den veröffentlichten Stand fehlt',
-      'cards-removed': 'Karten vor dem Veröffentlichen herausgenommen',
-      incomplete: 'Messung unvollständig',
-      'not-attributable': 'Funde nicht zuzuordnen',
-    },
   },
 
   /** Die Platte „Veröffentlichung“ im Leitstand und auf der mobilen Läufe-Seite (Issue #2326, Plan #2310). */
@@ -1286,8 +1235,7 @@ export const de = {
     NUR_ABBRUECHE: 'Nur Abbrüche',
     KEIN_ABBRUCH_RUN: 'Kein Abbruch in diesem Run.',
     KEIN_PAKET: 'Der Run hat noch kein Arbeitspaket gemeldet.',
-    KARTE_OEFFNEN_ARIA: (nummer: number, titel: string) => `Karte #${nummer} öffnen: ${titel}`,
-    /** Beschriftung mit den Marken einer gleichzeitigen Nacht (Issue #1880, Plan #1876 E11); ohne Marke wie `KARTE_OEFFNEN_ARIA`. */
+    /** Beschriftung mit den Marken einer gleichzeitigen Nacht (Issue #1880, Plan #1876 E11); ohne Marke nur Nummer und Titel. */
     KARTE_OEFFNEN_MIT_MARKEN_ARIA: (nummer: number, titel: string, marken: readonly string[]) =>
       marken.length === 0 ? `Karte #${nummer} öffnen: ${titel}` : `Karte #${nummer} öffnen: ${titel} — ${marken.join(', ')}`,
     DURCHSATZ: 'Durchsatz',
@@ -1303,29 +1251,8 @@ export const de = {
       `Implementierungszeit der letzten ${wochen} Wochen: ${werte}, zuletzt ${zuletzt}`,
     IMPLEMENTIERUNG_LEER: 'Noch keine gemessene Implementierungszeit in den letzten Wochen.',
     LUECKE: (woche: number) => `KW ${woche}: keine gemessene Karte`,
-    ABBRUCHGRUENDE: 'Abbruchgründe',
-    RUNS: (anzahl: number) => (anzahl === 1 ? '1 Run' : `${anzahl} Runs`),
-    KEIN_ABBRUCH: 'Kein Abbruch in den aufbewahrten Runs.',
-    NACHARBEIT: 'Nacharbeit',
     NACHARBEIT_LETZTE_WOCHEN: (wochen: number) => `letzte ${wochen} Wochen`,
     NACHARBEIT_SEIT: (datum: string) => `seit ${datum}`,
-    NACHARBEIT_PAKETE: 'Pakete zurückgezogen',
-    NACHARBEIT_DOKUMENTE: 'Dokumente angehalten',
-    NACHARBEIT_QUOTE: (betroffen: number, bearbeitet: number) => `${betroffen} von ${bearbeitet}`,
-    NACHARBEIT_QUOTE_ARIA: (zeile: string, quote: string) => `${zeile}: ${quote} — Karten zeigen`,
-    NACHARBEIT_KEINE_RUNS: 'Im Bezugszeitraum gab es keinen Run.',
-    NACHARBEIT_KEIN_PAKET: 'Die Runs haben kein Paket bearbeitet.',
-    NACHARBEIT_KEIN_DOKUMENT: 'Die Runs haben kein Dokument bearbeitet.',
-    NACHARBEIT_ZURUECKGEZOGEN: (anzahl: number) => `${anzahl}× zurückgezogen`,
-    NACHARBEIT_ANGEHALTEN: (anzahl: number) => `${anzahl}× angehalten`,
-    NACHARBEIT_GRUPPE_PAKETE: 'Pakete',
-    NACHARBEIT_GRUPPE_DOKUMENTE: 'Dokumente',
-    NACHARBEIT_HINWEIS_QUOTE: (gruppe: string, quote: string) => `${gruppe} ${quote}`,
-    NACHARBEIT_HINWEIS_OHNE_KARTE: (gruppe: string) => `${gruppe} keine bearbeitete Karte`,
-    NACHARBEIT_HINWEIS_KEINE_DATEN: (gruppe: string) => `${gruppe} keine Daten`,
-    NACHARBEIT_KEINE_DATEN: 'keine Daten',
-    NACHARBEIT_WOCHE_ARIA: (woche: number, hinweis: string) => `KW ${woche}: ${hinweis}`,
-    NACHARBEIT_VERLAUF_ARIA: (wochen: number) => `Verlauf der Nacharbeit über ${wochen} Wochen`,
     MODELLE: 'Modelle',
     MODELLE_OHNE_MODELL: (anzahl: number) =>
       anzahl === 1 ? '1 Vorgang ohne Modellangabe nicht gezählt' : `${anzahl} Vorgänge ohne Modellangabe nicht gezählt`,
@@ -1349,6 +1276,8 @@ export const de = {
     MODELLE_SPALTE_VORGAENGE: 'Vorgänge',
     MODELLE_SPALTE_KOSTEN: 'Kosten je Vorgang',
     MODELLE_SPALTE_MODELLZEIT: 'Modellzeit je Vorgang',
+    MODELLE_SPALTE_PAKETDAUER: 'Dauer je Paket',
+    MODELLE_PAKETDAUER_ERKLAERUNG: 'Wanduhr-Dauer des Pakets, mit Prüfläufen; die Modellzeit ist nur die Rechenzeit des Modells.',
     MODELLE_SPALTE_ERFOLGREICH: 'erfolgreich',
     MODELLE_QUOTE: (erfolgreich: number, vorgaenge: number) => `${erfolgreich} von ${vorgaenge} erfolgreich`,
     MODELLE_ZU_WENIG_DATEN: 'zu wenig Daten',
@@ -1361,29 +1290,6 @@ export const de = {
       xhigh: 'sehr hoch',
       max: 'maximal',
     },
-    VORHABEN: 'Vorhaben',
-    OFFEN: 'offen',
-    KEIN_VORHABEN: 'Kein offenes Vorhaben.',
-    PROGNOSE_ZEILE: (p50: string, p85: string, fruehestens: boolean) => {
-      const vor = fruehestens ? 'frühestens' : 'bis'
-      return `voraussichtlich fertig: 50 % ${vor} ${p50} · 85 % ${vor} ${p85}`
-    },
-    PROGNOSE_ZU_WENIG_DURCHSATZ: 'Zu wenig Durchsatz für eine Prognose',
-    PROGNOSE_ALLE_UMGESETZT: 'alle Pakete umgesetzt',
-    PROGNOSE_ALLE_UMGESETZT_WEITERE: (dokumente: string) => `alle Pakete umgesetzt, weitere folgen aus ${dokumente}`,
-    PROGNOSE_KEINE_PAKETE: 'noch keine Pakete geschnitten',
-    PROGNOSE_OFFENE_PAKETE: (anzahl: number) => (anzahl === 1 ? '1 offenes Paket' : `${anzahl} offene Pakete`),
-    PROGNOSE_ERKLAERUNG: (p50: string, p85: string, offen: number, fruehestens: boolean) => {
-      const vor = fruehestens ? 'frühestens' : 'bis'
-      const pakete = offen === 1 ? 'das offene Paket' : `alle ${offen} offenen Pakete`
-      return (
-        `Mit 50 % Wahrscheinlichkeit sind ${vor} ${p50} ${pakete} umgesetzt, mit 85 % ${vor} ${p85}, ` +
-        'gerechnet aus dem Durchsatz der letzten 30 Tage, jeweils von 12 bis 12 Uhr.'
-      )
-    },
-    PROGNOSE_NUR_DIESES: 'Gilt, wenn das Board nur an diesem Vorhaben arbeitet.',
-    PROGNOSE_WEITERE_VORHABEN: (anzahl: number) => `${anzahl} weitere Vorhaben teilen sich den Durchsatz.`,
-    PROGNOSE_AUSSTEHEND: (dokumente: string) => `Weitere Pakete folgen aus ${dokumente}.`,
     /** Die Zeile „Voraussichtliche Kosten“ je Vorhaben (Issue #2006, fachlich #1954). */
     VORHABEN_KOSTEN: {
       TITEL: 'Kosten',

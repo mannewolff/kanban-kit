@@ -35,9 +35,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
- * Der Endpunkt der Platte „Modelle“ (Issue #1947, Plan #1905 E13), Service gemockt — Muster {@code
- * NightRunReworkControllerTest} mit standalone MockMvc. 403 und 404 liefert der Service über {@code
- * requireProjectId} und {@code requireNightRunAccess}.
+ * Der Endpunkt der Platte „Modelle“ (Issue #1947, Plan #1905 E13), Service gemockt — standalone
+ * MockMvc. 403 und 404 liefert der Service über {@code requireProjectId} und {@code
+ * requireNightRunAccess}.
  */
 class NightRunModelsControllerTest {
 
@@ -90,8 +90,27 @@ class NightRunModelsControllerTest {
                                 new BigDecimal("1.250000"),
                                 9,
                                 95_000L,
-                                12),
-                            new Zeile("fable", null, 1, 1, false, null, 0, null, 0))),
+                                12,
+                                null,
+                                0,
+                                0),
+                            new Zeile("fable", null, 1, 1, false, null, 0, null, 0, null, 0, 0))),
+                    new Stufe(
+                        NightRunAttemptStage.UMSETZUNG,
+                        List.of(
+                            new Zeile(
+                                "claude-opus-5-5",
+                                null,
+                                14,
+                                11,
+                                true,
+                                new BigDecimal("2.5"),
+                                14,
+                                180_000L,
+                                14,
+                                1_500_000L,
+                                9,
+                                12))),
                     new Stufe(NightRunAttemptStage.REVIEW, List.of()))));
 
     mvc.perform(get(PFAD))
@@ -100,7 +119,7 @@ class NightRunModelsControllerTest {
         .andExpect(jsonPath("$.lastTwelveWeeks").value(false))
         .andExpect(jsonPath("$.withoutModel").value(3))
         .andExpect(jsonPath("$.attemptsInPeriod").value(13))
-        .andExpect(jsonPath("$.stages", hasSize(2)))
+        .andExpect(jsonPath("$.stages", hasSize(3)))
         .andExpect(jsonPath("$.stages[0].stage").value("PLAN"))
         .andExpect(jsonPath("$.stages[0].rows", hasSize(2)))
         .andExpect(jsonPath("$.stages[0].rows[0].model").value("claude-opus-5-5"))
@@ -112,6 +131,9 @@ class NightRunModelsControllerTest {
         .andExpect(jsonPath("$.stages[0].rows[0].costFrom").value(9))
         .andExpect(jsonPath("$.stages[0].rows[0].modelTimeMedianMs").value(95_000))
         .andExpect(jsonPath("$.stages[0].rows[0].modelTimeFrom").value(12))
+        .andExpect(jsonPath("$.stages[0].rows[0].packageDurationMedianMs").value(nullValue()))
+        .andExpect(jsonPath("$.stages[0].rows[0].packageDurationFrom").value(0))
+        .andExpect(jsonPath("$.stages[0].rows[0].packages").value(0))
         .andExpect(jsonPath("$.stages[0].rows[1].model").value("fable"))
         .andExpect(jsonPath("$.stages[0].rows[1].effort").value(nullValue()))
         .andExpect(jsonPath("$.stages[0].rows[1].enoughData").value(false))
@@ -119,8 +141,12 @@ class NightRunModelsControllerTest {
         .andExpect(jsonPath("$.stages[0].rows[1].costFrom").value(0))
         .andExpect(jsonPath("$.stages[0].rows[1].modelTimeMedianMs").value(nullValue()))
         .andExpect(jsonPath("$.stages[0].rows[1].modelTimeFrom").value(0))
-        .andExpect(jsonPath("$.stages[1].stage").value("REVIEW"))
-        .andExpect(jsonPath("$.stages[1].rows", hasSize(0)));
+        .andExpect(jsonPath("$.stages[1].stage").value("UMSETZUNG"))
+        .andExpect(jsonPath("$.stages[1].rows[0].packageDurationMedianMs").value(1_500_000))
+        .andExpect(jsonPath("$.stages[1].rows[0].packageDurationFrom").value(9))
+        .andExpect(jsonPath("$.stages[1].rows[0].packages").value(12))
+        .andExpect(jsonPath("$.stages[2].stage").value("REVIEW"))
+        .andExpect(jsonPath("$.stages[2].rows", hasSize(0)));
   }
 
   @Test

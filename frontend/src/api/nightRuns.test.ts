@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   nightRunsApi,
   type NightRunModels,
-  type NightRunRework,
   type NightRunSubmission,
   type ReleasePreparationView,
   type RunnerJetzt,
@@ -334,28 +333,6 @@ describe('nightRunsApi', () => {
     })
   })
 
-  it('rework ruft GET /api/boards/{boardId}/night-run-rework und liefert den typisierten Aufbau', async () => {
-    const antwort: NightRunRework = {
-      dataSince: '2026-08-01T22:00:00Z',
-      runsInPeriod: true,
-      packages: { dataSince: '2026-08-01T22:00:00Z', affected: 1, processed: 14, cards: [{ number: 1712, title: 'Endpunkt', count: 2 }] },
-      documents: { dataSince: '2026-10-01T22:00:00Z', affected: 0, processed: 6, cards: [] },
-      weeks: [
-        {
-          weekStart: '2026-10-08T06:00:00Z',
-          packages: { state: 'QUOTE', affected: 1, processed: 14 },
-          documents: { state: 'KEINE_DATEN', affected: 0, processed: 0 },
-        },
-      ],
-    }
-    const f = spyFetch(JSON.stringify(antwort))
-    const ergebnis = await nightRunsApi.rework(9)
-    const c = lastCall(f)
-    expect(c.url).toBe('/api/boards/9/night-run-rework')
-    expect(c.method).toBeUndefined()
-    expect(ergebnis).toEqual(antwort)
-  })
-
   it('models ruft GET /api/boards/{boardId}/night-run-models und liefert den typisierten Aufbau', async () => {
     const antwort: NightRunModels = {
       dataSince: '2026-08-01T22:00:00Z',
@@ -376,10 +353,31 @@ describe('nightRunsApi', () => {
               costFrom: 9,
               modelTimeMedianMs: 95000,
               modelTimeFrom: 12,
+              packageDurationMedianMs: null,
+              packageDurationFrom: 0,
+              packages: 0,
             },
           ],
         },
-        { stage: 'UMSETZUNG', rows: [] },
+        {
+          stage: 'UMSETZUNG',
+          rows: [
+            {
+              model: 'claude-opus-5-5',
+              effort: null,
+              attempts: 14,
+              succeeded: 11,
+              enoughData: true,
+              costMedianUsd: 2.5,
+              costFrom: 14,
+              modelTimeMedianMs: 180000,
+              modelTimeFrom: 14,
+              packageDurationMedianMs: 1500000,
+              packageDurationFrom: 9,
+              packages: 12,
+            },
+          ],
+        },
       ],
     }
     const f = spyFetch(JSON.stringify(antwort))

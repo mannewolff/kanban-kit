@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.card.domain.FlussErmittlung.Fluss;
 import org.mwolff.manban.card.domain.FlussErmittlung.Tag;
@@ -163,59 +164,128 @@ class FlussErmittlungTest {
     assertThat(heute.inProgress()).isEqualTo(1);
   }
 
-  @Test
-  void doneBeginntVorDemZeitraumBeiNull() {
-    Instant ersterTagBeginn = lokal(ERSTER_TAG, 0, 0);
-    Fluss fluss =
-        ermittle(
-            List.of(
-                stay(1, CardStatus.DONE, ersterTagBeginn.minusSeconds(1), null),
-                stay(2, CardStatus.DONE, ersterTagBeginn, null),
-                stay(3, CardStatus.DONE, lokal(ERSTER_TAG, 18, 0), null),
-                stay(4, CardStatus.DONE, lokal(ERSTER_TAG.plusDays(1), 9, 0), null)));
+  /** Done zählt je Tag die Eintritte in Done (Issue #2450). */
+  @Nested
+  class Done {
 
-    assertThat(fluss.tage().getFirst().done()).isEqualTo(2);
-    assertThat(fluss.tage().get(1).done()).isEqualTo(3);
-    assertThat(fluss.tage().getLast().done()).isEqualTo(3);
-  }
+    @Test
+    void doneZaehltDieEintritteAmTag() {
+      LocalDate tag = HEUTE.minusDays(10);
+      Fluss fluss =
+          ermittle(
+              List.of(
+                  stay(1, CardStatus.DONE, lokal(tag.minusDays(1), 23, 59), null),
+                  stay(2, CardStatus.DONE, lokal(tag, 0, 0), null),
+                  stay(3, CardStatus.DONE, lokal(tag, 18, 0), null),
+                  stay(4, CardStatus.DONE, lokal(tag.plusDays(1), 0, 0), null)));
 
-  @Test
-  void doneMitUnbekanntemEintrittZaehltNicht() {
-    Instant saat = lokal(HEUTE.minusDays(20), 10, 0);
-    Fluss fluss =
-        ermittle(
-            JETZT,
-            List.of(
-                stay(1, BOARD, CardStatus.DONE, saat, null, false),
-                stay(2, CardStatus.DONE, saat, null)),
-            true,
-            LANGE_VORHER);
+      assertThat(tag(fluss, tag.minusDays(2)).done()).isZero();
+      assertThat(tag(fluss, tag.minusDays(1)).done()).isEqualTo(1);
+      assertThat(tag(fluss, tag).done()).isEqualTo(2);
+      assertThat(tag(fluss, tag.plusDays(1)).done()).isEqualTo(1);
+      assertThat(tag(fluss, tag.plusDays(2)).done()).isZero();
+      assertThat(fluss.tage().getLast().done()).isZero();
+    }
 
-    assertThat(fluss.tage().getLast().done()).isEqualTo(1);
-    assertThat(fluss.tage().getLast().known()).isTrue();
-  }
+    @Test
+    void eintrittVorDemZeitraumZaehltAnKeinemTag() {
+      Instant ersterTagBeginn = lokal(ERSTER_TAG, 0, 0);
+      Fluss fluss =
+          ermittle(
+              List.of(
+                  stay(1, CardStatus.DONE, ersterTagBeginn.minusSeconds(1), null),
+                  stay(2, CardStatus.DONE, ersterTagBeginn, null)));
 
-  @Test
-  void verlaesstEineKarteDoneSinktDoneUndErneutFertigZaehltSieEinmal() {
-    LocalDate fertig = HEUTE.minusDays(30);
-    LocalDate zurueck = HEUTE.minusDays(20);
-    LocalDate wiederFertig = HEUTE.minusDays(10);
-    Fluss fluss =
-        ermittle(
-            List.of(
-                stay(1, CardStatus.IN_PROGRESS, LANGE_VORHER, lokal(fertig, 10, 0)),
-                stay(1, CardStatus.DONE, lokal(fertig, 10, 0), lokal(zurueck, 10, 0)),
-                stay(1, CardStatus.IN_PROGRESS, lokal(zurueck, 10, 0), lokal(wiederFertig, 10, 0)),
-                stay(1, CardStatus.DONE, lokal(wiederFertig, 10, 0), null)));
+      assertThat(fluss.tage().getFirst().done()).isEqualTo(1);
+      assertThat(fluss.tage().stream().mapToInt(Tag::done).sum()).isEqualTo(1);
+    }
 
-    assertThat(tag(fluss, fertig.minusDays(1)).done()).isZero();
-    assertThat(tag(fluss, fertig).done()).isEqualTo(1);
-    assertThat(tag(fluss, zurueck.minusDays(1)).done()).isEqualTo(1);
-    assertThat(tag(fluss, zurueck).done()).isZero();
-    assertThat(tag(fluss, zurueck).inProgress()).isEqualTo(1);
-    assertThat(tag(fluss, wiederFertig).done()).isEqualTo(1);
-    assertThat(tag(fluss, wiederFertig).inProgress()).isZero();
-    assertThat(fluss.tage().getLast().done()).isEqualTo(1);
+    @Test
+    void doneMitUnbekanntemEintrittZaehltNicht() {
+      LocalDate saattag = HEUTE.minusDays(20);
+      Instant saat = lokal(saattag, 10, 0);
+      Fluss fluss =
+          ermittle(
+              List.of(
+                  stay(1, BOARD, CardStatus.DONE, saat, null, false),
+                  stay(2, CardStatus.DONE, saat, null)));
+
+      assertThat(tag(fluss, saattag).known()).isTrue();
+      assertThat(tag(fluss, saattag).done()).isEqualTo(1);
+      assertThat(fluss.tage().getLast().done()).isZero();
+    }
+
+    @Test
+    void wirdDoneWiederVerlassenBleibtDerEintrittGezaehlt() {
+      LocalDate fertig = HEUTE.minusDays(30);
+      LocalDate zurueck = HEUTE.minusDays(20);
+      Fluss fluss =
+          ermittle(
+              List.of(
+                  stay(1, CardStatus.DONE, lokal(fertig, 10, 0), lokal(fertig, 15, 0)),
+                  stay(1, CardStatus.IN_PROGRESS, lokal(fertig, 15, 0), lokal(fertig, 16, 0)),
+                  stay(2, CardStatus.IN_PROGRESS, LANGE_VORHER, lokal(fertig, 11, 0)),
+                  stay(2, CardStatus.DONE, lokal(fertig, 11, 0), lokal(zurueck, 10, 0)),
+                  stay(2, CardStatus.IN_PROGRESS, lokal(zurueck, 10, 0), null)));
+
+      assertThat(tag(fluss, fertig).done()).isEqualTo(2);
+      assertThat(tag(fluss, fertig.plusDays(1)).done()).isZero();
+      assertThat(tag(fluss, zurueck).done()).isZero();
+      assertThat(tag(fluss, zurueck).inProgress()).isEqualTo(1);
+    }
+
+    @Test
+    void jederEintrittZaehltAnSeinemTag() {
+      LocalDate fertig = HEUTE.minusDays(30);
+      LocalDate zurueck = HEUTE.minusDays(20);
+      LocalDate wiederFertig = HEUTE.minusDays(10);
+      Fluss fluss =
+          ermittle(
+              List.of(
+                  stay(1, CardStatus.IN_PROGRESS, LANGE_VORHER, lokal(fertig, 10, 0)),
+                  stay(1, CardStatus.DONE, lokal(fertig, 10, 0), lokal(zurueck, 10, 0)),
+                  stay(
+                      1, CardStatus.IN_PROGRESS, lokal(zurueck, 10, 0), lokal(wiederFertig, 10, 0)),
+                  stay(1, CardStatus.DONE, lokal(wiederFertig, 10, 0), null)));
+
+      assertThat(tag(fluss, fertig.minusDays(1)).done()).isZero();
+      assertThat(tag(fluss, fertig).done()).isEqualTo(1);
+      assertThat(tag(fluss, fertig.plusDays(1)).done()).isZero();
+      assertThat(tag(fluss, zurueck).inProgress()).isEqualTo(1);
+      assertThat(tag(fluss, wiederFertig).done()).isEqualTo(1);
+      assertThat(tag(fluss, wiederFertig).inProgress()).isZero();
+      assertThat(fluss.tage().stream().mapToInt(Tag::done).sum()).isEqualTo(2);
+    }
+
+    @Test
+    void heuteZaehltDoneBisJetzt() {
+      Fluss fluss =
+          ermittle(
+              List.of(
+                  stay(1, CardStatus.DONE, lokal(HEUTE, 0, 0), null),
+                  stay(2, CardStatus.DONE, JETZT.minusSeconds(60), null),
+                  stay(3, CardStatus.DONE, JETZT, null),
+                  stay(4, CardStatus.DONE, JETZT.plusSeconds(60), null)));
+
+      assertThat(fluss.tage().getLast().done()).isEqualTo(2);
+    }
+
+    @Test
+    void doneRechnetDieTagesgrenzeInDerZoneDesLesers() {
+      // 2026-10-25: Ende der Sommerzeit in Berlin, der Tag hat 25 Stunden.
+      LocalDate umstellung = LocalDate.of(2026, 10, 25);
+      Fluss fluss =
+          ermittle(
+              List.of(
+                  stay(1, CardStatus.DONE, Instant.parse("2026-10-24T22:30:00Z"), null),
+                  stay(2, CardStatus.DONE, Instant.parse("2026-10-25T22:30:00Z"), null),
+                  stay(3, CardStatus.DONE, Instant.parse("2026-10-25T23:30:00Z"), null)));
+
+      // 00:30 MESZ am 25., 23:30 MEZ am 25., 00:30 MEZ am 26.
+      assertThat(tag(fluss, umstellung.minusDays(1)).done()).isZero();
+      assertThat(tag(fluss, umstellung).done()).isEqualTo(2);
+      assertThat(tag(fluss, umstellung.plusDays(1)).done()).isEqualTo(1);
+    }
   }
 
   @Test
@@ -438,7 +508,7 @@ class FlussErmittlungTest {
     assertThat(fluss.tage()).allMatch(Tag::known);
     assertThat(tag(fluss, wechsel.minusDays(1)).ready()).isZero();
     assertThat(tag(fluss, wechsel).ready()).isEqualTo(1);
-    assertThat(fluss.tage().getLast().done()).isZero();
+    assertThat(tag(fluss, wechsel).done()).isZero();
     assertThat(fluss.tage().getLast().inReview()).isZero();
   }
 }

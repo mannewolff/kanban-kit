@@ -23,8 +23,8 @@
       "name": "Anwendung",
       "zweck": "das veroeffentlichte Anwendungs-Abbild des Basis-Stacks (docker-compose.yml)",
       "art": "abbild",
-      "bezugsstelle": "ghcr.io/mannewolff/kanban-kit:3.26.0",
-      "fassung": "3.26.0",
+      "bezugsstelle": "ghcr.io/mannewolff/kanban-kit:3.27.0",
+      "fassung": "3.27.0",
       "pruefung": "eigen",
       "ausgeliefert": true,
       "basis": "Laufzeit"
@@ -63,8 +63,8 @@
       "name": "Sicherung",
       "zweck": "das veroeffentlichte Abbild des Sicherungsdienstes (docker-compose.backup.yml)",
       "art": "abbild",
-      "bezugsstelle": "ghcr.io/mannewolff/kanban-kit-backup:3.26.0",
-      "fassung": "3.26.0",
+      "bezugsstelle": "ghcr.io/mannewolff/kanban-kit-backup:3.27.0",
+      "fassung": "3.27.0",
       "pruefung": "eigen",
       "ausgeliefert": true,
       "basis": "Sicherung: Basis"
@@ -73,10 +73,10 @@
       "name": "Sicherung: Werkzeugstufe",
       "zweck": "Baustufe, die age und rclone fuer den Sicherungs-Container aus den Quellen baut (backup/Dockerfile)",
       "art": "abbild",
-      "bezugsstelle": "golang:1.27.3-bookworm",
-      "fassung": "1.27.3-bookworm",
+      "bezugsstelle": "golang:1.27.5-bookworm",
+      "fassung": "1.27.5-bookworm",
       "pruefung": "bezug",
-      "digest": "sha256:21ade014faf952365b9ecbd8dbdb87176fbacb82fac9fb132d9f2a7b8cc3f132",
+      "digest": "sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f",
       "ausgeliefert": true,
       "verwendung": "bau"
     },
@@ -104,6 +104,14 @@
       "art": "archiv",
       "bezugsstelle": "https://proxy.golang.org/github.com/rclone/rclone/@v/v1.76.0.zip",
       "fassung": "1.76.0",
+      "pruefung": "bezug"
+    },
+    {
+      "name": "Sicherung: rclone, golang.org/x/net",
+      "zweck": "Mindestfassung von golang.org/x/net im Bau von rclone, gegen CVE-2026-97044 und -97047 (backup/Dockerfile)",
+      "art": "archiv",
+      "bezugsstelle": "https://proxy.golang.org/golang.org/x/net/@v/v0.64.0.zip",
+      "fassung": "0.64.0",
       "pruefung": "bezug"
     },
     {

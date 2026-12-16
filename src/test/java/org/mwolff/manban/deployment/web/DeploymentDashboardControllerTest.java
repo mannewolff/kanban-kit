@@ -29,9 +29,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
- * Der Endpunkt der Platte „Auslieferung“ (Issue #1835, Plan #1831 E5), Service gemockt — Muster
- * {@code NightRunReworkControllerTest} mit standalone MockMvc. Dass der volle Kontext jedem
- * Mitglied liest und einem Nichtmitglied 404 gibt, belegt {@code AuslieferungSzenarienIT}.
+ * Der Endpunkt der Platte „Auslieferung“ (Issue #1835, Plan #1831 E5), Service gemockt — standalone
+ * MockMvc. Dass der volle Kontext jedem Mitglied liest und einem Nichtmitglied 404 gibt, belegt
+ * {@code AuslieferungSzenarienIT}.
  */
 class DeploymentDashboardControllerTest {
 

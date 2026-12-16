@@ -39,7 +39,7 @@ public record BoardFlowView(
       @Schema(description = "Arbeitspakete im Zustand In Review am Tagesende.", example = "3")
           @Nullable Integer inReview,
       @Schema(
-              description = "Seit Beginn des Zeitraums fertig gewordene Arbeitspakete.",
-              example = "9")
+              description = "An diesem Tag fertig gewordene Arbeitspakete (Eintritte in Done).",
+              example = "2")
           @Nullable Integer done) {}
 }

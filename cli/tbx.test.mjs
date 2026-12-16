@@ -831,6 +831,56 @@ test('Gesamtfrist: kein Versuch dauert über sie hinaus, und die Meldung nennt s
   assert.equal(uhr.zeit(), 45_000);
 });
 
+test('Gesamtfrist: nach einem gesendeten Schreibzugriff mit unklarem Ausgang bleibt er unklar, samt Schluessel (Issue #2445)', async () => {
+  // Erster POST geht hinaus und bricht ab; die Wartezeit davor reicht genau bis zur Gesamtfrist.
+  const uhr = fakeUhr();
+  const fetchImpl = folge(netzfehler('ECONNRESET'));
+  await assert.rejects(
+    () =>
+      tokenFetch('https://h', 'tk', '/p', { method: 'POST', idempotencyKey: 'k' }, fetchImpl, {
+        uhr,
+        env: {},
+        frist: wartezeitMs(1, null, () => 0),
+        argv: ['issue', 'create', '--title', 't'],
+      }),
+    (e) =>
+      e instanceof CliError
+      && e.boardAusfall === true
+      && e.rueckmeldung === RUECKMELDUNG.AUSGANG_UNKLAR
+      && !e.message.includes('nicht gesendet')
+      && e.message.includes(GESAMTFRIST_ERREICHT)
+      && e.message.includes('tbx issue create --title t --idempotency-key k'),
+  );
+  assert.equal(fetchImpl.aufrufe.length, 1);
+});
+
+test('Gesamtfrist: ein frueherer unklarer Ausgang bleibt unklar, auch wenn der letzte Versuch klar abgewiesen wurde (Issue #2445)', async () => {
+  const uhr = fakeUhr();
+  const fetchImpl = folge(netzfehler('ECONNRESET'), jsonResponse(429, UEBERLAST));
+  await assert.rejects(
+    () =>
+      tokenFetch('https://h', 'tk', '/p', { method: 'POST', idempotencyKey: 'k' }, fetchImpl, {
+        uhr,
+        env: {},
+        frist: wartezeitMs(1, null, () => 0) + 1,
+        ausfallWerfen: true,
+      }),
+    (e) => e instanceof CliError && e.boardAusfall === true && e.rueckmeldung === RUECKMELDUNG.AUSGANG_UNKLAR
+      && e.message.includes('Schluessel: k'),
+  );
+  assert.equal(fetchImpl.aufrufe.length, 2);
+});
+
+test('Gesamtfrist: ein lesender Aufruf bleibt am Fristende nicht ausgefuehrt (Issue #2445)', async () => {
+  const uhr = fakeUhr();
+  const fetchImpl = folge(netzfehler('ECONNRESET'));
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', {}, fetchImpl, { uhr, env: {}, frist: wartezeitMs(1, null, () => 0) }),
+    (e) => e instanceof CliError && e.rueckmeldung === RUECKMELDUNG.NICHT_AUSGEFUEHRT && e.message.includes('nicht gesendet'),
+  );
+  assert.equal(fetchImpl.aufrufe.length, 1);
+});
+
 test('Board-Ausfall: dauerhaftes 503 wirft mit ausfallWerfen, ohne kommt die Antwort wie bisher', async () => {
   await assert.rejects(
     () => tokenFetch('https://h', 'tk', '/p', {}, folge(jsonResponse(503, { message: 'Neustart' })), {

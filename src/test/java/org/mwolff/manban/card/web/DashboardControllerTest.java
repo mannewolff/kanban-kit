@@ -15,7 +15,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mwolff.manban.card.application.AgingWipView;
 import org.mwolff.manban.card.application.BoardDashboardKpis;
 import org.mwolff.manban.card.application.BoardFlowView;
 import org.mwolff.manban.card.application.BoardFlussService;
@@ -142,15 +141,6 @@ class DashboardControllerTest {
     assertThatThrownBy(() -> controller.flow(3L, 7L, ZoneId.of(zone)))
         .isInstanceOf(KeineRegionszoneException.class);
     verifyNoInteractions(fluss);
-  }
-
-  @Test
-  void aging_delegatesWithUserAndBoard() {
-    AgingWipView.State leer = new AgingWipView.State(0, null, List.of());
-    AgingWipView view = new AgingWipView(leer, leer, leer);
-    when(fluss.aging(3L, 7L)).thenReturn(view);
-
-    assertThat(controller.aging(3L, 7L)).isSameAs(view);
   }
 
   @Test

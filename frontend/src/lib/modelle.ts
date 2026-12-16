@@ -13,7 +13,7 @@ type Texte = Woerterbuch['LEITSTAND']
 /** Formatiert einen Zeitpunkt als Datum der Oberflächensprache. */
 type Datum = (iso: string) => string
 
-/** Der Bezugszeitraum der Platte — dieselben Wochenfenster wie bei „Nacharbeit“ (AK 7). */
+/** Der Bezugszeitraum der Platte: die zwölf Wochenfenster (AK 7). */
 const WOCHEN = 12
 
 /**
@@ -65,4 +65,10 @@ export function kostenText(t: Texte, f: Pick<Formatierer, 'geld'>, zeile: NightR
 export function modellzeitText(t: Texte, f: Pick<Formatierer, 'dauer'>, zeile: NightRunModelRow): string {
   const wert = zeile.modelTimeMedianMs === null ? null : f.dauer(zeile.modelTimeMedianMs / 1000)
   return teilmenge(t, wert, zeile.modelTimeFrom, zeile.attempts)
+}
+
+/** Der Median der Dauer je Paket als Dauer, mit Teilmenge über die Pakete der Zeile (Issue #2452). */
+export function paketDauerText(t: Texte, f: Pick<Formatierer, 'dauer'>, zeile: NightRunModelRow): string {
+  const wert = zeile.packageDurationMedianMs === null ? null : f.dauer(zeile.packageDurationMedianMs / 1000)
+  return teilmenge(t, wert, zeile.packageDurationFrom, zeile.packages)
 }

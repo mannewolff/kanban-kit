@@ -24,6 +24,9 @@ const zeile = (teil: Partial<NightRunModelRow> = {}): NightRunModelRow => ({
   costFrom: 5,
   modelTimeMedianMs: 30_000,
   modelTimeFrom: 5,
+  packageDurationMedianMs: null,
+  packageDurationFrom: 0,
+  packages: 0,
   ...teil,
 })
 
@@ -121,7 +124,8 @@ describe('ModellePlatte', () => {
     const reihen = within(stufe('Umsetzung')).getAllByRole('row').slice(1)
     expect(reihen[0]).toHaveTextContent('1,25 $ (aus 9 von 12)')
     expect(reihen[0]).toHaveTextContent('9 von 12 erfolgreich')
-    expect(within(reihen[1]).getAllByText('nicht gemessen')).toHaveLength(2)
+    // Kosten, Modellzeit und — nur in der Umsetzung — die Dauer je Paket (Issue #2452).
+    expect(within(reihen[1]).getAllByText('nicht gemessen')).toHaveLength(3)
   })
 
   it('gibt jeder Zeile einen eigenen Schlüssel aus Modell und Aufwand (Issue #1958)', () => {
@@ -167,6 +171,8 @@ describe('ModellePlatte', () => {
     const kopf = within(stufe('Umsetzung')).getByRole('columnheader', { name: 'erfolgreich' })
     const ausloeser = within(kopf).getByText('erfolgreich')
     expect(ausloeser).toHaveAttribute('tabindex', '0')
+    // In der Umsetzung steht davor die Erklärung zu „Dauer je Paket“ (Issue #2452).
+    await userEvent.tab()
     await userEvent.tab()
     expect(ausloeser).toHaveFocus()
     expect(await screen.findByRole('tooltip')).toHaveTextContent(de.LEITSTAND.MODELLE_ERFOLG_ERKLAERUNG.UMSETZUNG)
@@ -189,6 +195,72 @@ describe('ModellePlatte', () => {
     expect(within(tabelle).getByRole('rowheader')).toHaveTextContent('claude-opus-5-5 · extra high')
     expect(tabelle).toHaveTextContent('too little data')
     expect(screen.getAllByText('No attempt with a reported model')).toHaveLength(4)
+  })
+
+  describe('Dauer je Paket (Issue #2452)', () => {
+    const umsetzung = (teil: Partial<NightRunModelRow> = {}) =>
+      zeile({ modelTimeMedianMs: 180_000, packageDurationMedianMs: 1_500_000, packageDurationFrom: 4, packages: 4, ...teil })
+
+    it('steht in der Umsetzung rechts neben der Modellzeit', () => {
+      zeige(daten({ UMSETZUNG: [umsetzung()] }))
+
+      const tabelle = stufe('Umsetzung')
+      expect(within(tabelle).getAllByRole('columnheader').map((k) => k.textContent)).toEqual([
+        'Modell',
+        'Vorgänge',
+        'Kosten je Vorgang',
+        'Modellzeit je Vorgang',
+        'Dauer je Paket',
+        'erfolgreich',
+      ])
+      const zellen = within(within(tabelle).getByRole('row', { name: /claude-opus-5-5/ })).getAllByRole('cell')
+      expect(zellen[2]).toHaveTextContent('3 Min')
+      expect(zellen[3]).toHaveTextContent('25 Min')
+      expect(zellen[3]).not.toHaveTextContent('aus')
+    })
+
+    it('nennt die Teilmenge der Pakete und eine fehlende Messung', () => {
+      zeige(
+        daten({
+          UMSETZUNG: [
+            umsetzung({ model: 'a', packageDurationFrom: 9, packages: 12 }),
+            umsetzung({ model: 'b', packageDurationMedianMs: null, packageDurationFrom: 0, packages: 3 }),
+          ],
+        }),
+      )
+
+      const reihen = within(stufe('Umsetzung')).getAllByRole('row').slice(1)
+      expect(within(reihen[0]).getAllByRole('cell')[3]).toHaveTextContent('25 Min (aus 9 von 12)')
+      expect(within(reihen[1]).getAllByRole('cell')[3]).toHaveTextContent('nicht gemessen')
+    })
+
+    it('fehlt in den übrigen Stufen', () => {
+      zeige(daten({ PLAN: [zeile()], REVIEW: [zeile()], PAKETE: [zeile()], ABDECKUNG: [zeile()] }))
+
+      for (const name of ['Plan', 'Prüfung', 'Arbeitspakete', 'Abdeckung']) {
+        expect(within(stufe(name)).queryByRole('columnheader', { name: 'Dauer je Paket' })).not.toBeInTheDocument()
+        expect(within(within(stufe(name)).getByRole('row', { name: /claude-opus-5-5/ })).getAllByRole('cell')).toHaveLength(4)
+      }
+    })
+
+    it('erklärt am Kopf den Unterschied zur Modellzeit — per Fokus erreichbar', async () => {
+      zeige(daten({ UMSETZUNG: [umsetzung()] }))
+
+      const kopf = within(stufe('Umsetzung')).getByRole('columnheader', { name: 'Dauer je Paket' })
+      const ausloeser = within(kopf).getByText('Dauer je Paket')
+      expect(ausloeser).toHaveAttribute('tabindex', '0')
+      await userEvent.tab()
+      expect(ausloeser).toHaveFocus()
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        'Wanduhr-Dauer des Pakets, mit Prüfläufen; die Modellzeit ist nur die Rechenzeit des Modells.',
+      )
+    })
+
+    it('steht auf Englisch übersetzt', () => {
+      zeige(daten({ UMSETZUNG: [umsetzung()] }), 'en')
+
+      expect(within(screen.getByRole('table', { name: 'Implementation' })).getByRole('columnheader', { name: 'Duration per package' })).toBeInTheDocument()
+    })
   })
 
   it('setzt jede Tabelle in einen waagrecht scrollbaren Rahmen', () => {

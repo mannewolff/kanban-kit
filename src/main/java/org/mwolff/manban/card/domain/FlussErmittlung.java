@@ -15,11 +15,13 @@ import org.jspecify.annotations.Nullable;
  * E11): je Kalendertag in der Zone des Lesers die fünf Bänder, ob der Stand sicher bestimmbar ist,
  * und den Datenbeginn. Rein, ohne Datenbank.
  *
- * <p>Ein Tag zeigt den Stand an seinem Ende, heute den Stand jetzt. Done zählt nur Aufenthalte,
- * deren bekannter Eintritt ab Beginn des ersten Tages liegt — unmittelbar vor dem Zeitraum steht
- * Done auf null (AK 5). Ein Tag ist unbekannt, wenn sein Ende in einer unbekannten Spanne des
- * Boards liegt: einem Aufenthalt ohne Zustand (E7), der Zeit vor einem Aufenthalt mit unbekanntem
- * Eintritt (E9) oder, solange der Nachtrag nicht gelaufen ist, der Zeit vor dem Erfassungsbeginn.
+ * <p>Backlog, Ready, In Progress und In Review zeigen den Stand am Tagesende, heute den Stand
+ * jetzt. Done zählt die Eintritte in Done mit bekanntem Eintrittszeitpunkt innerhalb des Tages,
+ * heute bis jetzt (Issue #2450); wer Done später wieder verlässt, bleibt an seinem Eintrittstag
+ * gezählt, und jeder erneute Eintritt zählt an seinem Tag. Ein Tag ist unbekannt, wenn sein Ende in
+ * einer unbekannten Spanne des Boards liegt: einem Aufenthalt ohne Zustand (E7), der Zeit vor einem
+ * Aufenthalt mit unbekanntem Eintritt (E9) oder, solange der Nachtrag nicht gelaufen ist, der Zeit
+ * vor dem Erfassungsbeginn.
  */
 public final class FlussErmittlung {
 
@@ -30,7 +32,7 @@ public final class FlussErmittlung {
    * Ein Tag der Platte; ist der Stand unbekannt, trägt er keine Zahlen.
    *
    * @param known ob der Stand am Tagesende sicher bestimmbar ist
-   * @param done die ab Beginn des Zeitraums fertig gewordenen Karten
+   * @param done die an diesem Tag fertig gewordenen Karten (Eintritte in Done)
    */
   public record Tag(
       LocalDate datum,
@@ -96,7 +98,6 @@ public final class FlussErmittlung {
       Instant erfassungsbeginn) {
     LocalDate heute = LocalDate.ofInstant(jetzt, zone);
     LocalDate erster = heute.minusDays(tage - 1L);
-    Instant zeitraumBeginn = erster.atStartOfDay(zone).toInstant();
     List<FlussStay> amBoard = aufenthalte.stream().filter(a -> a.boardId() == boardId).toList();
     List<Spanne> unbekannt =
         unbekannteSpannen(amBoard, aufenthalte, nachgetragen, erfassungsbeginn);
@@ -104,13 +105,12 @@ public final class FlussErmittlung {
     List<Tag> ergebnis = new ArrayList<>(tage);
     for (int i = 0; i < tage; i++) {
       LocalDate datum = erster.plusDays(i);
+      Instant tagesBeginn = datum.atStartOfDay(zone).toInstant();
       Instant stich =
           datum.equals(heute) ? jetzt : datum.plusDays(1).atStartOfDay(zone).toInstant();
       boolean known = unbekannt.stream().noneMatch(spanne -> spanne.traegt(stich));
       ergebnis.add(
-          known
-              ? Tag.bekannt(datum, baender(amBoard, stich, zeitraumBeginn))
-              : Tag.unbekannt(datum));
+          known ? Tag.bekannt(datum, baender(amBoard, tagesBeginn, stich)) : Tag.unbekannt(datum));
     }
     LocalDate dataSince =
         ergebnis.getFirst().known()
@@ -153,7 +153,7 @@ public final class FlussErmittlung {
   }
 
   private static Map<CardStatus, Integer> baender(
-      List<FlussStay> amBoard, Instant stich, Instant zeitraumBeginn) {
+      List<FlussStay> amBoard, Instant tagesBeginn, Instant stich) {
     Map<CardStatus, Integer> baender = new EnumMap<>(CardStatus.class);
     for (CardStatus status : CardStatus.values()) {
       baender.put(status, 0);
@@ -161,19 +161,26 @@ public final class FlussErmittlung {
     // Ein Aufenthalt ohne Zustand, der den Stich trägt, macht den Tag unbekannt (E7) — hier bleibt
     // er ohne Band.
     amBoard.stream()
+        .filter(a -> a.status() != CardStatus.DONE)
         .filter(a -> new Spanne(a.enteredAt(), a.leftAt()).traegt(stich))
-        .filter(a -> a.status() != CardStatus.DONE || zaehltAlsFertig(a, zeitraumBeginn))
         .map(FlussStay::status)
         .flatMap(Stream::ofNullable)
         .forEach(status -> baender.merge(status, 1, Integer::sum));
+    baender.put(
+        CardStatus.DONE,
+        (int) amBoard.stream().filter(a -> zaehltAlsFertig(a, tagesBeginn, stich)).count());
     return baender;
   }
 
   /**
-   * Ein Done-Aufenthalt zählt nur mit bekanntem Eintritt ab Beginn des Zeitraums — eine Saat ohne
-   * {@code moved_to_done_at} ist kein Abschluss von heute (AK 18).
+   * Ein Done-Aufenthalt zählt an dem Tag, in dem sein bekannter Eintritt liegt — vom Tagesbeginn
+   * bis vor den Stich (Issue #2450). Eine Saat ohne {@code moved_to_done_at} ist kein Abschluss (AK
+   * 18).
    */
-  private static boolean zaehltAlsFertig(FlussStay aufenthalt, Instant zeitraumBeginn) {
-    return aufenthalt.enteredKnown() && !aufenthalt.enteredAt().isBefore(zeitraumBeginn);
+  private static boolean zaehltAlsFertig(FlussStay aufenthalt, Instant tagesBeginn, Instant stich) {
+    return aufenthalt.status() == CardStatus.DONE
+        && aufenthalt.enteredKnown()
+        && !aufenthalt.enteredAt().isBefore(tagesBeginn)
+        && aufenthalt.enteredAt().isBefore(stich);
   }
 }

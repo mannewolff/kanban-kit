@@ -816,7 +816,10 @@ test('Angriff: im Job mit dem Board-Token läuft kein fremder Code', () => {
   const { steps } = WORKFLOW.jobs.board;
   // Nur Aktionen von GitHub und das eine Skript: kein `npm ci`, kein Bau, kein Cache eines anderen Jobs.
   assert.deepEqual(steps.map((s) => s.uses ?? s.run), [
-    'actions/checkout@v4', 'actions/setup-node@v4', 'actions/download-artifact@v4', BOARD_AUFRUF, 'actions/upload-artifact@v4',
+    // An volle Commit-SHAs gebunden (Issue #2442): Ein verschobener Tag bringt keinen fremden Code vor das Token.
+    'actions/checkout@11d5960a326750d5838078e36cf38b85af677262', 'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020',
+    'actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093', BOARD_AUFRUF,
+    'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02',
   ]);
   assert.deepEqual(nutzt('board', 'actions/setup-node')[0].with, { 'node-version': '22' });
   // Die Artefakte können vom Angreifer stammen: Sie liegen außerhalb des Projekts, neben keinem Skript.

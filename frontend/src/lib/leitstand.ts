@@ -1,6 +1,6 @@
 import type { WeeklyThroughput } from '../api/dashboard'
 import type { Strenge } from '../api/projects'
-import type { NightRunErrorClassCounts, NightRunItemView, NightRunOutcomeView, NightRunServerMode, NightRunView } from '../api/nightRuns'
+import type { NightRunItemView, NightRunOutcomeView, NightRunServerMode, NightRunView } from '../api/nightRuns'
 import type { NightRunErrorClass, NightRunState } from './nightRunLog'
 import { NIGHT_RUN_VERDICT_TEXT } from './nightRunHandoff'
 import { formatierer } from '../i18n/format'
@@ -624,27 +624,6 @@ export function balkenHoehenMitLuecken(werte: readonly (number | null)[]): (numb
     const anteil = max === 0 ? 0 : Math.round((wert / max) * 100)
     return Math.max(3, anteil)
   })
-}
-
-/** Eine Zeile der Abbruchgründe (Entwurf Z. 1606–1653): Klasse, Zahl, Breite relativ zur häufigsten. */
-export interface Klassenzeile {
-  klasse: NightRunErrorClass
-  zahl: number
-  breite: number
-  melder: Melder
-}
-
-export function abbruchgruende(zaehler: NightRunErrorClassCounts): Klassenzeile[] {
-  const eintraege = (Object.entries(zaehler) as Array<[NightRunErrorClass, number]>).filter(([, zahl]) => zahl > 0)
-  const max = Math.max(0, ...eintraege.map(([, zahl]) => zahl))
-  return eintraege
-    .toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([klasse, zahl]) => ({
-      klasse,
-      zahl,
-      breite: Math.round((zahl / max) * 100),
-      melder: MELDER_JE_FEHLERKLASSE[klasse],
-    }))
 }
 
 /** Eine Token-Menge in der Einheit des Entwurfs: „4,82 Mio", „186 Tsd" oder die Zahl selbst. */

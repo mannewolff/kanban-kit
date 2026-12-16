@@ -3,7 +3,7 @@ import { ApiError, apiFetch } from './client'
 /**
  * Abruf der Kostenzeile je Vorhaben (Issue #2006, Endpunkte aus Issue #2005, Plan #1990).
  *
- * Beide Aufrufe ergeben `null` statt eines Fehlers, wenn der Server mit 403 (Mitglied ohne
+ * Der Aufruf ergibt `null` statt eines Fehlers, wenn der Server mit 403 (Mitglied ohne
  * Verbrauchsrecht) oder 404 (kein Mitglied, kein Vorhaben) antwortet: Wer den Verbrauch nicht sieht,
  * sieht die Zeile nicht (fachlich #1954 AK 10) — ohne Meldung, weil es nichts zu melden gibt.
  * Beträge in USD, wie der Server sie meldet.
@@ -77,9 +77,6 @@ function ohneRechtAlsNull<T>(abruf: Promise<T>): Promise<T | null> {
 }
 
 export const vorhabenKostenApi = {
-  /** Die Kostenzeilen aller Vorhaben eines Boards, archivierte eingeschlossen. */
-  jeBoard: (boardId: number) =>
-    ohneRechtAlsNull(apiFetch<VorhabenKostenView[]>(`/api/boards/${boardId}/night-run-epic-costs`)),
   /** Die Kostenzeile des Vorhabens mit dieser Karten-ID, auch archiviert. */
   jeVorhaben: (cardId: number) =>
     ohneRechtAlsNull(apiFetch<VorhabenKostenView>(`/api/cards/${cardId}/night-run-epic-costs`)),

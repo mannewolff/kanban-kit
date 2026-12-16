@@ -101,15 +101,15 @@ jobs:
         env:
           MESSUNG: ${{ needs.backend-messung.result }}
         run: test "$MESSUNG" = success
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Set up Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       # Ausserhalb des Projekts: Was aus dem Artefakt kommt, liegt nie neben dem Code, der laeuft.
       - name: Ergebnis der Messung holen
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ci-messung-backend
           path: ${{ runner.temp }}/messung/pruefergebnis-backend
@@ -191,15 +191,15 @@ jobs:
         env:
           MESSUNG: ${{ needs.mutation-messung.result }}
         run: test "$MESSUNG" = success
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Set up Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       # Ausserhalb des Projekts: Was aus dem Artefakt kommt, liegt nie neben dem Code, der laeuft.
       - name: Ergebnis der Messung holen
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ci-messung-mutation
           path: ${{ runner.temp }}/messung/pruefergebnis-mutation-backend

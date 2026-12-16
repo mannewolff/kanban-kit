@@ -56,7 +56,6 @@ hängt, gehört deshalb nicht in die Tabelle, sondern unter [Sonderregeln](#sond
 | **Auswertung der Läufe lesen** — Plattform-Admin auch ohne OWNER, aber nur bei Teilnahme am Plattform-Leitstand | `NIGHT_RUN_READ` | – | – | – | – | ✓ |
 | Übersicht „Heute Nacht“ und Morgenkachel „Veröffentlichung vorbereitet“ auf der Runner-Seite sehen — dieselbe Regel wie die Auswertung der Läufe | `NIGHT_RUN_READ` | – | – | – | – | ✓ |
 | Bereich „Runner jetzt“ auf der Runner-Seite sehen — dieselbe Regel wie die Auswertung der Läufe | `NIGHT_RUN_READ` | – | – | – | – | ✓ |
-| Platte „Nacharbeit“ im Board-Leitstand sehen (`GET /api/boards/{boardId}/night-run-rework`, `requireNightRunAccess`) — dieselbe Regel wie die Auswertung der Läufe | `NIGHT_RUN_READ` | – | – | – | – | ✓ |
 | Platte „Auslieferung“ im Board-Leitstand lesen (`GET /api/boards/{boardId}/dashboard/delivery`, `requireMembership`) — geprüft wird die Projektmitgliedschaft wie beim übrigen Leitstand, also jede Rolle, die das Board lesen darf; zeigt die Daten des ganzen Projekts | `BOARD_READ` | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Jüngste Vorschau und Veröffentlichung eines Projekts mit Adresse lesen (`GET /api/projects/{projectId}/auslieferung/zuletzt`, `requireMembership`) — geprüft wird die Projektmitgliedschaft wie bei der Platte „Auslieferung“ | `BOARD_READ` | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Ort und Stand eines Boards in GitLab lesen (`GET /api/projects/{id}/fremdboard/stand`, `requireMembership`) — geprüft wird die Projektmitgliedschaft | `BOARD_READ` | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -254,12 +253,12 @@ neues Recht entsteht nicht. Geprüft wird bei jedem Aufruf: Ist der Inhaber nur 
 das Board mit **403**; ist er kein Mitglied des Projekts mehr, mit **404**. Ein **ungebundenes** Token
 erhält **409** wie auf der übrigen Kanban-Compat-API; seine Meldung erscheint in keinem Projekt.
 
-**Messungen der Codeanalyse melden** (siehe [Platte Codeanalyse](nutzung.md#platte-codeanalyse))
+**Messungen der Codeanalyse melden** (siehe [Messungen der Codeanalyse](nutzung.md#messungen-codeanalyse))
 geht über `POST /api/kanban/code-analysis-measurements` unter derselben Bedingung: nur ein
 **board-gebundenes** Token, dessen Inhaber im Projekt des Boards `TICKET_CREATE` hat, mit denselben
 Antworten **403**, **404** und **409**. Wie die Auslieferungen bleibt der Meldeweg auch bei einem
-[Board in einem fremden System](fremdes-board.md) erlaubt: Die Meldung ändert keine Karte, sie speist
-nur den Leitstand.
+[Board in einem fremden System](fremdes-board.md) erlaubt: Die Meldung ändert keine Karte, sie wird
+nur aufgehoben.
 
 ### Zugang der Prüfung im Build-Dienst
 

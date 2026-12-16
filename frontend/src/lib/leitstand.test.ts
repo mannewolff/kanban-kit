@@ -4,7 +4,6 @@ import type { NightRunErrorClass, NightRunState } from './nightRunLog'
 import { GRUND_UNBEKANNT, serverBefund } from '../test/befund'
 import { NIGHT_RUN_VERDICT_TEXT } from './nightRunHandoff'
 import {
-  abbruchgruende,
   auskunftOhneArbeit,
   balkenHoehen,
   balkenHoehenMitLuecken,
@@ -331,16 +330,6 @@ describe('leitstand Platten', () => {
       DEPENDENCY_UNMET: 'bernst',
       REVIEWER_FAILED: 'grau',
     })
-  })
-
-  it('sortiert Abbruchgründe nach Häufigkeit und färbt sie nach Art', () => {
-    expect(abbruchgruende({ REVIEWER_FAILED: 2, CHECKS_RED: 11, AWAITING_DECISION: 7, HARD_ABORT: 0, DEPENDENCY_UNMET: 7 })).toEqual([
-      { klasse: 'CHECKS_RED', zahl: 11, breite: 100, melder: 'zinnob' },
-      { klasse: 'AWAITING_DECISION', zahl: 7, breite: 64, melder: 'bernst' },
-      { klasse: 'DEPENDENCY_UNMET', zahl: 7, breite: 64, melder: 'bernst' },
-      { klasse: 'REVIEWER_FAILED', zahl: 2, breite: 18, melder: 'grau' },
-    ])
-    expect(abbruchgruende({})).toEqual([])
   })
 
   it('nennt Token-Mengen in der Einheit des Entwurfs', () => {

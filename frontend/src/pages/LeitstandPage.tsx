@@ -6,21 +6,17 @@ import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { cardsApi, type CardByNumber } from '../api/cards'
 import { ApiError } from '../api/client'
-import { type AgingWip, type BoardDashboardKpis, type BoardFlow, type CodeAnalysisView, type DeliveryView, type EpicForecast } from '../api/dashboard'
+import { type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
 import { type Epic } from '../api/epics'
-import type { VorhabenKostenView } from '../api/vorhabenKosten'
-import { type NightRunErrorClassCounts, type NightRunItemView, type NightRunModels, type NightRunRework, type NightRunView } from '../api/nightRuns'
+import { type NightRunItemView, type NightRunModels, type NightRunView } from '../api/nightRuns'
 import { CardDetailModal } from '../components/CardDetailModal'
 import { Erklaerung } from '../components/Erklaerung'
-import { AlterInArbeitPlatte } from '../components/leitstand/AlterInArbeitPlatte'
 import { AuslieferungPlatte } from '../components/leitstand/AuslieferungPlatte'
-import { CodeanalysePlatte } from '../components/leitstand/CodeanalysePlatte'
 import { FestgefahrenAngaben } from '../components/leitstand/FestgefahrenAngaben'
 import { GleichzeitigkeitMarken } from '../components/leitstand/GleichzeitigkeitMarken'
 import { FlussPlatte } from '../components/leitstand/FlussPlatte'
 import {
   FilterTaste,
-  Fuellschiene,
   Grundlinie,
   Kachel,
   KACHEL_SX,
@@ -28,7 +24,6 @@ import {
   KachelWert,
   KlassenMarke,
   Led,
-  melderFarbe,
   PaketDauer,
   Platte,
   WochenLeiste,
@@ -37,10 +32,8 @@ import {
 } from '../components/leitstand/LeitstandBausteine'
 import { LeitstandVerbrauch } from '../components/leitstand/LeitstandVerbrauch'
 import { ModellePlatte } from '../components/leitstand/ModellePlatte'
-import { NacharbeitPlatte } from '../components/leitstand/NacharbeitPlatte'
 import { StrengeMarke } from '../components/leitstand/StrengeMarke'
 import { VeroeffentlichungPlatte } from '../components/leitstand/VeroeffentlichungPlatte'
-import { VorhabenPlatte } from '../components/leitstand/VorhabenPlatte'
 import { useSnackbar } from '../components/SnackbarProvider'
 import { VorschauVerborgenHinweis } from '../components/VorschauVerborgenHinweis'
 import { formatierer } from '../i18n/format'
@@ -48,7 +41,6 @@ import { useSprache, useT } from '../i18n/SpracheContext'
 import { epicColor } from '../lib/epicMeta'
 import { gleichzeitigkeitsMarken } from '../lib/gleichzeitigkeit'
 import {
-  abbruchgruende,
   balkenHoehen,
   balkenHoehenMitLuecken,
   durchlaufKachel,
@@ -94,27 +86,27 @@ import {
  * Der Leitstand (#979) — die Hauptansicht eines Boards nach dem Entwurf
  * `docs/entwurf-leitstand.html` (CSS Z. 390–722, 977–1017; HTML Z. 1200–1678). Er ersetzt die
  * Kennzahlen-Ansicht: Laufband des jüngsten Laufs, vier Kennzahl-Kacheln, Verbrauch mit
- * Zeitraum-Wahl und der Rumpf aus „Letzter Lauf", „Durchsatz", „Implementierungszeit",
- * „Abbruchgründe", „Nacharbeit", „Modelle" und „Vorhaben"; darunter in voller Breite „Fluss", „Alter in
- * Arbeit" (Issue #1778), „Auslieferung" (Issue #1836) und „Codeanalyse" (Issue #2280).
+ * Zeitraum-Wahl und der Rumpf aus „Letzter Lauf", „Durchsatz", „Implementierungszeit"
+ * und „Modelle"; darunter in voller Breite „Fluss" (Issue #1778) und
+ * „Auslieferung" (Issue #1836); die Platte „Codeanalyse" (Issue #2280) entfällt vorerst (Issue #2449),
+ * die Platte „Alter in Arbeit" ersatzlos (Issue #2451), die Platte „Nacharbeit" ebenso (Issue #2453),
+ * die Platte „Abbruchgründe" ebenso (Issue #2454).
  * Die Platte „Liegengeblieben" des Entwurfs entfällt (Manne, 2026-09-17, #983) — die Kennzahl
  * `outliers` bleibt im Backend, wird hier aber nicht mehr dargestellt.
  *
- * **Gespeist aus** Board, Kennzahlen, Vorhaben, aufbewahrten Läufen, Häufigkeit der
- * Fehlerklassen und Verbrauch; dazu die Implementierungszeit je Zeitraum aus dem Abruf
- * `/dashboard/implementation-time` (Issue #1540, #1541); die Platte „Vorhaben“ allein aus der Prognose
- * `/dashboard/epic-forecast` (Issue #1829); die Platte „Auslieferung“ aus `/dashboard/delivery` mit den
- * Daten des ganzen Projekts (Issue #1836); die Platte „Codeanalyse“ aus `/dashboard/code-analysis`, ebenfalls
- * mit den Daten des ganzen Projekts (Issue #2280); die Platte „Veröffentlichung“ unter dem Rumpf aus
+ * **Gespeist aus** Board, Kennzahlen, Vorhaben, aufbewahrten Läufen und Verbrauch; dazu die
+ * Implementierungszeit je Zeitraum aus dem Abruf
+ * `/dashboard/implementation-time` (Issue #1540, #1541); die Platte „Auslieferung“ aus `/dashboard/delivery` mit den
+ * Daten des ganzen Projekts (Issue #1836); die Platte „Veröffentlichung“ ganz oben aus
  * `/publish-orders` des Boards, für jedes Mitglied (Issue #2326). Die Verweildauer je Spalte gehört nicht
  * in den Leitstand (Manne, 2026-09-16).
  *
  * **Die Läufe sieht nur, wer sie auch auf der Nachtlauf-Seite sieht** (Owner-Recht im Backend).
- * Ohne das Recht entfallen Laufband, Nachtlauf-Kachel, Verbrauch, Letzter Lauf, Abbruchgründe,
- * Nacharbeit und Modelle still; die Board-Kennzahlen, beide Wochenplatten, „Fluss", „Alter in Arbeit" und „Auslieferung" bleiben.
+ * Ohne das Recht entfallen Laufband, Nachtlauf-Kachel, Verbrauch, Letzter Lauf und Modelle still;
+ * die Board-Kennzahlen, beide Wochenplatten, „Fluss" und „Auslieferung" bleiben.
  * In der „Ansicht als XY“ steht dort, wo XY die Läufe sähe, der Admin selbst aber nicht
- * (`403 vorschau-verborgen`), ein Hinweis: einer statt Laufband, Kachel, Verbrauch und Letztem Lauf,
- * je einer in „Abbruchgründe“ und „Nacharbeit“ (Plan #1914, E16).
+ * (`403 vorschau-verborgen`), ein Hinweis statt Laufband, Kachel, Verbrauch und Letztem Lauf
+ * (Plan #1914, E16).
  */
 
 /** Die Karte, die der Dialog zeigt, mit dem Projekt, aus dem sie kam. */
@@ -125,7 +117,7 @@ export function LeitstandPage() {
   const t = useT().LEITSTAND
   const daten = useLeitstandDaten(boardId)
   const strenge = useProjectStrictness(daten.board.art === 'da' ? daten.board.wert.projectId : null)
-  // Die Karte kommt aus „Letzter Lauf", „Nacharbeit" oder „Alter in Arbeit" und damit immer aus einem
+  // Die Karte kommt aus „Letzter Lauf" und damit immer aus einem
   // bekannten Projekt; das Projekt reist im Zustand mit, statt beim Rendern des Dialogs noch einmal gegen `null` geprüft zu werden.
   const [detail, setDetail] = useState<Auswahl | null>(null)
 
@@ -133,7 +125,7 @@ export function LeitstandPage() {
     return <Alert severity="error">{t.UNGUELTIGE_ID}</Alert>
   }
 
-  const { board, kpis, fluss, alter, prognose, kosten, auslieferung, codeanalyse, veroeffentlichung, veroeffentlichungNeuLaden, klassen, nacharbeit, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe } = daten
+  const { board, kpis, fluss, auslieferung, veroeffentlichung, veroeffentlichungNeuLaden, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe } = daten
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -147,6 +139,12 @@ export function LeitstandPage() {
         <Box data-testid="leitstand-kopf" sx={{ display: 'flex', justifyContent: 'flex-end' }}>
           <StrengeMarke stufe={strenge} />
         </Box>
+      )}
+
+      {/* Ganz oben: Eine wartende Genehmigung muss man ohne Scrollen sehen (Issue #2448); die
+          Kennzahlen rücken bei vielen Einträgen dafür nach unten. */}
+      {veroeffentlichung.art === 'da' && (
+        <VeroeffentlichungPlatte auftraege={veroeffentlichung.wert} neuLaden={veroeffentlichungNeuLaden} />
       )}
 
       {laeufeVerborgen && <VorschauVerborgenHinweis />}
@@ -165,22 +163,13 @@ export function LeitstandPage() {
         juengster={juengster}
         projectId={projectId}
         kpis={kpis}
-        klassen={klassen}
-        nacharbeit={nacharbeit}
         modelle={modelle}
-        prognose={prognose}
-        kosten={kosten}
         epicListe={epicListe}
         liste={liste}
         onDetail={setDetail}
       />
 
-      {/* Unter dem Rumpf: Bis zu zehn Einträge schöben oben die Kennzahlen aus dem Blick (Issue #2326). */}
-      {veroeffentlichung.art === 'da' && (
-        <VeroeffentlichungPlatte auftraege={veroeffentlichung.wert} neuLaden={veroeffentlichungNeuLaden} />
-      )}
-
-      <FlussBereich fluss={fluss} alter={alter} auslieferung={auslieferung} codeanalyse={codeanalyse} projectId={projectId} onDetail={setDetail} />
+      <FlussBereich fluss={fluss} auslieferung={auslieferung} />
 
       {detail && (
         <CardDetailModal card={detail.card} canEdit={false} projectId={detail.projectId} onClose={() => setDetail(null)} />
@@ -217,19 +206,16 @@ function KennzahlenBereich({ kpis, liste }: Readonly<{ kpis: Laden<BoardDashboar
 
 /**
  * Der Rumpf (Entwurf Z. 1410–1712): „Letzter Run", „Durchsatz" mit „Implementierungszeit" daneben
- * (Issue #1542), „Abbruchgründe", „Nacharbeit" (Issue #1760), „Modelle" (Issue #1949) und „Vorhaben".
+ * (Issue #1542) und „Modelle" (Issue #1949). Die Platten „Vorhaben“ (Issue #2447), „Nacharbeit“
+ * (Issue #2453) und „Abbruchgründe“ (Issue #2454) sind entfallen.
  *
- * Beide Platten mit Kartennummern öffnen die Karte über denselben Weg ({@link useKarteOeffnen}).
+ * „Letzter Lauf“ öffnet eine Karte über {@link useKarteOeffnen}.
  */
 function LeitstandRumpf({
   juengster,
   projectId,
   kpis,
-  klassen,
-  nacharbeit,
   modelle,
-  prognose,
-  kosten,
   epicListe,
   liste,
   onDetail,
@@ -237,11 +223,7 @@ function LeitstandRumpf({
   juengster: NightRunView | null
   projectId: number | null
   kpis: Laden<BoardDashboardKpis>
-  klassen: Laden<NightRunErrorClassCounts>
-  nacharbeit: Laden<NightRunRework>
   modelle: Laden<NightRunModels>
-  prognose: Laden<EpicForecast>
-  kosten: Laden<VorhabenKostenView[] | null>
   epicListe: readonly Epic[]
   liste: readonly NightRunView[] | null
   onDetail: (auswahl: Auswahl) => void
@@ -268,52 +250,29 @@ function LeitstandRumpf({
         )}
       </Box>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
-        {klassen.art === 'da' && liste && <Abbruchgruende zaehler={klassen.wert} laeufe={liste.length} />}
-        {klassen.art === 'vorschauVerborgen' && <AbbruchgruendeVerborgen />}
-        {/* Nur mit Run-Recht (AK 7): Die Läufe sind da, wo das Recht besteht; in der Vorschau ohne
-            Recht des Admins steht die Platte mit dem Hinweis (E16). */}
-        {projectId !== null && (liste !== null || nacharbeit.art === 'vorschauVerborgen') && (
-          <NacharbeitPlatte nacharbeit={nacharbeit} onOeffnen={(nummer) => void oeffnen(projectId, nummer)} />
-        )}
         {/* Nur mit Run-Recht und gelungenem Abruf (Plan #1905, E13): Ein Fehler blendet nur diese Platte aus. */}
         {liste && modelle.art === 'da' && <ModellePlatte daten={modelle.wert} />}
-        {/* Erst mit Daten der Prognose (E14): Ein Rückfall auf die Vorhabenliste zeigte die alte Zählung. */}
-        {/* Die Kostenzeile nur mit Verbrauchsrecht und gelungenem Abruf (Issue #2006); sonst fehlt sie still. */}
-        {prognose.art === 'da' && <VorhabenPlatte prognose={prognose.wert} kosten={kosten.art === 'da' ? kosten.wert : null} />}
       </Box>
     </Box>
   )
 }
 
 /**
- * Der Abschnitt unter dem Rumpf (Issue #1778, Plan #1765 E15): „Fluss“, darunter „Alter in Arbeit“ und
- * „Auslieferung“ (Issue #1836, Plan #1831 E15), alle in voller Seitenbreite und wie „Durchsatz“ für
- * alle, die das Board sehen dürfen; als letzte „Codeanalyse“ (Issue #2280, Plan #2272 E15). Fällt ein Abruf aus, fehlt nur seine Platte. Die Kartennummer öffnet die Karte wie in „Letzter Run“ (E18).
+ * Der Abschnitt unter dem Rumpf (Issue #1778, Plan #1765 E15): „Fluss“, darunter „Auslieferung“
+ * (Issue #1836, Plan #1831 E15), beide in voller Seitenbreite und wie „Durchsatz“ für alle, die das
+ * Board sehen dürfen. Fällt ein Abruf aus, fehlt nur seine Platte.
  */
 function FlussBereich({
   fluss,
-  alter,
   auslieferung,
-  codeanalyse,
-  projectId,
-  onDetail,
 }: Readonly<{
   fluss: Laden<BoardFlow>
-  alter: Laden<AgingWip>
   auslieferung: Laden<DeliveryView>
-  codeanalyse: Laden<CodeAnalysisView>
-  projectId: number | null
-  onDetail: (auswahl: Auswahl) => void
 }>) {
-  const oeffnen = useKarteOeffnen(onDetail)
   return (
     <Box data-testid="leitstand-fluss" sx={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
       {fluss.art === 'da' && <FlussPlatte daten={fluss.wert} />}
-      {alter.art === 'da' && projectId !== null && (
-        <AlterInArbeitPlatte daten={alter.wert} onOeffnen={(nummer) => void oeffnen(projectId, nummer)} />
-      )}
       {auslieferung.art === 'da' && <AuslieferungPlatte daten={auslieferung.wert} />}
-      {codeanalyse.art === 'da' && <CodeanalysePlatte daten={codeanalyse.wert} />}
     </Box>
   )
 }
@@ -720,43 +679,3 @@ function Balkenwerk({
     </>
   )
 }
-
-/** „Abbruchgründe“ in der „Ansicht als XY“ ohne Lauf-Recht des Admins: der Hinweis statt der Zähler (E16). */
-function AbbruchgruendeVerborgen() {
-  const t = useT().LEITSTAND
-  return (
-    <Platte titel={t.ABBRUCHGRUENDE}>
-      <Box sx={{ px: '16px', py: '14px' }}>
-        <VorschauVerborgenHinweis />
-      </Box>
-    </Platte>
-  )
-}
-
-/** Abbruchgründe (Entwurf Z. 690–711, 1606–1653): je Fehlerklasse die Zahl der Läufe. */
-function Abbruchgruende({ zaehler, laeufe }: Readonly<{ zaehler: NightRunErrorClassCounts; laeufe: number }>) {
-  const t = useT().LEITSTAND
-  const zeilen = abbruchgruende(zaehler)
-  return (
-    <Platte titel={t.ABBRUCHGRUENDE} notiz={t.RUNS(laeufe)}>
-      {zeilen.length === 0 ? (
-        <Typography color="text.secondary" sx={{ px: '16px', py: '14px' }}>
-          {t.KEIN_ABBRUCH}
-        </Typography>
-      ) : (
-        <Box component="ul" sx={{ listStyle: 'none', m: 0, display: 'flex', flexDirection: 'column', gap: '9px', px: '16px', pt: '14px', pb: '16px' }}>
-          {zeilen.map((zeile) => (
-            <Box component="li" key={zeile.klasse} sx={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 34px', gap: '10px', alignItems: 'center' }}>
-              <div>
-                <Box sx={{ ...ZAHL, fontSize: 11, color: 'text.secondary' }}>{zeile.klasse}</Box>
-                <Fuellschiene breite={zeile.breite} farbe={melderFarbe(zeile.melder)} />
-              </div>
-              <Box sx={{ ...ZAHL, fontSize: 12.5, textAlign: 'right' }}>{zeile.zahl}</Box>
-            </Box>
-          ))}
-        </Box>
-      )}
-    </Platte>
-  )
-}
-

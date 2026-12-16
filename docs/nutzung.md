@@ -441,18 +441,16 @@ Von oben nach unten führt er:
    [Verbrauch (Leitstand)](#verbrauch-leitstand).
 4. **Herkunft** — eine Zeile zum jüngsten Run: ob er eingeliefert oder im Browser hochgeladen
    wurde, dazu der Name des Tokens, die Zahl der Vorgänge und die der ungedeuteten Zeilen.
-5. **Rumpf** — acht Platten: **„Letzter Run · ‹Art›“** mit seinen Vorgängen (die Kartennummer
+5. **Rumpf** — fünf Platten: **„Letzter Run · ‹Art›“** mit seinen Vorgängen (die Kartennummer
    öffnet die Karte zum Lesen), **„Durchsatz“** mit den abgeschlossenen Karten je Woche und rechts
-   daneben **„Implementierungszeit“** mit dem Mittelwert je Woche, **„Abbruchgründe“** mit den Fehlerklassen über die aufbewahrten Runs, **„Nacharbeit“**
-   und darunter **„Modelle“** (beide siehe unten), **„Vorhaben“** mit
-   den offenen und **„Auslieferung“** mit vier Kennzahlen zur Auslieferung an die Nutzer; sie steht
-   in voller Breite ganz unten, unter „Alter in Arbeit“ (siehe
+   daneben **„Implementierungszeit“** mit dem Mittelwert je Woche,
+   rechts **„Modelle“** (siehe unten) und **„Auslieferung“** mit vier Kennzahlen zur Auslieferung an die Nutzer; sie steht
+   in voller Breite ganz unten, unter „Fluss“ (siehe
    [Platte Auslieferung](#platte-auslieferung)). Bei einem nicht angelaufenen Run trägt die Platte „Letzter Run“ ebenfalls die
    braune LED und „nicht angelaufen — ‹Grund›“. Aus einer gleichzeitigen Nacht tragen die Vorgänge
    die Marken „gleichzeitig“ und „Übernahme verschoben“, ohne Wartezeit (siehe
    [Runner](#nachtlauf)).
-6. **Fluss und Alter in Arbeit** — darunter in voller Breite **„Fluss“** und darunter **„Alter in
-   Arbeit“** (siehe unten).
+6. **Fluss** — darunter in voller Breite **„Fluss“** (siehe unten).
 
 **Die beiden Wochenplatten** „Durchsatz“ und „Implementierungszeit“ zeigen dieselben zwölf
 Wochenfenster: sieben Tage, von jetzt aus rückwärts gezählt; eine Karte zählt in der Woche, in der
@@ -465,29 +463,8 @@ decken sich nicht mit der Woche des Umschalters** im [Verbrauch](#verbrauch-leit
 Tagesgrenze 12:00 hängt — der letzte Balken kann darum vom Wert der Kachel „Implementierungszeit“
 unter „Woche“ abweichen.
 
-**Die Platte „Nacharbeit“** zeigt, ob die Arbeit des Runners Nacharbeit erzeugt und wo. Sie zählt
-zwei Signale: Ein Arbeitspaket geht in einem Run aus In Progress zurück nach Ready oder Backlog
-(**„Pakete zurückgezogen“**), oder der Run hängt an einen Fachplan oder Plan das Halt-Label
-`kit:clarify` bzw. `run:waiting` — in deutscher Projektsprache `kit:klaeren` bzw. `lauf:wartet`
-(**„Dokumente angehalten“**). Es zählt nur, was ein Run des Runners tut, unabhängig von der Uhrzeit,
-also auch eine tagsüber über „Kette starten“ gestartete Kette; was du selbst an denselben Karten
-bewegst oder an Labels setzt und abnimmst, ändert keine Zahl. Jede Zeile zeigt eine Quote wie
-„2 von 14“: Die Bezugszahl sind die Karten, die die Runs **bearbeitet** haben — Pakete, die ein Run
-nach In Progress gezogen hat, und Fachpläne oder Pläne, an denen er einen Schritt ausgeführt hat;
-jede Karte zählt höchstens einmal. Der Kopf nennt den Zeitraum, „letzte 12 Wochen“ oder „seit
-‹Datum›“, wenn die Daten später beginnen. Darunter steht der Verlauf über dieselben zwölf
-Wochenfenster wie „Durchsatz“, je Woche ein Balken für Pakete und einer für Dokumente. Eine Woche hat
-einen von drei Zuständen: einen Balken mit der Quote (auch 0 %), eine gestrichelte Grundlinie (Daten
-vorhanden, aber keine bearbeitete Karte der Gruppe) oder eine leere Woche mit „keine Daten“ beim
-Überfahren. Ein Klick auf eine Quote öffnet die Kartenliste mit der Anzahl je Karte („#1712 · 2×
-zurückgezogen“); die Kartennummer öffnet die Karte zum Lesen. **Grenzen der Zählung:** Halt-Labels
-werden erst seit dem Einspielen der Version erfasst, die die Platte mitbringt — davor zeigt die
-Dokument-Zeile „keine Daten“. Den Laufstand-Kommentar einer Karte schreibt jeder Run neu, er bezeugt
-darum nur den letzten Schreiber; frühere Runs zählen über ihre übrigen Spuren. Ein Rückzug zählt nur,
-wenn der Status der Karte vor der Bewegung bekannt ist.
-
 **Die Platte „Modelle“** vergleicht, was die Modelle des Runners je Stufe der Kette kosten, wie
-lange sie rechnen und wie oft ihre Arbeit ohne Nacharbeit durchgeht. Für jede Stufe — Plan,
+lange sie rechnen und wie oft ihre Arbeit ohne Rückzug oder Halt durchgeht. Für jede Stufe — Plan,
 Prüfung, Arbeitspakete, Abdeckung, Umsetzung — steht eine Tabelle mit einer Zeile je Modell und, wo
 gemeldet, je Denktiefe („claude-opus-5-5 · mittel“); der Modellname bleibt, wie der Runner ihn
 meldet. Jede Zeile nennt die Zahl der Vorgänge, den **Median** der Kosten und der Modellzeit je
@@ -495,69 +472,38 @@ Vorgang und die Erfolgsquote („4 von 5 erfolgreich“); beim Überfahren, mit 
 Antippen von „erfolgreich“ erklärt die Platte, was das in der Stufe heißt. **Zählregeln:** Es zählen
 nur unbeaufsichtigte Vorgänge aus Runs des Runners, die ihr Ende gemeldet haben, und nur an Karten
 dieses Boards; ein Vorgang ist ein einzelner Versuch an einer Karte in einer Stufe, in der Prüfung
-je Prüfer einer. Erfolgreich ist ein gelungener Vorgang, gegen den bis zum Ende seines Runs keine
-Nacharbeit im Sinne der Platte „Nacharbeit“ entstand. Bezugszeitraum sind dieselben **zwölf
-Wochen**; der Kopf nennt sie oder „seit ‹Datum›“, wenn die Daten mit gemeldetem Modell später
+je Prüfer einer. Erfolgreich ist ein gelungener Vorgang, gegen den bis zum Ende seines Runs nichts zurücklief: In
+der Umsetzung zog der Run das Paket nicht aus In Progress zurück nach Ready oder Backlog, in den
+übrigen Stufen hängte er an kein Dokument, das der Vorgang geschrieben hat, das Halt-Label
+`kit:clarify` bzw. `run:waiting` — in deutscher Projektsprache `kit:klaeren` bzw. `lauf:wartet`. Bezugszeitraum sind die **zwölf
+Wochenfenster** von „Durchsatz“; der Kopf nennt sie oder „seit ‹Datum›“, wenn die Daten mit gemeldetem Modell später
 beginnen, und die Zahl der Vorgänge ohne Modellangabe, die nicht gezählt sind. Unter der
 **Mindestzahl von fünf** Vorgängen steht „zu wenig Daten“ statt der Quote. Fehlt einem Teil der
 Vorgänge die Kosten- oder Zeitangabe, steht die Teilmenge daneben („aus 9 von 12“), fehlt sie allen,
-„nicht gemessen“. Eine Stufe ohne Vorgang trägt den Satz „Kein Vorgang mit gemeldetem Modell“, ganz
+„nicht gemessen“. Die Tabelle der Umsetzung trägt rechts neben der Modellzeit die Spalte **„Dauer
+je Paket“**: den Median der Wanduhr-Dauer je Paket mit allen Prüfläufen, während die Modellzeit nur
+die Rechenzeit des Modells ist. Ein Paket zählt dort einmal, auch mit mehreren Versuchen, und nur,
+wenn es eine Dauer gemeldet hat und alle seine Vorgänge Umsetzungen desselben Modells und derselben
+Denktiefe sind; die Teilmenge („aus 9 von 12“) bezieht sich auf die Pakete der Zeile. Eine Stufe ohne Vorgang trägt den Satz „Kein Vorgang mit gemeldetem Modell“, ganz
 ohne Vorgang steht ein Satz statt der Tabellen. Die Platte ordnet die Modelle nach Namen, hebt keines
 hervor und empfiehlt keines.
 
-**Die Platte „Vorhaben“** zeigt jedes Vorhaben des Boards, bis es archiviert ist — von Hand oder
-automatisch, sobald alle zugehörigen Karten archiviert sind; auch ein Vorhaben ohne Pakete und eines,
-dessen Pakete alle umgesetzt sind, bleibt bis dahin stehen. Der Fortschritt zählt **nur
-Arbeitspakete**, und ein Paket in In Review zählt schon als fertig; alle minus fertige ergibt die Zahl
-der offenen Pakete, auch im Backlog und nach einem Zurückziehen durch den Runner.
-Die Zahl weicht bewusst vom Fortschritt der Vorhaben-Seite ab: Dort zählen alle zugehörigen Karten
-und nur Done als fertig. Darunter steht die **Prognose** „voraussichtlich fertig: 50 % bis ‹Datum› · 85 % bis
-‹Datum›“ mit „‹n› offene Pakete“: Mit dieser Wahrscheinlichkeit sind bis zu diesem Tag alle offenen
-Pakete umgesetzt, gerechnet aus dem Durchsatz der letzten 30 abgeschlossenen Tage, zu dem alle
-Arbeitspakete des Boards zählen, auch solche ohne Vorhaben. Ein Tag reicht von 12 bis 12 Uhr in
-deiner Zeitzone und trägt das Datum seines **Endes** — anders als der [Verbrauch](#verbrauch-leitstand),
-der einen Zeitraum nach seinem Beginn benennt; der laufende Tag ist der erste vorhergesagte. Der
-Hinweis beim Überfahren erklärt das und sagt „Gilt, wenn das Board nur an diesem Vorhaben
-arbeitet.“; haben weitere Vorhaben offene Pakete, ergänzt er „‹X› weitere Vorhaben teilen sich den
-Durchsatz.“ Sonderfälle, in dieser Rangfolge:
-
-- **„noch keine Pakete geschnitten“** — das Vorhaben hat noch kein Arbeitspaket.
-- **„alle Pakete umgesetzt“** — alle Pakete liegen in In Review oder Done; folgt aus einem Plan oder
-  Fachplan noch etwas, steht „alle Pakete umgesetzt, weitere folgen aus ‹Dokument›“.
-- **„Zu wenig Durchsatz für eine Prognose“** — in den letzten 30 Tagen wurde an weniger als fünf
-  Tagen ein Paket fertig. Der Satz erscheint auch, wenn die offenen Pakete bei diesem Durchsatz nicht
-  in absehbarer Zeit fertig werden (mehr als 1 000 offene Pakete oder mehr als 100 Jahre).
-- **„frühestens“ statt „bis“** — ein Plan außerhalb von Done hat noch kein Paket oder ein Fachplan
-  außerhalb von Done noch keinen Plan; der Hinweis nennt das Dokument, denn daraus kommen weitere
-  Pakete.
-
-**Die Platten „Fluss“ und „Alter in Arbeit“** zeigen, wo sich die Arbeit staut und welche Karte
-schon auffällig lange in Arbeit liegt. **Gezählt wird nach dem Zustand eines Arbeitspakets, nicht
+**Die Platte „Fluss“** zeigt, wo sich die Arbeit staut. **Gezählt wird nach dem Zustand eines Arbeitspakets, nicht
 nach der Spalte, in der es liegt:** Ein Paket in „Anstehend“ mit Zustand Ready zählt unter Ready;
 die Backlog-Spalten des Owners („Anstehend“, „In Arbeit“, „Parken“ und jede Zusatzspalte) bewegen
 nichts, solange der Zustand gleich bleibt. Es zählen alle Arbeitspakete, auch von Hand angelegte
 Karten ohne Präfix; **Dokumente zählen nicht** — Fachpläne, Pläne, Ideen und Vorhaben erscheinen in
-keiner der beiden Platten.
+der Platte nicht.
 
 - **„Fluss“** zeigt die letzten zwölf Wochen (84 Kalendertage in deiner Zeitzone), je Tag fünf
   gestapelte Bänder, von unten Done, In Review, In Progress, Ready und Backlog. Jeder Tag zeigt den
-  Stand an seinem Ende, der heutige den Stand jetzt. Done beginnt am Anfang des Zeitraums bei null
-  und zählt die seither fertig gewordenen Pakete; verlässt eine Karte Done wieder, sinkt das Band.
+  Stand an seinem Ende, der heutige den Stand jetzt. Done zählt dagegen die an diesem Tag fertig
+  gewordenen Pakete, heute bis jetzt; verlässt eine Karte Done später wieder, bleibt sie an ihrem
+  Tag gezählt, und kommt sie erneut nach Done, zählt sie an diesem Tag noch einmal.
   Beim Überfahren (oder per Tab) steht unter dem Bild die Zahl je Zustand. Ein Tag, dessen Stand
   sich aus dem Kartenverlauf nicht sicher bestimmen lässt, bleibt leer und zeigt **„keine Daten“**;
   beginnen die sicheren Daten später als vor zwölf Wochen, nennt der Kopf den Beginn
   (**„seit ‹Datum›“**).
-- **„Alter in Arbeit“** listet je Zustand Ready, In Progress und In Review die Pakete, die älteste
-  oben, mit Nummer, Titel und Alter seit dem letzten Wechsel in diesen Zustand; frühere Aufenthalte
-  zählen nicht mit. Auf schmalem Bildschirm stehen die drei Spalten untereinander; eine leere Spalte
-  sagt „Keine Karte in ‹Zustand›“. Die Kartennummer öffnet die Karte zum Lesen. Den
-  **Bernstein-Melder** trägt eine Karte, die länger im Zustand liegt als 85 % der in den letzten
-  zwölf Wochen abgeschlossenen Aufenthalte **desselben Boards im selben Zustand** — jeder Aufenthalt
-  zählt einzeln, Karten, die noch dort liegen, nicht. **Unter fünf solchen Vergleichswerten gibt es
-  keine Schwelle**: Die Karten stehen dann mit Alter, aber ohne Melder. Ist der Eintritt einer Karte
-  unbekannt (der Verlauf reicht nicht so weit zurück), steht **„mindestens ‹n› Tage“** ab dem
-  frühesten bekannten Zeitpunkt; der Melder erscheint, wenn schon dieser Mindestwert über der
-  Schwelle liegt. Ein Aufenthalt mit unbekanntem Beginn zählt nicht als Vergleichswert.
 
 ### Platte Auslieferung {#platte-auslieferung}
 
@@ -612,80 +558,20 @@ Restore haben keinen Verlauf. Liegt für das Projekt noch **keine einzige Meldun
 ganze Platte nur **„noch keine Auslieferung“** statt Nullen. Gezählt wird ab der ersten Meldung,
 frühere Releases werden nicht nachgetragen.
 
-### Platte Codeanalyse {#platte-codeanalyse}
+### Messungen der Codeanalyse {#messungen-codeanalyse}
 
-**„Codeanalyse“** steht unten neben „Auslieferung“ und zeigt je Woche, wie viele Funde der
-Codeanalyse die Umsetzung mitbringt und wie viele davon die Prüfungen vor dem Veröffentlichen
-abfangen. So lässt sich über die Zeit beurteilen, ob die Leitplanken des Workflow-Kits wirken. Die
-Werte zeigen, was die Prüfungen ab der Codeanalyse abfangen — nicht, was vor allen Prüfungen entstand.
+Das Workflow-Kit meldet **je Veröffentlichung eine Messung** der Codeanalyse mit einem
+board-gebundenen Token (siehe [Rollen und Rechte](rollen-und-rechte.md#api-tokens)). kanban-kit nimmt
+sie an und hebt sie für das ganze Projekt auf, zu dem das Board des Tokens gehört; eine zweite Meldung
+derselben Veröffentlichung ändert nichts. Der Leitstand zeigt diese Messungen **derzeit nicht** — die
+frühere Platte „Codeanalyse“ ist vorerst entfallen, die gesammelten Daten bleiben erhalten.
 
-**Woher die Zahlen kommen:** allein aus Meldungen. Das Workflow-Kit meldet **je Veröffentlichung
-eine Messung** mit einem board-gebundenen Token (siehe
-[Rollen und Rechte](rollen-und-rechte.md#api-tokens)). Eine Messung gilt für das **ganze Projekt**,
-zu dem das Board des Tokens gehört; die Platte zeigt darum auf jedem Board des Projekts dieselben
-Zahlen, und kein anderes Projekt sieht sie. Eine zweite Meldung derselben Veröffentlichung ändert
-nichts.
-
-**Zwei Zustände.** Jede Messung trägt zwei Urteile der Codeanalyse:
-
-- **vor der Codeanalyse** — das erste Urteil über die Umsetzung, bevor die Prüfungen etwas
-  abgefangen haben;
-- **Endzustand** — das Urteil über den Stand, der tatsächlich veröffentlicht wurde.
-
-Je Zustand nennt sie die Funde je Art (**Fehler**, **Sicherheitslücken**, **Wartbarkeitsmängel**)
-und die Zahl der geänderten Zeilen.
-
-**Die Wochen** sind **Kalenderwochen** von Montag 0 Uhr bis Sonntag, gerechnet in **UTC** — für alle
-Leser gleich, egal in welcher Zeitzone sie sitzen. Gezeigt werden die **laufende Woche und die elf
-davor**. Eine Messung zählt in der Woche, in der ihr Stand veröffentlicht wurde, auch wenn die
-Meldung erst später ankommt. Liegt die erste Messung später als der Beginn dieser zwölf Wochen, steht
-im Kopf „seit ‹Datum›“.
-
-**Befunddichte** heißt: Funde je 1.000 geänderte Zeilen. Sie wird aus den **Wochensummen**
-gerechnet — alle Funde der zählenden Messungen einer Woche, geteilt durch alle ihre geänderten
-Zeilen, mal 1.000 —, nicht als Mittel einzelner Messungen. Neben jeder Dichte stehen die Zahl der
-Funde und die Zahl der Zeilen. Wurden keine Zeilen geändert, stehen Funde und Zeilen da, aber keine
-Dichte.
-
-**„Rückgang der Funde“** sagt, wie viel Prozent der Funde die Prüfungen abgefangen haben: Funde vor
-der Codeanalyse minus Funde im Endzustand, geteilt durch die Funde vor der Codeanalyse. Steigen die
-Funde, steht ein **negativer Wert** da, so wie er ist. Gab es vorher keinen Fund, steht kein
-Prozentwert da, nur die beiden Fundzahlen.
-
-**Wann eine Messung nicht zählt.** Das Kit sagt bei jeder Messung, ob sie zählt. Eine nicht zählende
-Messung geht in keine Dichte ein, steht aber mit ihrem Grund in der Woche. Die Gründe:
-
-- „keine Messung der Codeanalyse“
-- „Urteil vor der Codeanalyse fehlt“
-- „Urteil über den veröffentlichten Stand fehlt“
-- „Karten vor dem Veröffentlichen herausgenommen“
-- „Messung unvollständig“
-- „Funde nicht zuzuordnen“
-
-Meldet das Kit einen anderen Grund, erscheint er so, wie er gemeldet wurde.
-
-**Lücken statt Nullen.** Fehlen Daten, zeigt die Platte eine **Lücke**, keine Null: Eine Woche ohne
-zählende Messung hat keine Dichte, keine Fundzahlen und keinen Prozentwert — ihre nicht zählenden
-Messungen stehen trotzdem mit Grund da. Ist für das Projekt noch **gar keine Messung** angekommen
-(etwa mit älterer Fassung des Kits oder ohne Codeanalyse), zeigt die Platte nur **„noch keine
-Messung“**.
-
-**Aufbau der Platte.** Oben stehen die Zahlen der **jüngsten Woche mit zählenden Messungen**: die
-Dichte vor der Codeanalyse und im Endzustand je Art und als Summe, dazu Funde, Zeilen, die Zahl der
-Messungen, die Zahl der Karten und der Rückgang der Funde. Eine Karte, die in zwei
-Veröffentlichungen geprüft wurde, zählt dabei zweimal. Darunter zeigt eine **Wochenleiste** je Woche
-beide Summen-Dichten nebeneinander. **Alle Zahlen einer Woche** samt den nicht zählenden Messungen
-und ihren Gründen öffnen sich, wenn man die Woche mit der Maus überfährt, sie antippt oder sie mit
-der Tastatur ansteuert.
-
-**Wer sie sieht:** jedes Mitglied des Projekts, das das Board sehen darf — wie „Auslieferung“.
-
-**Was das Recht entscheidet:** das Band des jüngsten Runs, die Run-Kachel, Verbrauch, „Letzter Run“,
-„Abbruchgründe“, „Nacharbeit“ und „Modelle“ sieht nur, wer auch die [Runs](#nachtlauf) sehen darf — der **Owner** des
+**Was das Recht entscheidet:** das Band des jüngsten Runs, die Run-Kachel, Verbrauch, „Letzter Run“
+und „Modelle“ sieht nur, wer auch die [Runs](#nachtlauf) sehen darf — der **Owner** des
 Projekts und **Plattform-Admins**, sofern das Projekt am
 [Plattform-Leitstand](#plattform-leitstand) teilnimmt. Ohne dieses Recht entfallen sie still; die
-Board-Kennzahlen, „Durchsatz“, „Implementierungszeit“, „Fluss“, „Alter in Arbeit“ und „Auslieferung“
-bleiben — die drei letzten sieht wie „Durchsatz“ jedes Projektmitglied, das das Board sehen darf.
+Board-Kennzahlen, „Durchsatz“, „Implementierungszeit“, „Fluss“ und „Auslieferung“
+bleiben — die beiden letzten sieht wie „Durchsatz“ jedes Projektmitglied, das das Board sehen darf.
 
 **Grundlage der Board-Kennzahlen** ist die automatisch erfasste Verweildauer jeder Karte pro
 Spalte — gemessen bei **jedem** Spaltenwechsel, egal ob per Drag & Drop, ⋮-Menü oder über die API

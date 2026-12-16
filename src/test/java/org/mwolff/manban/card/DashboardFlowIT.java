@@ -30,9 +30,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * Die Endpunkte {@code /dashboard/flow}, {@code /dashboard/aging} und {@code
- * /dashboard/epic-forecast} über HTTP (Issue #1773, #1826, Plan #1765 E13, E14): Recht wie {@code
- * /dashboard} (AK 10), Abweisung einer Offset-Zone mit 400 und die Antwortform.
+ * Die Endpunkte {@code /dashboard/flow} und {@code /dashboard/epic-forecast} über HTTP (Issue
+ * #1773, #1826, Plan #1765 E13, E14): Recht wie {@code /dashboard} (AK 10), Abweisung einer
+ * Offset-Zone mit 400 und die Antwortform.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @AutoConfigureMockMvc
@@ -66,12 +66,11 @@ class DashboardFlowIT extends AbstractIntegrationTest {
   // --- Recht ---------------------------------------------------------------------------------
 
   @Test
-  void einMitgliedLiestBeidePlatten() throws Exception {
+  void einMitgliedLiestDenFluss() throws Exception {
     marke(uhr.instant().minus(Duration.ofDays(200)), true);
     Cookie mitglied = anmeldung.anmelden(OWNER, PlatformRole.USER);
 
     mvc.perform(get(flow()).param("zone", ZONE).cookie(mitglied)).andExpect(status().isOk());
-    mvc.perform(get(aging()).cookie(mitglied)).andExpect(status().isOk());
   }
 
   @Test
@@ -80,7 +79,6 @@ class DashboardFlowIT extends AbstractIntegrationTest {
     Cookie fremd = anmeldung.anmelden(FREMD, PlatformRole.USER);
 
     mvc.perform(get(flow()).param("zone", ZONE).cookie(fremd)).andExpect(status().isNotFound());
-    mvc.perform(get(aging()).cookie(fremd)).andExpect(status().isNotFound());
   }
 
   @Test
@@ -90,7 +88,6 @@ class DashboardFlowIT extends AbstractIntegrationTest {
     Cookie mitglied = anmeldung.anmelden(OWNER, PlatformRole.USER);
 
     mvc.perform(get(flow()).param("zone", ZONE).cookie(mitglied)).andExpect(status().isNotFound());
-    mvc.perform(get(aging()).cookie(mitglied)).andExpect(status().isNotFound());
   }
 
   @Test
@@ -154,29 +151,6 @@ class DashboardFlowIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.days[83].done").value(0));
   }
 
-  @Test
-  void agingLiefertDreiZustaendeMitDenKarten() throws Exception {
-    marke(uhr.instant().minus(Duration.ofDays(200)), true);
-    long karte = anlegen("In Progress", "Paket in Arbeit");
-    int nummer = nummer(karte);
-    uhr.advance(Duration.ofHours(2));
-    Cookie mitglied = anmeldung.anmelden(OWNER, PlatformRole.USER);
-
-    mvc.perform(get(aging()).cookie(mitglied))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.ready.comparisonCount").value(0))
-        .andExpect(jsonPath("$.ready.thresholdSeconds").isEmpty())
-        .andExpect(jsonPath("$.ready.cards").isEmpty())
-        .andExpect(jsonPath("$.inProgress.cards.length()").value(1))
-        .andExpect(jsonPath("$.inProgress.cards[0].id").value(karte))
-        .andExpect(jsonPath("$.inProgress.cards[0].number").value(nummer))
-        .andExpect(jsonPath("$.inProgress.cards[0].title").value("Paket in Arbeit"))
-        .andExpect(jsonPath("$.inProgress.cards[0].ageSeconds").value(7200))
-        .andExpect(jsonPath("$.inProgress.cards[0].ageIsMinimum").value(false))
-        .andExpect(jsonPath("$.inProgress.cards[0].overThreshold").value(false))
-        .andExpect(jsonPath("$.inReview.cards").isEmpty());
-  }
-
   // --- Hilfen --------------------------------------------------------------------------------
 
   private String flow() {
@@ -185,10 +159,6 @@ class DashboardFlowIT extends AbstractIntegrationTest {
 
   private String epicForecast() {
     return "/api/boards/" + board.id() + "/dashboard/epic-forecast";
-  }
-
-  private String aging() {
-    return "/api/boards/" + board.id() + "/dashboard/aging";
   }
 
   private long nutzer(String email, PlatformRole rolle) {
@@ -212,11 +182,5 @@ class DashboardFlowIT extends AbstractIntegrationTest {
             .orElseThrow()
             .id();
     return cardService.create(owner, board.id(), spaltenId, titel, null, null, null).id();
-  }
-
-  private int nummer(long karte) {
-    Integer nummer =
-        jdbc.queryForObject("SELECT number FROM card WHERE id = ?", Integer.class, karte);
-    return nummer == null ? 0 : nummer;
   }
 }

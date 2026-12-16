@@ -211,15 +211,33 @@ export function ueberfaellig({ angelegt, jetzt, tage }) {
  * Ein Board-Aufruf. `ausfallWerfen` laesst `tokenFetch` auch nach einer 5xx- oder Ueberlast-Antwort,
  * die bis zum Ende des Budgets blieb, mit dem Merkmal `boardAusfall` werfen (Plan #2434, E10);
  * `uhr` und `env` sind injizierbar wie dort. `frist` ist die Gesamtfrist des Auftrags (Issue #2443).
+ *
+ * Bricht der Koerper einer erfolgreichen Antwort beim Lesen ab (etwa an der Gesamtfrist, nachdem die
+ * Kopfzeilen schon da waren) oder ist er kein vollstaendiges JSON, wirft der Aufruf mit
+ * `boardAusfall: true` — eine unvollstaendige Antwort ersetzt nie eine leere Kartenliste (Issue #2446).
  */
 async function aufruf({ host, token, fetchImpl, uhr, env, frist }, pfad, options = {}) {
   const res = await tokenFetch(host, token, pfad, options, fetchImpl, { uhr, env, frist, ausfallWerfen: true });
+  const method = (options.method || 'GET').toUpperCase();
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    const method = (options.method || 'GET').toUpperCase();
     throw new Error(`${method} ${pfad}: HTTP ${res.status}${body?.message ? ` — ${body.message}` : ''}`);
   }
-  return res.json().catch(() => ({}));
+  let text;
+  try {
+    text = await res.text();
+  } catch (e) {
+    throw boardAusfall(`Board nicht erreichbar (${host}): ${method} ${pfad} — Antwort beim Lesen abgebrochen (${e?.message ?? e})`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw boardAusfall(`Board-Fehler: ${method} ${pfad} — Antwort ist kein vollstaendiges JSON`);
+  }
+}
+
+function boardAusfall(meldung) {
+  return Object.assign(new Error(meldung), { boardAusfall: true });
 }
 
 /**

@@ -2209,6 +2209,23 @@ class NightRunRepositoryIT extends AbstractIntegrationTest {
     assertThat(vorgaenge).extracting(Vorgang::position).isSorted().doesNotHaveDuplicates();
   }
 
+  /** Jeder Vorgang traegt Kennung und gemeldete Dauer seines Pakets (Issue #2452). */
+  @Test
+  void findAttemptsSinceLiefertKennungUndDauerDesPakets() {
+    anlegen(
+        T1,
+        List.of(
+            mitVorgaengen(1905, PLANVORGANG, PRUEFVORGANG),
+            mitVorgaengen(1944, UMSETZUNGSVORGANG)));
+    long paket1905 = insert("SELECT id FROM night_run_item WHERE card_number = 1905");
+    long paket1944 = insert("SELECT id FROM night_run_item WHERE card_number = 1944");
+
+    assertThat(runs.findAttemptsSince(projectId, T1))
+        .extracting(Vorgang::paketId, Vorgang::paketDauerMs)
+        .containsExactly(
+            tuple(paket1905, 60_000L), tuple(paket1905, 60_000L), tuple(paket1944, 60_000L));
+  }
+
   /** Pakete ueberdauern die Verdraengung ihres Laufs fuer Kennzahlen (#964), ihre Vorgaenge mit. */
   @Test
   void findAttemptsSinceLiefertAuchDieVorgaengeVerwaisterPakete() {

@@ -15,24 +15,20 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.board.application.BoardNotFoundException;
 import org.mwolff.manban.board.application.BoardService;
-import org.mwolff.manban.card.application.AgingWipView.AgingCard;
 import org.mwolff.manban.card.application.CardFlowStayRepository.ErfassungsMarke;
-import org.mwolff.manban.card.domain.Card;
 import org.mwolff.manban.card.domain.CardStatus;
-import org.mwolff.manban.card.domain.CardType;
 import org.mwolff.manban.card.domain.FlussErmittlung;
 import org.mwolff.manban.card.domain.FlussStay;
 import org.mwolff.manban.card.domain.FlussStay.EndedBy;
 import org.mwolff.manban.project.application.PermissionChecker;
 import org.mwolff.manban.project.application.ProjectNotFoundException;
 
-/** Dienst der Platten „Fluss“ und „Alter in Arbeit“ (Issue #1773; Ports gemockt, feste Uhr). */
+/** Dienst der Platte „Fluss“ (Issue #1773; Ports gemockt, feste Uhr). */
 class BoardFlussServiceTest {
 
   private static final Instant NOW = Instant.parse("2026-10-15T10:00:00Z");
@@ -42,7 +38,6 @@ class BoardFlussServiceTest {
   private static final long USER = 3L;
 
   private CardFlowStayRepository aufenthalte;
-  private CardRepository cards;
   private BoardService boardService;
   private PermissionChecker permissions;
   private BoardFlussService service;
@@ -50,17 +45,11 @@ class BoardFlussServiceTest {
   @BeforeEach
   void setUp() {
     aufenthalte = mock(CardFlowStayRepository.class);
-    cards = mock(CardRepository.class);
     boardService = mock(BoardService.class);
     permissions = mock(PermissionChecker.class);
     service =
         new BoardFlussService(
-            aufenthalte,
-            cards,
-            boardService,
-            permissions,
-            Clock.fixed(NOW, ZoneOffset.UTC),
-            new Anbietersicht(cards, mock(KartenZuordnung.class), permissions));
+            aufenthalte, boardService, permissions, Clock.fixed(NOW, ZoneOffset.UTC));
     when(boardService.requireProjectId(BOARD)).thenReturn(PROJECT);
     when(aufenthalte.marke())
         .thenReturn(new ErfassungsMarke(NOW.minus(Duration.ofDays(200)), NOW.minusSeconds(60)));
@@ -70,31 +59,6 @@ class BoardFlussServiceTest {
       long cardId, CardStatus status, Instant entered, @Nullable Instant left, boolean known) {
     return new FlussStay(
         null, cardId, BOARD, status, entered, left, known, left == null ? null : EndedBy.STATUS);
-  }
-
-  private static Card card(long id, int number, String title) {
-    return new Card(
-        id,
-        BOARD,
-        5L,
-        number,
-        title,
-        null,
-        0,
-        false,
-        null,
-        1L,
-        NOW,
-        NOW,
-        CardType.CARD,
-        null,
-        null,
-        null,
-        1L,
-        null,
-        null,
-        null,
-        null);
   }
 
   // --- Recht ---------------------------------------------------------------------------------
@@ -109,21 +73,11 @@ class BoardFlussServiceTest {
   }
 
   @Test
-  void aging_verlangtDieMitgliedschaft() {
-    doThrow(new ProjectNotFoundException()).when(permissions).requireMembership(USER, PROJECT);
-
-    assertThatThrownBy(() -> service.aging(USER, BOARD))
-        .isInstanceOf(ProjectNotFoundException.class);
-    verifyNoInteractions(aufenthalte, cards);
-  }
-
-  @Test
   void flow_unbekanntesOderArchiviertesBoardIstNichtGefunden() {
     when(boardService.requireProjectId(BOARD)).thenThrow(new BoardNotFoundException());
 
     assertThatThrownBy(() -> service.flow(USER, BOARD, BERLIN))
         .isInstanceOf(BoardNotFoundException.class);
-    assertThatThrownBy(() -> service.aging(USER, BOARD)).isInstanceOf(BoardNotFoundException.class);
   }
 
   // --- Fluss ---------------------------------------------------------------------------------
@@ -133,7 +87,8 @@ class BoardFlussServiceTest {
     List<FlussStay> verlauf =
         List.of(
             stay(1L, CardStatus.READY, NOW.minus(Duration.ofDays(300)), null, true),
-            stay(2L, CardStatus.DONE, NOW.minus(Duration.ofDays(2)), null, true));
+            stay(2L, CardStatus.DONE, NOW.minus(Duration.ofHours(2)), null, true),
+            stay(3L, CardStatus.DONE, NOW.minus(Duration.ofDays(2)), null, true));
     when(aufenthalte.findByBoardId(BOARD)).thenReturn(verlauf);
 
     BoardFlowView view = service.flow(USER, BOARD, BERLIN);
@@ -213,77 +168,5 @@ class BoardFlussServiceTest {
 
     // 10:00 UTC ist in UTC+14 schon der 16. Oktober.
     assertThat(view.days().getLast().date()).isEqualTo(LocalDate.of(2026, 10, 16));
-  }
-
-  // --- Alter ---------------------------------------------------------------------------------
-
-  @Test
-  void aging_bildetJeZustandAbMitNummerTitelUndAlterInSekunden() {
-    Instant vorDreiTagen = NOW.minus(Duration.ofDays(3));
-    Instant vorEinemTag = NOW.minus(Duration.ofDays(1));
-    when(aufenthalte.findByBoardId(BOARD))
-        .thenReturn(
-            List.of(
-                stay(1L, CardStatus.READY, vorEinemTag, null, true),
-                stay(2L, CardStatus.READY, vorDreiTagen, null, false),
-                stay(3L, CardStatus.IN_REVIEW, vorEinemTag, null, true)));
-    when(cards.findByIds(Set.of(1L, 2L, 3L)))
-        .thenReturn(List.of(card(1L, 101, "Eins"), card(2L, 102, "Zwei"), card(3L, 103, "Drei")));
-
-    AgingWipView view = service.aging(USER, BOARD);
-
-    assertThat(view.ready().comparisonCount()).isZero();
-    assertThat(view.ready().thresholdSeconds()).isNull();
-    assertThat(view.ready().cards())
-        .containsExactly(
-            new AgingCard(2L, 102, "Zwei", Duration.ofDays(3).toSeconds(), true, false),
-            new AgingCard(1L, 101, "Eins", Duration.ofDays(1).toSeconds(), false, false));
-    assertThat(view.inProgress().cards()).isEmpty();
-    assertThat(view.inReview().cards())
-        .containsExactly(
-            new AgingCard(3L, 103, "Drei", Duration.ofDays(1).toSeconds(), false, false));
-  }
-
-  @Test
-  void aging_liefertSchwelleInSekundenUndDenMelder() {
-    Instant basis = NOW.minus(Duration.ofDays(30));
-    List<FlussStay> verlauf =
-        List.of(
-            stay(11L, CardStatus.IN_PROGRESS, basis, basis.plus(Duration.ofHours(1)), true),
-            stay(12L, CardStatus.IN_PROGRESS, basis, basis.plus(Duration.ofHours(2)), true),
-            stay(13L, CardStatus.IN_PROGRESS, basis, basis.plus(Duration.ofHours(3)), true),
-            stay(14L, CardStatus.IN_PROGRESS, basis, basis.plus(Duration.ofHours(4)), true),
-            stay(15L, CardStatus.IN_PROGRESS, basis, basis.plus(Duration.ofHours(5)), true),
-            stay(1L, CardStatus.IN_PROGRESS, NOW.minus(Duration.ofHours(6)), null, true));
-    when(aufenthalte.findByBoardId(BOARD)).thenReturn(verlauf);
-    when(cards.findByIds(Set.of(1L))).thenReturn(List.of(card(1L, 7, "Alt")));
-
-    AgingWipView view = service.aging(USER, BOARD);
-
-    assertThat(view.inProgress().comparisonCount()).isEqualTo(5);
-    assertThat(view.inProgress().thresholdSeconds()).isEqualTo(Duration.ofHours(5).toSeconds());
-    assertThat(view.inProgress().cards())
-        .containsExactly(new AgingCard(1L, 7, "Alt", Duration.ofHours(6).toSeconds(), false, true));
-  }
-
-  @Test
-  void aging_ohneKarteImZustandBleibtDieSpalteLeerUndFragtKeineKarten() {
-    when(aufenthalte.findByBoardId(BOARD)).thenReturn(List.of());
-    when(cards.findByIds(Set.of())).thenReturn(List.of());
-
-    AgingWipView view = service.aging(USER, BOARD);
-
-    assertThat(view.ready().cards()).isEmpty();
-    assertThat(view.inProgress().cards()).isEmpty();
-    assertThat(view.inReview().cards()).isEmpty();
-  }
-
-  @Test
-  void aging_uebergehtEineKarteDieZwischenLesenUndNachschlagenVerschwand() {
-    when(aufenthalte.findByBoardId(BOARD))
-        .thenReturn(List.of(stay(1L, CardStatus.READY, NOW.minusSeconds(30), null, true)));
-    when(cards.findByIds(Set.of(1L))).thenReturn(List.of());
-
-    assertThat(service.aging(USER, BOARD).ready().cards()).isEmpty();
   }
 }

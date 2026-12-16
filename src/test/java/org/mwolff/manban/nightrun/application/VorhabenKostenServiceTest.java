@@ -177,7 +177,9 @@ class VorhabenKostenServiceTest {
             gattung,
             abgeschlossen,
             vorgaenge.size(),
-            new NightRunAttempt(stufe, karte, modell, null, true, verbrauch, List.of())));
+            new NightRunAttempt(stufe, karte, modell, null, true, verbrauch, List.of()),
+            vorgaenge.size(),
+            null));
   }
 
   private void misst(int karte, String betrag) {
@@ -496,7 +498,9 @@ class VorhabenKostenServiceTest {
             true,
             vorgaenge.size(),
             new NightRunAttempt(
-                NightRunAttemptStage.PLAN, 999, SONNET, null, true, kostet("100"), List.of())));
+                NightRunAttemptStage.PLAN, 999, SONNET, null, true, kostet("100"), List.of()),
+            vorgaenge.size(),
+            null));
 
     assertThat(voraussage().typisch()).isEqualByComparingTo("6.50");
   }

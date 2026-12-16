@@ -59,7 +59,7 @@ describe('dashboardApi.implementationTime', () => {
   })
 })
 
-describe('dashboardApi.flow und aging', () => {
+describe('dashboardApi.flow', () => {
   const antwort = (body: unknown) =>
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: true,
@@ -90,52 +90,6 @@ describe('dashboardApi.flow und aging', () => {
       '/api/boards/7/dashboard/flow?zone=America%2FArgentina%2FBuenos_Aires',
     )
   })
-
-  it('aging ruft GET /api/boards/{id}/dashboard/aging', async () => {
-    const leer = { comparisonCount: 0, thresholdSeconds: null, cards: [] }
-    const alter = { ready: leer, inProgress: leer, inReview: leer }
-    const f = antwort(alter)
-
-    const result = await dashboardApi.aging(7)
-
-    const [url, init] = f.mock.calls[f.mock.calls.length - 1]
-    expect(url).toBe('/api/boards/7/dashboard/aging')
-    expect(init?.method).toBeUndefined()
-    expect(result).toEqual(alter)
-  })
-})
-
-describe('dashboardApi.epicForecast (Issue #1828)', () => {
-  const antwort = (body: unknown) =>
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      status: 200,
-      statusText: 'OK',
-      text: () => Promise.resolve(JSON.stringify(body)),
-    } as Response)
-
-  it('ruft ohne Zone die Zone des Lesers ab', async () => {
-    const prognose = { throughputDays: 0, epics: [] }
-    const f = antwort(prognose)
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-
-    const result = await dashboardApi.epicForecast(7)
-
-    const [url, init] = f.mock.calls[f.mock.calls.length - 1]
-    expect(url).toBe(`/api/boards/7/dashboard/epic-forecast?zone=${encodeURIComponent(zone)}`)
-    expect(init?.method).toBeUndefined()
-    expect(result).toEqual(prognose)
-  })
-
-  it('hängt eine übergebene Zone URL-kodiert an', async () => {
-    const f = antwort({ throughputDays: 0, epics: [] })
-
-    await dashboardApi.epicForecast(7, 'America/Argentina/Buenos_Aires')
-
-    expect(f.mock.calls[f.mock.calls.length - 1][0]).toBe(
-      '/api/boards/7/dashboard/epic-forecast?zone=America%2FArgentina%2FBuenos_Aires',
-    )
-  })
 })
 
 describe('dashboardApi.delivery (Issue #1836)', () => {
@@ -163,58 +117,5 @@ describe('dashboardApi.delivery (Issue #1836)', () => {
     expect(url).toBe('/api/boards/7/dashboard/delivery')
     expect(init?.method).toBeUndefined()
     expect(result).toEqual(auslieferung)
-  })
-})
-
-describe('dashboardApi.codeAnalysis (Issue #2278)', () => {
-  it('ruft GET /api/boards/{id}/dashboard/code-analysis', async () => {
-    const codeanalyse = {
-      hasMeasurements: true,
-      dataSince: '2026-10-14T08:30:00Z',
-      weeks: [
-        {
-          weekStart: '2026-11-23T00:00:00Z',
-          countingMeasurements: 2,
-          cards: 5,
-          before: {
-            bugs: 2,
-            vulnerabilities: 1,
-            codeSmells: 5,
-            findings: 8,
-            changedLines: 2000,
-            bugsDensity: 1,
-            vulnerabilitiesDensity: 0.5,
-            codeSmellsDensity: 2.5,
-            findingsDensity: 4,
-          },
-          final: {
-            bugs: 0,
-            vulnerabilities: 0,
-            codeSmells: 2,
-            findings: 2,
-            changedLines: 2000,
-            bugsDensity: 0,
-            vulnerabilitiesDensity: 0,
-            codeSmellsDensity: 1,
-            findingsDensity: 1,
-          },
-          reductionPercent: 75,
-          notCounting: [{ reason: 'missing-final', count: 1 }],
-        },
-      ],
-    }
-    const f = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      status: 200,
-      statusText: 'OK',
-      text: () => Promise.resolve(JSON.stringify(codeanalyse)),
-    } as Response)
-
-    const result = await dashboardApi.codeAnalysis(7)
-
-    const [url, init] = f.mock.calls[f.mock.calls.length - 1]
-    expect(url).toBe('/api/boards/7/dashboard/code-analysis')
-    expect(init?.method).toBeUndefined()
-    expect(result).toEqual(codeanalyse)
   })
 })

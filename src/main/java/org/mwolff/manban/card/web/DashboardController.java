@@ -9,7 +9,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import java.time.Instant;
 import java.time.ZoneId;
 import org.jspecify.annotations.Nullable;
-import org.mwolff.manban.card.application.AgingWipView;
 import org.mwolff.manban.card.application.BoardDashboardKpis;
 import org.mwolff.manban.card.application.BoardFlowView;
 import org.mwolff.manban.card.application.BoardFlussService;
@@ -118,10 +117,10 @@ class DashboardController {
       description =
           "Liefert die Platte „Fluss“: für die 84 Kalendertage bis einschließlich heute in der"
               + " übergebenen Zone je Tag die Zahl der Arbeitspakete in Backlog, Ready, In Progress"
-              + " und In Review am Tagesende, heute zum Stand jetzt, und die seit Beginn des"
-              + " Zeitraums fertig gewordenen. Ein Tag ohne sicher bestimmbaren Stand trägt known ="
-              + " false und keine Zahlen; dataSince nennt dann den ersten Tag mit Daten. Verlangt"
-              + " die Mitgliedschaft im Projekt.")
+              + " und In Review am Tagesende, heute zum Stand jetzt, und die an diesem Tag fertig"
+              + " gewordenen (Eintritte in Done, heute bis jetzt). Ein Tag ohne sicher"
+              + " bestimmbaren Stand trägt known = false und keine Zahlen; dataSince nennt dann"
+              + " den ersten Tag mit Daten. Verlangt die Mitgliedschaft im Projekt.")
   @ApiResponse(responseCode = "200", description = "Die Tage der Platte „Fluss“.")
   @ApiResponse(
       responseCode = "400",
@@ -149,30 +148,6 @@ class DashboardController {
           @RequestParam
           ZoneId zone) {
     return fluss.flow(userId, boardId, Regionszone.of(zone));
-  }
-
-  @Operation(
-      summary = "Alter in Arbeit eines Boards lesen",
-      description =
-          "Liefert die Platte „Alter in Arbeit“: je Zustand Ready, In Progress und In Review die"
-              + " Arbeitspakete nach der Zeit seit ihrem letzten Eintritt, die älteste zuerst, die"
-              + " Zahl der Vergleichswerte der letzten zwölf Wochen und die 85-%-Schwelle in"
-              + " Sekunden (null unter fünf Vergleichswerten). Verlangt die Mitgliedschaft im"
-              + " Projekt.")
-  @ApiResponse(responseCode = "200", description = "Die Zustände der Platte „Alter in Arbeit“.")
-  @ApiResponse(
-      responseCode = "404",
-      description = NICHT_GEFUNDEN,
-      content =
-          @Content(
-              mediaType = ApiSchemas.PROBLEM_JSON,
-              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
-  @GetMapping("/api/boards/{boardId}/dashboard/aging")
-  AgingWipView aging(
-      @AuthenticationPrincipal Long userId,
-      @Parameter(description = "Interne ID des Boards.", example = "3") @PathVariable
-          long boardId) {
-    return fluss.aging(userId, boardId);
   }
 
   @Operation(

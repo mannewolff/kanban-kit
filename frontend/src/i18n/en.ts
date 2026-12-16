@@ -894,13 +894,9 @@ export const en: Woerterbuch = {
     KEINE_DATEN: 'no data',
     SEIT: (datum) => `since ${datum}`,
     LETZTE_WOCHEN: 'last 12 weeks',
-    UNTER_EINER_STUNDE: 'under 1 h',
-    STUNDEN: (anzahl) => `${anzahl} h`,
-    TAGE: (anzahl) => (anzahl === 1 ? '1 day' : `${anzahl} days`),
-    MINDESTENS: (alter) => `at least ${alter}`,
     TITEL: 'Flow',
     NOTIZ: (kopf) => `Cards per state at the end of each day · ${kopf}`,
-    DONE_HINWEIS: 'Done counts the cards finished since the start of the period.',
+    DONE_HINWEIS: 'Done counts the cards finished on that day.',
     HINWEIS: 'Hover over a day or reach it with Tab to see its numbers.',
     LEGENDE: 'Legend',
     TAGE_GRUPPE: 'Days in the flow',
@@ -908,11 +904,6 @@ export const en: Woerterbuch = {
     TAG_ARIA: (datum, zahlen) => `${datum}: ${zahlen}`,
     ARIA: (tage, datum, zahlen) =>
       `Flow over ${tage} days, stacked from the bottom Done, In Review, In Progress, Ready, Backlog. Last day ${datum}: ${zahlen}`,
-    ALTER_TITEL: 'Work item age',
-    ALTER_NOTIZ: 'Amber: longer than 85 % of the stays in this state over the last 12 weeks',
-    ALTER_LEER: (spalte) => `No card in ${spalte}`,
-    ALTER_MELDER: 'unusually long',
-    ALTER_KARTE_OEFFNEN: (nummer, titel) => `Open card #${nummer}: ${titel}`,
   },
 
   LEITSTAND_AUSLIEFERUNG: {
@@ -944,46 +935,6 @@ export const en: Woerterbuch = {
     GESCHEITERT: 'failed',
     WOCHE_ARIA: (kw, erfolg, fehlschlag) => `CW ${kw}: ${erfolg} successful, ${fehlschlag} failed`,
     WOCHEN_ARIA: (wochen) => `Delivery attempts per week — ${wochen}`,
-  },
-
-  LEITSTAND_CODEANALYSE: {
-    TITEL: 'Code analysis',
-    LETZTE_WOCHEN: 'last 12 weeks',
-    SEIT: (datum) => `since ${datum}`,
-    KOPF: (zeitraum) => `Calendar weeks, ${zeitraum}`,
-    VORHER: 'before the code analysis',
-    ENDZUSTAND: 'final state',
-    FEHLER: 'Bugs',
-    SICHERHEITSLUECKEN: 'Vulnerabilities',
-    WARTBARKEITSMAENGEL: 'Code smells',
-    SUMME: 'Total',
-    FUNDE: 'Findings',
-    ZEILEN: 'Lines',
-    MESSUNGEN: 'Measurements',
-    KARTEN: 'Cards',
-    DICHTE_EINHEIT: 'findings per 1,000 lines',
-    RUECKGANG: 'Reduction in findings',
-    LEER: 'no measurement yet',
-    KEINE_ZAEHLENDE_WOCHE: 'No measurement counts in this period.',
-    KEINE_DICHTE: 'no density (0 lines)',
-    WOCHE_WAEHLEN: 'Hover over, tap or select a week with the keyboard to see all its figures.',
-    NICHT_ZAEHLEND: 'measurements not counted',
-    WOCHE_ARIA: (kw, vorher, endzustand) =>
-      `CW ${kw}: before the code analysis ${vorher}, final state ${endzustand} findings per 1,000 lines`,
-    WOCHE_LUECKE_ARIA: (kw) => `CW ${kw}: no counting measurement`,
-    WOCHE_OHNE_DICHTE_ARIA: (kw) => `CW ${kw}: no density (0 lines)`,
-    WOCHEN_ARIA: (wochen) => `Finding density per calendar week — ${wochen}`,
-    WOCHE_TITEL: (kw) => `CW ${kw}`,
-    JUENGSTE_WOCHE: (kw) => `Latest week with counting measurements: CW ${kw}`,
-    ART: 'Type',
-    GRUENDE: {
-      'no-measurement': 'no code analysis measurement',
-      'missing-before': 'verdict before the code analysis missing',
-      'missing-final': 'verdict on the published state missing',
-      'cards-removed': 'cards removed before publishing',
-      incomplete: 'measurement incomplete',
-      'not-attributable': 'findings cannot be attributed',
-    },
   },
 
   LEITSTAND_VEROEFFENTLICHUNG: {
@@ -1201,7 +1152,6 @@ export const en: Woerterbuch = {
     NUR_ABBRUECHE: 'Aborts only',
     KEIN_ABBRUCH_RUN: 'No abort in this run.',
     KEIN_PAKET: 'The run has not reported a work package yet.',
-    KARTE_OEFFNEN_ARIA: (nummer, titel) => `Open card #${nummer}: ${titel}`,
     KARTE_OEFFNEN_MIT_MARKEN_ARIA: (nummer, titel, marken) =>
       marken.length === 0 ? `Open card #${nummer}: ${titel}` : `Open card #${nummer}: ${titel} — ${marken.join(', ')}`,
     DURCHSATZ: 'Throughput',
@@ -1216,29 +1166,8 @@ export const en: Woerterbuch = {
       `Implementation time of the last ${wochen} weeks: ${werte}, latest ${zuletzt}`,
     IMPLEMENTIERUNG_LEER: 'No measured implementation time in the last weeks yet.',
     LUECKE: (woche) => `CW ${woche}: no measured card`,
-    ABBRUCHGRUENDE: 'Abort reasons',
-    RUNS: (anzahl) => (anzahl === 1 ? '1 run' : `${anzahl} runs`),
-    KEIN_ABBRUCH: 'No abort in the retained runs.',
-    NACHARBEIT: 'Rework',
     NACHARBEIT_LETZTE_WOCHEN: (wochen) => `last ${wochen} weeks`,
     NACHARBEIT_SEIT: (datum) => `since ${datum}`,
-    NACHARBEIT_PAKETE: 'Packages withdrawn',
-    NACHARBEIT_DOKUMENTE: 'Documents halted',
-    NACHARBEIT_QUOTE: (betroffen, bearbeitet) => `${betroffen} of ${bearbeitet}`,
-    NACHARBEIT_QUOTE_ARIA: (zeile, quote) => `${zeile}: ${quote} — show cards`,
-    NACHARBEIT_KEINE_RUNS: 'There was no run in the period.',
-    NACHARBEIT_KEIN_PAKET: 'The runs processed no package.',
-    NACHARBEIT_KEIN_DOKUMENT: 'The runs processed no document.',
-    NACHARBEIT_ZURUECKGEZOGEN: (anzahl) => `${anzahl}× withdrawn`,
-    NACHARBEIT_ANGEHALTEN: (anzahl) => `${anzahl}× halted`,
-    NACHARBEIT_GRUPPE_PAKETE: 'Packages',
-    NACHARBEIT_GRUPPE_DOKUMENTE: 'Documents',
-    NACHARBEIT_HINWEIS_QUOTE: (gruppe, quote) => `${gruppe} ${quote}`,
-    NACHARBEIT_HINWEIS_OHNE_KARTE: (gruppe) => `${gruppe} no processed card`,
-    NACHARBEIT_HINWEIS_KEINE_DATEN: (gruppe) => `${gruppe} no data`,
-    NACHARBEIT_KEINE_DATEN: 'no data',
-    NACHARBEIT_WOCHE_ARIA: (woche, hinweis) => `CW ${woche}: ${hinweis}`,
-    NACHARBEIT_VERLAUF_ARIA: (wochen) => `Rework history over ${wochen} weeks`,
     MODELLE: 'Models',
     MODELLE_OHNE_MODELL: (anzahl) =>
       anzahl === 1 ? '1 attempt without a reported model not counted' : `${anzahl} attempts without a reported model not counted`,
@@ -1262,6 +1191,8 @@ export const en: Woerterbuch = {
     MODELLE_SPALTE_VORGAENGE: 'Attempts',
     MODELLE_SPALTE_KOSTEN: 'Cost per attempt',
     MODELLE_SPALTE_MODELLZEIT: 'Model time per attempt',
+    MODELLE_SPALTE_PAKETDAUER: 'Duration per package',
+    MODELLE_PAKETDAUER_ERKLAERUNG: 'Wall-clock duration of the package, including check runs; the model time is only the computing time of the model.',
     MODELLE_SPALTE_ERFOLGREICH: 'successful',
     MODELLE_QUOTE: (erfolgreich, vorgaenge) => `${erfolgreich} of ${vorgaenge} successful`,
     MODELLE_ZU_WENIG_DATEN: 'too little data',
@@ -1274,30 +1205,6 @@ export const en: Woerterbuch = {
       xhigh: 'extra high',
       max: 'max',
     },
-    VORHABEN: 'Epics',
-    OFFEN: 'open',
-    KEIN_VORHABEN: 'No open epic.',
-    PROGNOSE_ZEILE: (p50: string, p85: string, fruehestens: boolean) => {
-      const vor = fruehestens ? 'not before' : 'by'
-      return `expected done: 50% ${vor} ${p50} · 85% ${vor} ${p85}`
-    },
-    PROGNOSE_ZU_WENIG_DURCHSATZ: 'Not enough throughput for a forecast',
-    PROGNOSE_ALLE_UMGESETZT: 'all packages implemented',
-    PROGNOSE_ALLE_UMGESETZT_WEITERE: (dokumente: string) => `all packages implemented, more to follow from ${dokumente}`,
-    PROGNOSE_KEINE_PAKETE: 'no packages cut yet',
-    PROGNOSE_OFFENE_PAKETE: (anzahl: number) => (anzahl === 1 ? '1 open package' : `${anzahl} open packages`),
-    PROGNOSE_ERKLAERUNG: (p50: string, p85: string, offen: number, fruehestens: boolean) => {
-      const vor = fruehestens ? 'not before' : 'by'
-      const pakete = offen === 1 ? 'the open package is' : `all ${offen} open packages are`
-      return (
-        `With 50% probability ${pakete} implemented ${vor} ${p50}, with 85% ${vor} ${p85}, ` +
-        'calculated from the throughput of the last 30 days, each from noon to noon.'
-      )
-    },
-    PROGNOSE_NUR_DIESES: 'Applies if the board works on this epic only.',
-    PROGNOSE_WEITERE_VORHABEN: (anzahl: number) =>
-      anzahl === 1 ? '1 other epic shares the throughput.' : `${anzahl} other epics share the throughput.`,
-    PROGNOSE_AUSSTEHEND: (dokumente: string) => `More packages follow from ${dokumente}.`,
     VORHABEN_KOSTEN: {
       TITEL: 'Cost',
       VORAUSSAGE: (typisch: string, unten: string, oben: string) => `Expected cost: typically ${typisch} (${unten}–${oben})`,

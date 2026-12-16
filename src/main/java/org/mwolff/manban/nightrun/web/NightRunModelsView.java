@@ -94,7 +94,26 @@ record NightRunModelsView(
               example = "95000")
           @Nullable Long modelTimeMedianMs,
       @Schema(description = "Zahl der Vorgänge, die eine Modellzeit tragen.", example = "12")
-          int modelTimeFrom) {
+          int modelTimeFrom,
+      @Schema(
+              description =
+                  "Median der Gesamtdauer je Paket in Millisekunden, nur Stufe Umsetzung; null"
+                      + " sonst oder ohne Daten.",
+              example = "1500000")
+          @Nullable Long packageDurationMedianMs,
+      @Schema(
+              description =
+                  "Zahl der Pakete, die in den Median der Gesamtdauer eingehen: gemeldete Dauer,"
+                      + " alle Vorgänge Umsetzung mit diesem Modell und dieser Denktiefe; 0"
+                      + " außerhalb der Umsetzung.",
+              example = "9")
+          int packageDurationFrom,
+      @Schema(
+              description =
+                  "Zahl der Pakete mit einem Vorgang dieser Zeile, nur Stufe Umsetzung; 0 sonst."
+                      + " Bezugsmenge der Teilmenge packageDurationFrom.",
+              example = "12")
+          int packages) {
 
     static RowView of(Modellvergleich.Zeile z) {
       return new RowView(
@@ -106,7 +125,10 @@ record NightRunModelsView(
           z.kostenMedian(),
           z.kostenAus(),
           z.modellzeitMedianMs(),
-          z.modellzeitAus());
+          z.modellzeitAus(),
+          z.paketDauerMedianMs(),
+          z.paketDauerAus(),
+          z.pakete());
     }
   }
 }

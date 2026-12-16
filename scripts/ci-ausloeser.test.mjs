@@ -466,7 +466,9 @@ test('Angriff: in den Jobs mit dem Board-Token läuft kein fremder Code', () => 
   for (const [job, [wort, ordner]] of Object.entries(BOARD_JOBS)) {
     const { steps, env } = CI.jobs[job];
     assert.deepEqual(steps.map((s) => s.uses ?? s.run), [
-      'test "$MESSUNG" = success', 'actions/checkout@v4', 'actions/setup-node@v4', 'actions/download-artifact@v4',
+      // An volle Commit-SHAs gebunden (Issue #2442): Ein verschobener Tag bringt keinen fremden Code vor das Token.
+      'test "$MESSUNG" = success', 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262',
+      'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020', 'actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093',
       `node scripts/ci-board.mjs "$RUNNER_TEMP/messung" ${wort}`,
     ], job);
     assert.equal(env, undefined, job);
