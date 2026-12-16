@@ -1197,14 +1197,34 @@ describe('LeitstandPage — Codeanalyse (Issue #2280)', () => {
 })
 
 describe('LeitstandPage — Veröffentlichung (Issue #2326)', () => {
-  it('stellt die Platte zwischen Rumpf und „Fluss“, ohne Projekt und Board am Eintrag', async () => {
+  /** Liegt `spaeter` im Dokument hinter `frueher`? */
+  const folgt = (frueher: Node, spaeter: Node) => Boolean(frueher.compareDocumentPosition(spaeter) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+  it('stellt die Platte ganz oben unter die Strenge-Marke, vor Laufband und Kennzahlen, ohne Projekt und Board am Eintrag (Issue #2448)', async () => {
     m.veroeffentlichung.mockResolvedValue([auftrag()])
+    m.projekte.mockResolvedValue([{ id: 5, name: 'P5', role: 'OWNER', createdAt: '2026-10-01T00:00:00Z', strictness: 'strict' }])
     renderPage()
     const platte = await screen.findByRole('region', { name: 'Veröffentlichung' })
+    const band = await screen.findByRole('region', { name: 'Jüngster Run' })
+    const kopf = await screen.findByTestId('leitstand-kopf')
     expect(m.veroeffentlichung).toHaveBeenCalledWith(1)
     expect(platte).not.toHaveTextContent('Leitstand · Produkt')
-    expect(screen.getByTestId('leitstand-rumpf').compareDocumentPosition(platte) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(platte.compareDocumentPosition(screen.getByTestId('leitstand-fluss')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(folgt(kopf, platte)).toBe(true)
+    expect(folgt(platte, band)).toBe(true)
+    expect(folgt(platte, screen.getByRole('region', { name: 'Kennzahlen' }))).toBe(true)
+    expect(screen.getByTestId('leitstand-rumpf')).not.toContainElement(platte)
+  })
+
+  it('stellt die Platte auch ohne Recht auf die Läufe ganz oben vor die Kennzahlen (Issue #2448)', async () => {
+    m.veroeffentlichung.mockResolvedValue([auftrag()])
+    m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden'))
+    m.klassen.mockRejectedValue(new ApiError(403, 'Forbidden'))
+    renderPage()
+    const platte = await screen.findByRole('region', { name: 'Veröffentlichung' })
+    await waitFor(() => expect(m.laeufe).toHaveBeenCalled())
+    expect(screen.queryByRole('region', { name: 'Jüngster Run' })).not.toBeInTheDocument()
+    expect(folgt(platte, screen.getByRole('region', { name: 'Kennzahlen' }))).toBe(true)
+    expect(screen.getByTestId('leitstand-rumpf')).not.toContainElement(platte)
   })
 
   it('bestätigt per Klick und zeigt den neu geladenen Stand', async () => {

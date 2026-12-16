@@ -105,7 +105,7 @@ import {
  * `/dashboard/implementation-time` (Issue #1540, #1541); die Platte „Vorhaben“ allein aus der Prognose
  * `/dashboard/epic-forecast` (Issue #1829); die Platte „Auslieferung“ aus `/dashboard/delivery` mit den
  * Daten des ganzen Projekts (Issue #1836); die Platte „Codeanalyse“ aus `/dashboard/code-analysis`, ebenfalls
- * mit den Daten des ganzen Projekts (Issue #2280); die Platte „Veröffentlichung“ unter dem Rumpf aus
+ * mit den Daten des ganzen Projekts (Issue #2280); die Platte „Veröffentlichung“ ganz oben aus
  * `/publish-orders` des Boards, für jedes Mitglied (Issue #2326). Die Verweildauer je Spalte gehört nicht
  * in den Leitstand (Manne, 2026-09-16).
  *
@@ -149,6 +149,12 @@ export function LeitstandPage() {
         </Box>
       )}
 
+      {/* Ganz oben: Eine wartende Genehmigung muss man ohne Scrollen sehen (Issue #2448); die
+          Kennzahlen rücken bei vielen Einträgen dafür nach unten. */}
+      {veroeffentlichung.art === 'da' && (
+        <VeroeffentlichungPlatte auftraege={veroeffentlichung.wert} neuLaden={veroeffentlichungNeuLaden} />
+      )}
+
       {laeufeVerborgen && <VorschauVerborgenHinweis />}
 
       {juengster && <LaufbandBereich lauf={juengster} />}
@@ -174,11 +180,6 @@ export function LeitstandPage() {
         liste={liste}
         onDetail={setDetail}
       />
-
-      {/* Unter dem Rumpf: Bis zu zehn Einträge schöben oben die Kennzahlen aus dem Blick (Issue #2326). */}
-      {veroeffentlichung.art === 'da' && (
-        <VeroeffentlichungPlatte auftraege={veroeffentlichung.wert} neuLaden={veroeffentlichungNeuLaden} />
-      )}
 
       <FlussBereich fluss={fluss} alter={alter} auslieferung={auslieferung} codeanalyse={codeanalyse} projectId={projectId} onDetail={setDetail} />
 
