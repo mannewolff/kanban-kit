@@ -234,6 +234,7 @@ public final class ModellvergleichErmittlung {
                       v.attempt().stage() == NightRunAttemptStage.UMSETZUNG
                           && Objects.equals(v.attempt().model(), modell)
                           && Objects.equals(v.attempt().effort(), denktiefe));
+      // Mutations-Altlast: äquivalent, Dauern ohne Modell liest keine Zeile (#2457, 2026-12-17)
       if (dauer != null && modell != null && einheitlich) {
         dauern
             .computeIfAbsent(new Schluessel(modell, denktiefe), k -> new ArrayList<>())
