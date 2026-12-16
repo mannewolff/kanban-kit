@@ -11,6 +11,8 @@
  *     → {"ueberfaellig":[{"nummer","titel","angelegt"}]}
  *   {"auftrag":"schreiben"[, "pruefung":"mutation"|"abdeckung"],"herkunft":"…","stellen":[{"datei","zeile","mutator","ersetzung"}]}
  *     → {"karten":[{"pfad","art":"neu"|"ergaenzt","nummer","neueStellen"}]}
+ * Beide nehmen ein optionales `"frist"`: den Zeitpunkt in Millisekunden seit 1970, bis zu dem alle
+ * Board-Anfragen des Auftrags zusammen enden (Issue #2443); danach endet er als Board-Ausfall.
  * Ohne `pruefung` gilt `mutation`. Eine Stelle der Abdeckung traegt als `mutator` `Zeile` oder
  * `Zweig` und als `ersetzung` `nicht gedeckt` bzw. `nicht vollständig gedeckt`, ohne Zahlen, weil
  * der Dublettenschluessel den Text enthaelt.
@@ -56,6 +58,14 @@ const PRUEFUNGEN = {
     akzeptanz: (pfad) => `- Ein Lauf der Abdeckungsprüfung über \`${pfad}\` meldet keine der oben genannten Stellen mehr als ungedeckt.`,
   },
 };
+/**
+ * Was eine Stelle der Mutationspruefung im Build-Dienst an Stelle der gemeldeten Ersetzung traegt
+ * (Issue #2427, gesetzt in `scripts/ci-board.mjs`). Die Ersetzung ist freier Text aus PIT oder Stryker
+ * und damit aus dem Lauf fremden Codes; auf der Karte stuende sie unter „Aufgabe“ und ginge nach der
+ * Freigabe als Auftrag an ein Sprachmodell. Fuer die Dublettenpruefung steht der Platzhalter fuer
+ * jede Ersetzung derselben Stelle (Issue #2444).
+ */
+export const ERSETZUNG_FEST = 'Ersetzung nicht übernommen (Text aus dem Build-Dienst)';
 /** Labels, mit denen ein Mensch Arbeit freigibt (`NUR_MENSCH_SETZT` in KitNamen.java). */
 const FREIGABE_LABELS = ['kit:night', 'kit:nightrun'];
 const TAG_MS = 24 * 60 * 60 * 1000;
@@ -83,6 +93,35 @@ function einzeilig(text) {
 
 function schluessel(s) {
   return `${s.datei}|${s.zeile}|${s.mutator}|${einzeilig(s.ersetzung)}`;
+}
+
+/** Datei, Zeile und Mutator — die Stelle ohne ihre Ersetzung. */
+function ort(s) {
+  return `${s.datei}|${s.zeile}|${s.mutator}`;
+}
+
+const platzhalter = (s) => einzeilig(s.ersetzung) === ERSETZUNG_FEST;
+
+/**
+ * Die Dublettenpruefung ueber bekannte Stellen (Issue #2444). Gleich ist eine Stelle mit demselben
+ * Schluessel; traegt eine von beiden den Platzhalter des Build-Diensts, genuegt derselbe Ort. Sonst
+ * bekaeme derselbe Mutant je Weg — lokal mit Originaltext, im Build-Dienst mit `ERSETZUNG_FEST` —
+ * einen eigenen Eintrag und neben einer freigegebenen Karte eine zweite Karte.
+ */
+function bekannteStellen(stellen) {
+  const schluesselMenge = new Set();
+  const orte = new Set();
+  const platzhalterOrte = new Set();
+  const merken = (s) => {
+    schluesselMenge.add(schluessel(s));
+    orte.add(ort(s));
+    if (platzhalter(s)) platzhalterOrte.add(ort(s));
+  };
+  stellen.forEach(merken);
+  return {
+    kennt: (s) => schluesselMenge.has(schluessel(s)) || platzhalterOrte.has(ort(s)) || (platzhalter(s) && orte.has(ort(s))),
+    merken,
+  };
 }
 
 function stellenZeile(s) {
@@ -128,17 +167,17 @@ export function stellenAusBody(body) {
 
 /**
  * Haengt an die Stellenliste unter `## Aufgabe` nur die Stellen an, deren Schluessel aus Datei,
- * Zeile, Mutator und Ersetzung noch fehlt; alles andere am Body bleibt, wie es ist. Fehlt der
+ * Zeile, Mutator und Ersetzung noch fehlt (der Platzhalter `ERSETZUNG_FEST` gilt fuer jede Ersetzung
+ * derselben Stelle, Issue #2444); alles andere am Body bleibt, wie es ist. Fehlt der
  * Abschnitt (von Hand umgeschrieben), kommen die Stellen ans Ende.
  */
 export function ergaenzen(body, neueStellen) {
   const text = String(body ?? '');
-  const bekannt = new Set(stellenAusBody(text).map(schluessel));
+  const bekannt = bekannteStellen(stellenAusBody(text));
   const neue = [];
   for (const s of neueStellen) {
-    const k = schluessel(s);
-    if (bekannt.has(k)) continue;
-    bekannt.add(k);
+    if (bekannt.kennt(s)) continue;
+    bekannt.merken(s);
     neue.push(s);
   }
   if (neue.length === 0) return { body: text, neue };
@@ -168,8 +207,13 @@ export function ueberfaellig({ angelegt, jetzt, tage }) {
 
 // --- Board-Teil -----------------------------------------------------------------------
 
-async function aufruf({ host, token, fetchImpl }, pfad, options = {}) {
-  const res = await tokenFetch(host, token, pfad, options, fetchImpl);
+/**
+ * Ein Board-Aufruf. `ausfallWerfen` laesst `tokenFetch` auch nach einer 5xx- oder Ueberlast-Antwort,
+ * die bis zum Ende des Budgets blieb, mit dem Merkmal `boardAusfall` werfen (Plan #2434, E10);
+ * `uhr` und `env` sind injizierbar wie dort. `frist` ist die Gesamtfrist des Auftrags (Issue #2443).
+ */
+async function aufruf({ host, token, fetchImpl, uhr, env, frist }, pfad, options = {}) {
+  const res = await tokenFetch(host, token, pfad, options, fetchImpl, { uhr, env, frist, ausfallWerfen: true });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     const method = (options.method || 'GET').toUpperCase();
@@ -366,11 +410,16 @@ export function zugangLesen({ env = process.env, baseDir, projektDir = process.c
   return { host, token };
 }
 
-/** Fuehrt einen Auftrag aus; wirft nie, ein Fehler wird zu `{ fehler }` mit Code 1. */
-export async function ausfuehren(eingabe, { env = process.env, baseDir, projektDir, fetchImpl = fetch, jetzt = new Date() } = {}) {
+/**
+ * Fuehrt einen Auftrag aus; wirft nie, ein Fehler wird zu `{ fehler }` mit Code 1. Fiel das Board
+ * selbst aus, traegt die Antwort zusaetzlich `boardAusfall: true` (Plan #2434, E10).
+ */
+export async function ausfuehren(eingabe, { env = process.env, baseDir, projektDir, fetchImpl = fetch, jetzt = new Date(), uhr } = {}) {
   try {
     const auftrag = JSON.parse(eingabe);
-    const zugang = { ...zugangLesen({ env, baseDir, projektDir }), fetchImpl };
+    // Die Gesamtfrist des Aufrufers gilt fuer alle Board-Anfragen des Auftrags zusammen (Issue #2443).
+    const frist = Number.isFinite(auftrag?.frist) ? auftrag.frist : undefined;
+    const zugang = { ...zugangLesen({ env, baseDir, projektDir }), fetchImpl, uhr, env, frist };
     if (auftrag?.auftrag === 'liegezeit') {
       return { code: 0, ausgabe: await liegezeit({ ...zugang, jetzt, tage: auftrag.tage ?? LIEGEZEIT_TAGE, pruefung: auftrag.pruefung }) };
     }
@@ -379,7 +428,7 @@ export async function ausfuehren(eingabe, { env = process.env, baseDir, projektD
     }
     throw new Error(`Unbekannter Auftrag: ${JSON.stringify(auftrag?.auftrag)} (erwartet liegezeit oder schreiben)`);
   } catch (e) {
-    return { code: 1, ausgabe: { fehler: e.message } };
+    return { code: 1, ausgabe: e?.boardAusfall === true ? { fehler: e.message, boardAusfall: true } : { fehler: e.message } };
   }
 }
 

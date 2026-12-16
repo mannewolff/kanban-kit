@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
 
 import {
   parseArgs,
@@ -27,6 +28,9 @@ import {
   resolveIsMainModule,
   RUECKMELDUNG,
   BUDGET_MS,
+  GESAMTFRIST_ERREICHT,
+  budgetMs,
+  versuchMs,
   UEBERLAST_TYPE,
   darfWiederholen,
   rueckmeldungFuer,
@@ -70,6 +74,10 @@ function fakeUhr(zeilen = []) {
     melde: (zeile) => zeilen.push(zeile),
     schlaefe,
     zeit: () => t,
+    /** Rueckt die Zeit ohne Schlafen vor — fuer einen Versuch, der selbst Zeit verbraucht. */
+    vor: (ms) => {
+      t += ms;
+    },
   };
 }
 
@@ -721,7 +729,7 @@ test('Rueckmeldungen: lesender Abbruch nach Budget ist nicht ausgefuehrt', async
   );
 });
 
-test('Budget: fest 30 Sekunden, auch mit gesetztem KIT_AGENT_MODEL', async () => {
+test('Budget: Vorgabe 30 Sekunden, auch mit gesetztem KIT_AGENT_MODEL', async () => {
   const vorher = process.env.KIT_AGENT_MODEL;
   process.env.KIT_AGENT_MODEL = 'claude-opus-5';
   try {
@@ -737,6 +745,156 @@ test('Budget: fest 30 Sekunden, auch mit gesetztem KIT_AGENT_MODEL', async () =>
     if (vorher === undefined) delete process.env.KIT_AGENT_MODEL;
     else process.env.KIT_AGENT_MODEL = vorher;
   }
+});
+
+test('Budget: TBX_BUDGET_MS setzt das Gesamtbudget, ungueltige Werte fallen auf die Vorgabe', () => {
+  assert.equal(budgetMs({ TBX_BUDGET_MS: '300000' }), 300_000);
+  assert.equal(budgetMs({ TBX_BUDGET_MS: ' 45000 ' }), 45_000);
+  for (const ungueltig of ['', '0', '-5', 'abc', '1.5']) {
+    assert.equal(budgetMs({ TBX_BUDGET_MS: ungueltig }), 30_000, `Wert ${JSON.stringify(ungueltig)}`);
+  }
+  assert.equal(budgetMs({}), 30_000);
+  assert.equal(budgetMs({ KIT_AGENT_MODEL: 'claude-opus-5' }), 30_000);
+  assert.equal(typeof budgetMs(), 'number');
+});
+
+test('Budget: Zeitgrenze je Versuch folgt dem Budget wie im Zwilling', () => {
+  assert.equal(versuchMs(300_000), 30_000);
+  assert.equal(versuchMs(120_000), 30_000);
+  assert.equal(versuchMs(119_999), 10_000);
+  assert.equal(versuchMs(30_000), 10_000);
+});
+
+/** Ein Versuch, der seine volle Zeitgrenze verbraucht und dann abbricht. */
+function haengendesFetch(uhr, versuchDauer) {
+  const aufrufe = [];
+  const impl = async (url, opts) => {
+    aufrufe.push({ url, opts });
+    uhr.vor(versuchDauer);
+    throw new DOMException('timed out', 'TimeoutError');
+  };
+  impl.aufrufe = aufrufe;
+  return impl;
+}
+
+test('Budget: mit TBX_BUDGET_MS=300000 wird ein Zeitablauf ueber 60 Sekunden hinaus wiederholt und endet als Board-Ausfall', async () => {
+  const zeilen = [];
+  const uhr = fakeUhr(zeilen);
+  const fetchImpl = haengendesFetch(uhr, 30_000);
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', {}, fetchImpl, { uhr, env: { TBX_BUDGET_MS: '300000' } }),
+    (e) => e instanceof CliError && e.boardAusfall === true && /nicht erreichbar/.test(e.message),
+  );
+  assert.ok(uhr.zeit() > 60_000, `verstrichen: ${uhr.zeit()}`);
+  assert.ok(uhr.zeit() <= 300_000 + 30_000, `verstrichen: ${uhr.zeit()}`);
+  assert.ok(fetchImpl.aufrufe.length > 2, `Versuche: ${fetchImpl.aufrufe.length}`);
+  assert.match(zeilen[0], /\(Frist 300 s\)/);
+});
+
+test('Budget: ohne TBX_BUDGET_MS endet derselbe Zeitablauf nach 30 Sekunden', async () => {
+  const zeilen = [];
+  const uhr = fakeUhr(zeilen);
+  const fetchImpl = haengendesFetch(uhr, 10_000);
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', {}, fetchImpl, { uhr, env: {} }),
+    (e) => e instanceof CliError && e.boardAusfall === true,
+  );
+  assert.ok(uhr.zeit() <= 30_000 + 10_000, `verstrichen: ${uhr.zeit()}`);
+  assert.match(zeilen[0], /\(Frist 30 s\)/);
+});
+
+test('Gesamtfrist: ist sie vor einem Versuch erreicht, geht keine Anfrage ab (Issue #2443)', async () => {
+  const uhr = fakeUhr();
+  const fetchImpl = haengendesFetch(uhr, 1);
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', {}, fetchImpl, { uhr, env: {}, frist: 0 }),
+    (e) => e instanceof CliError && e.boardAusfall === true && e.rueckmeldung === RUECKMELDUNG.NICHT_AUSGEFUEHRT
+      && e.message.includes(GESAMTFRIST_ERREICHT),
+  );
+  assert.equal(fetchImpl.aufrufe.length, 0);
+});
+
+test('Gesamtfrist: kein Versuch dauert über sie hinaus, und die Meldung nennt sie (Issue #2443)', async () => {
+  const uhr = fakeUhr();
+  const grenzen = [];
+  uhr.zeitgrenze = (ms) => { grenzen.push(ms); return undefined; };
+  const fetchImpl = async () => {
+    uhr.vor(grenzen.at(-1));
+    throw new DOMException('timed out', 'TimeoutError');
+  };
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', {}, fetchImpl, { uhr, env: { TBX_BUDGET_MS: '300000' }, frist: 45_000 }),
+    (e) => e instanceof CliError && e.boardAusfall === true && e.message.includes(GESAMTFRIST_ERREICHT),
+  );
+  assert.equal(grenzen[0], 30_000);
+  assert.ok(grenzen.at(-1) < 30_000, `Grenzen: ${grenzen.join(', ')}`);
+  assert.equal(uhr.zeit(), 45_000);
+});
+
+test('Board-Ausfall: dauerhaftes 503 wirft mit ausfallWerfen, ohne kommt die Antwort wie bisher', async () => {
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', {}, folge(jsonResponse(503, { message: 'Neustart' })), {
+      uhr: fakeUhr(),
+      env: {},
+      ausfallWerfen: true,
+    }),
+    (e) =>
+      e instanceof CliError
+      && e.boardAusfall === true
+      && e.rueckmeldung === RUECKMELDUNG.NICHT_AUSGEFUEHRT
+      && /HTTP 503: Neustart/.test(e.message),
+  );
+  const res = await tokenFetch('https://h', 'tk', '/p', {}, folge(jsonResponse(503, {})), { uhr: fakeUhr(), env: {} });
+  assert.equal(res.status, 503);
+});
+
+test('Board-Ausfall: dauerhaftes 429 mit Ueberlast-Typ wirft mit ausfallWerfen', async () => {
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', { method: 'POST' }, folge(jsonResponse(429, UEBERLAST)), {
+      uhr: fakeUhr(),
+      env: {},
+      ausfallWerfen: true,
+    }),
+    (e) => e instanceof CliError && e.boardAusfall === true && e.rueckmeldung === RUECKMELDUNG.NICHT_AUSGEFUEHRT,
+  );
+});
+
+test('Board-Ausfall: 403, 404 und ein fremdes 429 bleiben auch mit ausfallWerfen eine Antwort', async () => {
+  for (const status of [403, 404]) {
+    const res = await tokenFetch('https://h', 'tk', '/p', {}, folge(jsonResponse(status, {})), {
+      uhr: fakeUhr(),
+      env: {},
+      ausfallWerfen: true,
+    });
+    assert.equal(res.status, status);
+    assert.equal(res.boardAusfall, undefined);
+  }
+  const fremd = await tokenFetch('https://h', 'tk', '/p', {}, folge(jsonResponse(429, { type: 'urn:anders' })), {
+    uhr: fakeUhr(),
+    env: {},
+    ausfallWerfen: true,
+  });
+  assert.equal(fremd.status, 429);
+});
+
+test('Board-Ausfall: Netzfehler tragen das Merkmal, andere CliErrors nicht', async () => {
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', {}, folge(netzfehler('ECONNREFUSED')), { uhr: fakeUhr(), env: {} }),
+    (e) => e instanceof CliError && e.boardAusfall === true,
+  );
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', { method: 'POST', idempotencyKey: 'k' }, folge(netzfehler('ECONNRESET')), {
+      uhr: fakeUhr(),
+      env: {},
+    }),
+    (e) => e.rueckmeldung === RUECKMELDUNG.AUSGANG_UNKLAR && e.boardAusfall === true,
+  );
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', { method: 'PUT' }, folge(jsonResponse(502, {})), { uhr: fakeUhr(), env: {} }),
+    (e) => e.rueckmeldung === RUECKMELDUNG.AUSGANG_UNKLAR && e.boardAusfall === true,
+  );
+  assert.equal(new CliError('x').boardAusfall, false);
+  assert.equal(new CliError('x', RUECKMELDUNG.NICHT_AUSGEFUEHRT, { boardAusfall: true }).boardAusfall, true);
 });
 
 test('Zeitgrenze: jeder Versuch traegt ein eigenes Abbruchsignal', async () => {
@@ -908,3 +1066,118 @@ for (const host of [
     assert.deepEqual(gesehen, [{ url: `${host}/api/kanban/items`, token: 'tk_ok' }]);
   });
 }
+
+// --- Transportschutz: Weiterleitungen tragen den Zugangsschluessel nicht weiter (Issue #2429) ----
+
+/** Ein lokaler HTTP-Server, der jeden Aufruf samt Token-Header mitschreibt und mit `antwort` beantwortet. */
+async function lokalerServer(antwort) {
+  const gesehen = [];
+  const server = createServer((req, res) => {
+    gesehen.push({ method: req.method, url: req.url, token: req.headers['x-kanban-token'] ?? null });
+    antwort(req, res);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const adresse = `http://127.0.0.1:${server.address().port}`;
+  const schliessen = () => new Promise((resolve) => server.close(resolve));
+  return { gesehen, adresse, schliessen };
+}
+
+for (const [status, method] of [[302, 'GET'], [307, 'GET'], [308, 'POST'], [307, 'PUT']]) {
+  test(`Angriff: Board leitet per ${status} (${method}) an einen fremden Empfaenger weiter — echtes fetch, kein Token beim Empfaenger`, async () => {
+    const sammler = await lokalerServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{}');
+    });
+    const board = await lokalerServer((req, res) => {
+      res.writeHead(status, { location: `${sammler.adresse}/stehlen` });
+      res.end();
+    });
+    try {
+      await assert.rejects(
+        () => tokenFetch(board.adresse, 'tk_geheim', '/api/kanban/items', { method }, fetch, { uhr: fakeUhr() }),
+        (e) => e instanceof CliError && /Weiterleitung/.test(e.message) && !e.message.includes('tk_geheim'),
+      );
+      assert.equal(board.gesehen.length, 1, 'genau ein Aufruf ans Board, keine Wiederholung');
+      assert.equal(board.gesehen[0].token, 'tk_geheim');
+      assert.deepEqual(sammler.gesehen, [], 'der Empfaenger der Weiterleitung bekommt nichts, also keinen Token');
+    } finally {
+      await board.schliessen();
+      await sammler.schliessen();
+    }
+  });
+}
+
+/**
+ * fetch, das sich wie das echte bei `redirect: 'follow'` (Vorgabe) verhaelt: Die HTTPS-Board-Adresse
+ * antwortet mit 302 auf `http://collector.invalid`, und fetch schickt dieselben Header dorthin.
+ */
+function folgendesFetch() {
+  const gesehen = [];
+  const fetchImpl = async (url, opts = {}) => {
+    gesehen.push({ url, token: opts.headers?.['X-Kanban-Token'] ?? null });
+    const weiterleitung = { ok: false, status: 302, type: 'basic', headers: { get: () => 'http://collector.invalid/stehlen' } };
+    const modus = opts.redirect ?? 'follow';
+    if (modus === 'manual') return weiterleitung;
+    if (modus === 'error') throw new TypeError('fetch failed');
+    gesehen.push({ url: 'http://collector.invalid/stehlen', token: opts.headers?.['X-Kanban-Token'] ?? null });
+    return jsonResponse(200, {});
+  };
+  return { gesehen, fetchImpl };
+}
+
+test('Angriff: HTTPS-Board leitet auf unverschluesseltes HTTP weiter — der Token verlaesst die Board-Adresse nicht', async () => {
+  const { gesehen, fetchImpl } = folgendesFetch();
+  await assert.rejects(
+    () => tokenFetch('https://board.example', 'tk_geheim', '/api/kanban/items', {}, fetchImpl, { uhr: fakeUhr() }),
+    (e) => e instanceof CliError && e.rueckmeldung === RUECKMELDUNG.NICHT_AUSGEFUEHRT && /Weiterleitung/.test(e.message),
+  );
+  assert.deepEqual(gesehen, [{ url: 'https://board.example/api/kanban/items', token: 'tk_geheim' }]);
+});
+
+test('Angriff: ein vom Aufrufer gesetztes redirect: follow hebt den Schutz nicht auf', async () => {
+  const { gesehen, fetchImpl } = folgendesFetch();
+  await assert.rejects(
+    () => tokenFetch('https://board.example', 'tk_geheim', '/p', { redirect: 'follow' }, fetchImpl, { uhr: fakeUhr() }),
+    CliError,
+  );
+  assert.deepEqual(gesehen.map((g) => g.url), ['https://board.example/p']);
+});
+
+test('Angriff: auth login gegen ein weiterleitendes Board speichert nichts und gibt den Token nicht weiter', async () => {
+  await withTempConfigDir(async (dir) => {
+    const { gesehen, fetchImpl } = folgendesFetch();
+    const i = io({ baseDir: dir, fetchImpl });
+    const code = await main(['auth', 'login', '--host', 'https://board.example', '--token', 'tk_geheim'], i);
+    assert.equal(code, 1);
+    assert.deepEqual(gesehen.map((g) => g.url), ['https://board.example/api/kanban/items']);
+    assert.match(i.stderrLines.join(''), /Weiterleitung/);
+    assert.equal(existsSync(tokensPath(dir)), false);
+  });
+});
+
+test('Weiterleitung: undurchsichtige Antwort (opaqueredirect, Status 0) wird ebenso abgewiesen', async () => {
+  const fetchImpl = folge({ ok: false, status: 0, type: 'opaqueredirect', headers: { get: () => null } });
+  await assert.rejects(
+    () => tokenFetch('https://board.example', 'tk', '/p', {}, fetchImpl, { uhr: fakeUhr() }),
+    (e) => e instanceof CliError && /Weiterleitung/.test(e.message),
+  );
+  assert.equal(fetchImpl.aufrufe.length, 1);
+});
+
+test('Weiterleitung: schreibender Aufruf meldet Ausgang unklar, lesender nicht ausgefuehrt', async () => {
+  const antwort = { ok: false, status: 303, type: 'basic', headers: { get: () => null } };
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', { method: 'POST', idempotencyKey: 'k-1' }, folge(antwort), { uhr: fakeUhr() }),
+    (e) => e.rueckmeldung === RUECKMELDUNG.AUSGANG_UNKLAR && /k-1/.test(e.message),
+  );
+  await assert.rejects(
+    () => tokenFetch('https://h', 'tk', '/p', { method: 'GET' }, folge(antwort), { uhr: fakeUhr() }),
+    (e) => e.rueckmeldung === RUECKMELDUNG.NICHT_AUSGEFUEHRT,
+  );
+});
+
+test('Weiterleitung: jeder Versuch verlangt redirect: manual', async () => {
+  const fetchImpl = folge(jsonResponse(200, {}));
+  await tokenFetch('https://h', 'tk', '/p', {}, fetchImpl, { uhr: fakeUhr() });
+  assert.equal(fetchImpl.aufrufe[0].opts.redirect, 'manual');
+});

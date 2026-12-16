@@ -13,6 +13,7 @@ import {
   SPERRSCHWELLE_GESAMT,
   ZIEL,
   berichtLesen,
+  kartenSchreiben,
   laufen,
   lueckenStellen,
 } from './abdeckungspruefung.mjs';
@@ -266,6 +267,24 @@ test('Liegezeit nicht pruefbar: Board-Fehler und fehlende Liste sind rot', () =>
   assert.match(fehler.text, /Liegezeit nicht prüfbar.*HTTP 503/);
   assert.equal(lauf({ karten: () => ({}) }).code, 1);
   assert.equal(lauf({ karten: () => { throw new Error('kaputt'); } }).code, 1);
+});
+
+test('Liegezeit nicht pruefbar: bei boardAusfall traegt die Zeile den Zusatz, ohne nicht (Plan #2434, E6)', () => {
+  const ausfall = lauf({ karten: () => ({ fehler: 'Board nicht erreichbar (h): fetch failed', boardAusfall: true }) });
+  assert.equal(ausfall.code, 1);
+  assert.match(ausfall.text, /Liegezeit nicht prüfbar — Board-Fehler: Board nicht erreichbar \(h\): fetch failed\. Eine nicht prüfbare Liegezeit gilt nicht als erfüllt\. Das Board war nicht erreichbar; /);
+  assert.match(ausfall.text, /Die Prüfung wiederholen, sobald das Board antwortet\./);
+  const gewoehnlich = lauf({ karten: () => ({ fehler: 'GET /api/kanban/items: HTTP 404' }) });
+  assert.equal(gewoehnlich.code, 1);
+  assert.match(gewoehnlich.text, /Liegezeit nicht prüfbar — Board-Fehler: GET \/api\/kanban\/items: HTTP 404\. Eine nicht prüfbare Liegezeit gilt nicht als erfüllt\./);
+  assert.doesNotMatch(gewoehnlich.text, /Das Board war nicht erreichbar/);
+});
+
+test('kartenSchreiben: reicht boardAusfall nur bei true durch (Plan #2434, E6)', () => {
+  const stellen = [{ datei: KARTE, zeile: 3, mutator: 'Zeile', ersetzung: 'nicht gedeckt' }];
+  assert.equal(kartenSchreiben(() => ({ fehler: 'weg', boardAusfall: true }), stellen).boardAusfall, true);
+  assert.equal(kartenSchreiben(() => ({ fehler: 'HTTP 404' }), stellen).boardAusfall, false);
+  assert.equal(kartenSchreiben(() => ({ fehler: 'x', boardAusfall: 'ja' }), stellen).boardAusfall, false);
 });
 
 test('Board-Fehler beim Schreiben: rot, ohne Durchlass, die Stellen stehen in der Meldung', () => {

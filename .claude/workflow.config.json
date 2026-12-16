@@ -3,7 +3,8 @@
     "controlCenterUrl": "https://kanban.mwolff.org/boards/7/leitstand"
   },
   "checkLimits": {
-    "publishMin": 40
+    "publishMin": 40,
+    "workMin" : 25
   },
   "codeHost": "github",
   "issueTracker": "toolbox",

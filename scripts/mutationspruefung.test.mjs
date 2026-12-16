@@ -58,7 +58,12 @@ import {
   zeileGeaendertLeser,
   sperrZeile,
   kartenAntwort,
+  kartenProzess,
+  liegezeitPruefen,
+  boardFehlerZeile,
+  BOARD_AUSFALL_ZUSATZ,
   boardBetrieb,
+  kartenSchreiben,
   vermerkeGelten,
 } from './mutationspruefung.mjs';
 
@@ -3097,6 +3102,85 @@ test('kartenAntwort: ohne gueltige Antwort oder bei Startfehler entsteht ein Feh
   assert.match(kartenAntwort({ status: 0, stdout: '', stderr: '' }).fehler, /Rückgabewert 0/);
   assert.match(kartenAntwort({ error: new Error('spawn node ENOENT'), status: null, stdout: '', stderr: '' }).fehler,
     /Kartenmodul nicht startbar: spawn node ENOENT/);
+});
+
+test('kartenAntwort: reicht boardAusfall durch, ohne es zu erfinden (Plan #2434, E10)', () => {
+  assert.deepEqual(kartenAntwort({ status: 1, stdout: '{"fehler":"Board nicht erreichbar","boardAusfall":true}\n', stderr: '' }),
+    { fehler: 'Board nicht erreichbar', boardAusfall: true });
+  assert.deepEqual(kartenAntwort({ status: 1, stdout: '{"fehler":"HTTP 404"}\n', stderr: '' }), { fehler: 'HTTP 404' });
+  assert.deepEqual(kartenAntwort({ status: 1, stdout: '{"fehler":"x","boardAusfall":"ja"}\n', stderr: '' }), { fehler: 'x' });
+});
+
+/** Ein Projekt, dessen Kartenmodul die gegebene Fehlerausgabe schreibt und mit `code` endet. */
+function kartenmodulProjekt({ stderr, stdout, code }) {
+  const wurzel = mkdtempSync(join(tmpdir(), 'kartenprozess-'));
+  mkdirSync(join(wurzel, 'scripts'));
+  writeFileSync(join(wurzel, 'scripts', 'mutationskarten.mjs'),
+    `process.stderr.write(${JSON.stringify(stderr)});\nprocess.stdout.write(${JSON.stringify(stdout)});\nprocess.exitCode = ${code};\n`);
+  return wurzel;
+}
+
+test('kartenProzess: gibt die tbx-Zeilen des Kindprozesses an melden weiter, bei Erfolg und bei Fehler (Plan #2434, E5)', () => {
+  const fehlerausgabe = 'tbx: GET /api/kanban/items — Versuch 1 endete mit HTTP 503, erneut in 500 ms (Frist 30 s)\n'
+    + 'Warnung: etwas anderes\n'
+    + '  tbx: eingerueckt zaehlt nicht\n'
+    + 'tbx: GET /api/kanban/items — Versuch 2 endete mit HTTP 503, erneut in 1000 ms (Frist 30 s)\n';
+  const tbx = fehlerausgabe.split('\n').filter((z) => z.startsWith('tbx: '));
+  for (const [stdout, code, erwartet] of [
+    ['{"ueberfaellig":[]}\n', 0, { ueberfaellig: [] }],
+    ['{"fehler":"Board nicht erreichbar","boardAusfall":true}\n', 1, { fehler: 'Board nicht erreichbar', boardAusfall: true }],
+  ]) {
+    const wurzel = kartenmodulProjekt({ stderr: fehlerausgabe, stdout, code });
+    try {
+      const gemeldet = [];
+      const antwort = kartenProzess(wurzel, (zeile) => gemeldet.push(zeile))({ auftrag: 'liegezeit' });
+      assert.deepEqual(antwort, erwartet);
+      assert.deepEqual(gemeldet, tbx);
+    } finally {
+      rmSync(wurzel, { recursive: true, force: true });
+    }
+  }
+});
+
+test('kartenProzess: die letzten Zeilen der Fehlerausgabe bleiben fuer die Fehlermeldung verfuegbar', () => {
+  const wurzel = kartenmodulProjekt({ stderr: 'tbx: GET /x — Versuch 1 endete mit HTTP 503\nError: boom\n', stdout: 'Unsinn', code: 1 });
+  try {
+    const gemeldet = [];
+    const antwort = kartenProzess(wurzel, (zeile) => gemeldet.push(zeile))({ auftrag: 'liegezeit' });
+    assert.match(antwort.fehler, /Kartenmodul ohne gültige Antwort \(Rückgabewert 1\): .*Error: boom/);
+    assert.deepEqual(gemeldet, ['tbx: GET /x — Versuch 1 endete mit HTTP 503']);
+  } finally {
+    rmSync(wurzel, { recursive: true, force: true });
+  }
+});
+
+test('boardFehlerZeile: bildet die bestehende Zeile und haengt den Zusatz nur bei boardAusfall an (Plan #2434, E6)', () => {
+  const regel = 'Eine nicht prüfbare Liegezeit gilt nicht als erfüllt.';
+  // Bewusst geteilt: Der Satz steht im Quelltext nur einmal, in mutationspruefung.mjs (Issue #2437).
+  assert.equal(BOARD_AUSFALL_ZUSATZ, 'Das Board war nicht erreichbar; '
+    + 'diese Zeile beanstandet den geprüften Stand nicht. Die Prüfung wiederholen, sobald das Board antwortet.');
+  assert.equal(boardFehlerZeile({ fehler: 'HTTP 404' }), `Liegezeit nicht prüfbar — Board-Fehler: HTTP 404. ${regel}`);
+  assert.equal(boardFehlerZeile({ fehler: 'Board nicht erreichbar (h): x', boardAusfall: true }),
+    `Liegezeit nicht prüfbar — Board-Fehler: Board nicht erreichbar (h): x. ${regel} ${BOARD_AUSFALL_ZUSATZ}`);
+});
+
+test('liegezeitPruefen: haengt den Zusatz nur bei boardAusfall an, nicht bei einem gewoehnlichen HTTP 404', () => {
+  const ausfall = liegezeitPruefen(() => ({ fehler: 'GET /api/kanban/items: HTTP 503', boardAusfall: true }));
+  assert.equal(ausfall.rot, true);
+  assert.equal(ausfall.zeilen.length, 1);
+  assert.match(ausfall.zeilen[0], /^Liegezeit nicht prüfbar — Board-Fehler: GET \/api\/kanban\/items: HTTP 503\. Eine nicht prüfbare Liegezeit gilt nicht als erfüllt\. /);
+  assert.ok(ausfall.zeilen[0].endsWith(BOARD_AUSFALL_ZUSATZ));
+  const gewoehnlich = liegezeitPruefen(() => ({ fehler: 'GET /api/kanban/items: HTTP 404' }));
+  assert.equal(gewoehnlich.rot, true);
+  assert.ok(!gewoehnlich.zeilen[0].includes(BOARD_AUSFALL_ZUSATZ));
+});
+
+test('kartenSchreiben: reicht boardAusfall nur bei true durch (Plan #2434, E6)', () => {
+  const stellen = [{ datei: 'src/main/java/A.java', zeile: 1, mutator: 'M', ersetzung: 'r' }];
+  const schreiben = (antwort) => kartenSchreiben({ karten: () => antwort, herkunft: 'Vollauf backend', stellen });
+  assert.equal(schreiben({ fehler: 'weg', boardAusfall: true }).boardAusfall, true);
+  assert.equal(schreiben({ fehler: 'HTTP 404' }).boardAusfall, false);
+  assert.equal(schreiben({ fehler: 'x', boardAusfall: 'ja' }).boardAusfall, false);
 });
 
 // --- Ausgabe-Limit der Werkzeugstarts (Issue #2123) --------------------------

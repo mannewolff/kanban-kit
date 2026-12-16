@@ -18,6 +18,7 @@ import {
   schreiben,
   zugangLesen,
   ausfuehren,
+  ERSETZUNG_FEST,
 } from './mutationskarten.mjs';
 
 const SKRIPT = join(dirname(fileURLToPath(import.meta.url)), 'mutationskarten.mjs');
@@ -89,6 +90,33 @@ test('ergaenzen: ohne neue Stellen bleibt der Body unveraendert', () => {
 test('ergaenzen: gleiche Stelle mit anderer Ersetzung ist eine neue Stelle', () => {
   const body = kartenBody({ pfad: 'src/a.ts', stellen: [stelle(12, 'StringLiteral', '""')], herkunft: 'h' });
   assert.equal(ergaenzen(body, [stelle(12, 'StringLiteral', '"x"')]).neue.length, 1);
+});
+
+// Der Build-Dienst ersetzt den Text der Ersetzung durch ERSETZUNG_FEST (Issue #2427). Derselbe Mutant
+// ist dann dieselbe Stelle, gleich welcher Weg ihn zuerst auf die Karte brachte (Issue #2444).
+test('ergaenzen: der Platzhalter des Build-Diensts gilt als bekannt, wenn die Karte die Stelle mit Originaltext kennt (#2444)', () => {
+  const body = kartenBody({ pfad: 'src/a.ts', stellen: [stelle(12, 'StringLiteral', '""')], herkunft: 'lokal' });
+  const ergebnis = ergaenzen(body, [stelle(12, 'StringLiteral', ERSETZUNG_FEST)]);
+  assert.deepEqual(ergebnis.neue, []);
+  assert.equal(ergebnis.body, body);
+});
+
+test('ergaenzen: der Originaltext gilt als bekannt, wenn die Karte die Stelle mit Platzhalter kennt (#2444)', () => {
+  const body = kartenBody({ pfad: 'src/a.ts', stellen: [stelle(12, 'StringLiteral', ERSETZUNG_FEST)], herkunft: 'Build-Dienst' });
+  const ergebnis = ergaenzen(body, [stelle(12, 'StringLiteral', '""')]);
+  assert.deepEqual(ergebnis.neue, []);
+  assert.equal(ergebnis.body, body);
+});
+
+test('ergaenzen: der Platzhalter an anderer Zeile oder mit anderem Mutator bleibt eine neue Stelle (#2444)', () => {
+  const body = kartenBody({ pfad: 'src/a.ts', stellen: [stelle(12, 'StringLiteral', '""')], herkunft: 'lokal' });
+  const { neue } = ergaenzen(body, [stelle(13, 'StringLiteral', ERSETZUNG_FEST), stelle(12, 'EqualityOperator', ERSETZUNG_FEST)]);
+  assert.deepEqual(neue.map((s) => `${s.zeile}|${s.mutator}`), ['13|StringLiteral', '12|EqualityOperator']);
+});
+
+test('ergaenzen: derselbe Platzhalter zweimal in einem Auftrag kommt einmal auf die Karte (#2444)', () => {
+  const { neue } = ergaenzen('', [stelle(4, 'StringLiteral', ERSETZUNG_FEST), stelle(4, 'StringLiteral', ERSETZUNG_FEST)]);
+  assert.equal(neue.length, 1);
 });
 
 test('ergaenzen: ein Body ohne ## Aufgabe bekommt die Stellen angehaengt', () => {
@@ -317,6 +345,16 @@ test('schreiben: neben einer freigegebenen Karte wird die im Backlog um das erga
   assert.deepEqual(stellenAusBody(schreibend[0].body.body).map((s) => s.zeile), [9, 12]);
   assert.deepEqual(ergebnis, { karten: [{ pfad: 'src/a.ts', art: 'ergaenzt', nummer: 78, neueStellen: 1 }] });
 });
+
+for (const spalte of ['READY', 'BACKLOG']) {
+  test(`schreiben: eine Karte in ${spalte} mit Originaltext bekommt fuer denselben Mutanten aus dem Build-Dienst keine zweite (#2444)`, async () => {
+    const body = kartenBody({ pfad: 'src/a.ts', stellen: [stelle(3, 'StringLiteral', '""')], herkunft: 'lokal' });
+    const { fetchImpl, aufrufe } = fakeBoard({ spalten: { [spalte]: [karte(40, 77, kartenTitel('src/a.ts'), spalte, { body })] } });
+    const ergebnis = await schreiben({ ...zugang(fetchImpl), herkunft: 'Build-Dienst', stellen: [stelle(3, 'StringLiteral', ERSETZUNG_FEST)] });
+    assert.equal(aufrufe.filter((a) => a.method !== 'GET').length, 0);
+    assert.deepEqual(ergebnis, { karten: [{ pfad: 'src/a.ts', art: 'ergaenzt', nummer: 77, neueStellen: 0 }] });
+  });
+}
 
 test('schreiben: eine Karte in DONE zaehlt nicht als offen — es entsteht eine neue', async () => {
   const { fetchImpl, aufrufe } = fakeBoard({ spalten: { DONE: [karte(40, 77, kartenTitel('src/a.ts'), 'DONE')] } });
@@ -884,4 +922,90 @@ test('Kommandozeile: ohne Token endet liegezeit mit 1 und einer JSON-Ausgabe mit
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+// --- Board-Ausfall (Plan #2434, E8, E10; Issue #2437) ------------------------------------
+
+/** Eingespeiste Uhr: Schlafen rueckt die Zeit vor, `vor` laesst einen Versuch selbst Zeit verbrauchen. */
+function testUhr() {
+  let t = 0;
+  const zeilen = [];
+  return {
+    jetzt: () => t,
+    schlaf: async (ms) => { t += ms; },
+    zufall: () => 0,
+    melde: (zeile) => zeilen.push(zeile),
+    vor: (ms) => { t += ms; },
+    zeilen,
+  };
+}
+
+test('ausfuehren: ein Board-Aufruf, der durch Zeitablauf ausfaellt, endet mit fehler, boardAusfall und 1', async () => {
+  const dir = loginVerzeichnis({ host: HOST, token: 'tk_test' });
+  try {
+    const uhr = testUhr();
+    let versuche = 0;
+    const fetchImpl = async () => {
+      versuche += 1;
+      uhr.vor(10_000);
+      throw new DOMException('timed out', 'TimeoutError');
+    };
+    const lauf = await ausfuehren('{"auftrag":"liegezeit"}', { env: {}, baseDir: dir, projektDir: dir, fetchImpl, uhr });
+    assert.equal(lauf.code, 1);
+    assert.equal(lauf.ausgabe.boardAusfall, true);
+    assert.match(lauf.ausgabe.fehler, /Board nicht erreichbar/);
+    assert.ok(versuche > 1, `Versuche: ${versuche}`);
+    assert.ok(uhr.zeilen.every((z) => z.startsWith('tbx: ')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ausfuehren: ein dauerhaftes 503 endet mit fehler, boardAusfall und 1', async () => {
+  const dir = loginVerzeichnis({ host: HOST, token: 'tk_test' });
+  try {
+    const uhr = testUhr();
+    const { fetchImpl, aufrufe } = fakeBoard({ status: { 'GET /api/kanban/items': 503 } });
+    const lauf = await ausfuehren('{"auftrag":"liegezeit"}', { env: {}, baseDir: dir, projektDir: dir, fetchImpl, uhr });
+    assert.equal(lauf.code, 1);
+    assert.equal(lauf.ausgabe.boardAusfall, true);
+    assert.match(lauf.ausgabe.fehler, /503/);
+    assert.ok(aufrufe.length > 1, `Versuche: ${aufrufe.length}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ausfuehren: ein 404 endet mit fehler ohne boardAusfall', async () => {
+  const dir = loginVerzeichnis({ host: HOST, token: 'tk_test' });
+  try {
+    const { fetchImpl } = fakeBoard({ status: { 'GET /api/kanban/items': 404 } });
+    const lauf = await ausfuehren('{"auftrag":"liegezeit"}', { env: {}, baseDir: dir, projektDir: dir, fetchImpl, uhr: testUhr() });
+    assert.equal(lauf.code, 1);
+    assert.deepEqual(Object.keys(lauf.ausgabe), ['fehler']);
+    assert.match(lauf.ausgabe.fehler, /HTTP 404/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('schreiben: ein wiederholter POST behaelt denselben idempotencyKey (E8)', async () => {
+  const { fetchImpl: board, aufrufe } = fakeBoard({ spalten: { BACKLOG: [] } });
+  let posts = 0;
+  const fetchImpl = async (url, opts = {}) => {
+    if ((opts.method || 'GET').toUpperCase() === 'POST') {
+      posts += 1;
+      if (posts === 1) {
+        aufrufe.push({ method: 'POST', pfad: url.slice(HOST.length), headers: opts.headers });
+        return antwort(503, { message: 'neu gestartet' });
+      }
+    }
+    return board(url, opts);
+  };
+  const ergebnis = await schreiben({ ...zugang(fetchImpl), uhr: testUhr(), herkunft: 'h', stellen: [stelle(3)] });
+  assert.equal(ergebnis.karten[0].art, 'neu');
+  const schluessel = aufrufe.filter((a) => a.method === 'POST').map((a) => a.headers['Idempotency-Key']);
+  assert.equal(schluessel.length, 2);
+  assert.ok(schluessel[0]);
+  assert.equal(schluessel[0], schluessel[1]);
 });

@@ -1468,7 +1468,9 @@ export function kartenAntwort(res) {
   } catch {
     antwort = null;
   }
-  if (typeof antwort?.fehler === 'string') return { fehler: antwort.fehler };
+  if (typeof antwort?.fehler === 'string') {
+    return antwort.boardAusfall === true ? { fehler: antwort.fehler, boardAusfall: true } : { fehler: antwort.fehler };
+  }
   if (res?.error) return { fehler: `Kartenmodul nicht startbar: ${res.error.message}` };
   if (res?.status !== 0 || antwort === null || typeof antwort !== 'object') {
     const tail = letzteZeilen(res?.stderr, 3).join(' | ');
@@ -1477,17 +1479,32 @@ export function kartenAntwort(res) {
   return antwort;
 }
 
+/** Der Anfang der Zeilen, mit denen `tokenFetch` jede Wiederholung eines Board-Aufrufs meldet. */
+const TBX_ZEILE = 'tbx: ';
+
 /**
  * Die Vorgabe fuer `umgebung.karten`: das Kartenmodul als Kindprozess, der Auftrag als JSON auf
  * stdin. Ein eigener Prozess, weil das Modul asynchron ans Board geht und dieser Treiber synchron
  * laeuft; das Netz hat er, wenn `checks.mjs` den Treiber startet (Plan #1528, E10).
+ *
+ * Die Zeilen seiner Fehlerausgabe, die mit `tbx: ` beginnen, gehen an `melden` (Vorgabe: die eigene
+ * Fehlerausgabe), bei Erfolg wie bei Fehler — so stehen die Wiederholungen eines Board-Aufrufs auch
+ * im Protokoll des Build-Diensts (Plan #2434, E5). Die Fehlerausgabe selbst bleibt fuer die
+ * Fehlermeldung von `kartenAntwort` unveraendert. Eine `frist` im zweiten Argument geht als Feld
+ * des Auftrags mit (Issue #2443).
  */
-export function kartenProzess(wurzel) {
-  return (auftrag) => kartenAntwort(spawnSync(process.execPath, [join(wurzel, 'scripts', 'mutationskarten.mjs')], {
-    cwd: wurzel,
-    input: JSON.stringify(auftrag),
-    encoding: 'utf-8',
-  }));
+export function kartenProzess(wurzel, melden = (zeile) => process.stderr.write(`${zeile}\n`)) {
+  return (auftrag, { frist } = {}) => {
+    const res = spawnSync(process.execPath, [join(wurzel, 'scripts', 'mutationskarten.mjs')], {
+      cwd: wurzel,
+      input: JSON.stringify(frist === undefined ? auftrag : { ...auftrag, frist }),
+      encoding: 'utf-8',
+    });
+    for (const zeile of String(res?.stderr ?? '').split('\n')) {
+      if (zeile.startsWith(TBX_ZEILE)) melden(zeile);
+    }
+    return kartenAntwort(res);
+  };
 }
 
 /** Ruft den Injektionspunkt; ein Wurf und eine fehlende Antwort werden zu `{ fehler }`. */
@@ -1517,7 +1534,8 @@ function kartenText(k) {
  * Schreibt die durchgelassenen Stellen ans Board (Auftrag `schreiben`, Plan #1528, E6). Eine Stelle,
  * deren Datei in der Antwort keine Karte hat, gilt als nicht erfasst — bei einem Fehler also alle:
  * Das Modul bricht beim ersten Fehler ab und sagt nicht, welche Dateien es vorher schon schrieb.
- * Rueckgabe sind die Karten, der Fehler (oder `null`) und die Zeilen fuer die Meldung.
+ * Rueckgabe sind die Karten, der Fehler (oder `null`), `boardAusfall` (nur bei `true` der Antwort,
+ * Plan #2434, E6) und die Zeilen fuer die Meldung.
  */
 export function kartenSchreiben({ karten, herkunft, stellen }) {
   const antwort = kartenAuftrag(karten, {
@@ -1536,7 +1554,7 @@ export function kartenSchreiben({ karten, herkunft, stellen }) {
     zeilen.push(`Diese Stellen kamen auf keine Karte (${ohneKarte.length}):`);
     for (const s of ohneKarte) zeilen.push(`  ${stellenText(s)}`);
   }
-  return { karten: ergebnis, fehler, zeilen };
+  return { karten: ergebnis, fehler, boardAusfall: antwort.boardAusfall === true, zeilen };
 }
 
 /**
@@ -1548,16 +1566,29 @@ export function ueberfaelligKopf(ueberfaellig) {
 }
 
 /**
+ * Der Zusatz, wenn das Board selbst ausfiel (Plan #2434, E6): Er sagt nur, worauf sich die Zeile
+ * bezieht. Wie „wiederholen“ je Ort geht, steht in `docs/betrieb.md`. Der Satz steht nur hier.
+ */
+export const BOARD_AUSFALL_ZUSATZ = 'Das Board war nicht erreichbar; diese Zeile beanstandet den geprüften Stand nicht. '
+  + 'Die Prüfung wiederholen, sobald das Board antwortet.';
+
+/**
+ * Die Zeile einer nicht pruefbaren Liegezeit, fuer beide Treiber. Die Zeile und die Regel bleiben
+ * woertlich; nur bei `boardAusfall: true` kommt `BOARD_AUSFALL_ZUSATZ` als weiterer Satz dazu.
+ */
+export function boardFehlerZeile(antwort) {
+  const zeile = `Liegezeit nicht prüfbar — Board-Fehler: ${antwort.fehler}. Eine nicht prüfbare Liegezeit gilt nicht als erfüllt.`;
+  return antwort.boardAusfall === true ? `${zeile} ${BOARD_AUSFALL_ZUSATZ}` : zeile;
+}
+
+/**
  * Die Liegezeit aller offenen Karten beider Seiten (Auftrag `liegezeit`, Plan #1528, E9). Eine
  * ueberfaellige Karte sperrt, und eine nicht pruefbare Liegezeit gilt nicht als erfuellt (E10).
  */
 export function liegezeitPruefen(karten) {
   const antwort = kartenAuftrag(karten, { auftrag: 'liegezeit', tage: LIEGEZEIT_TAGE });
   if (antwort.fehler) {
-    return {
-      rot: true,
-      zeilen: [`Liegezeit nicht prüfbar — Board-Fehler: ${antwort.fehler}. Eine nicht prüfbare Liegezeit gilt nicht als erfüllt.`],
-    };
+    return { rot: true, zeilen: [boardFehlerZeile(antwort)] };
   }
   if (!Array.isArray(antwort.ueberfaellig)) {
     return { rot: true, zeilen: ['Liegezeit nicht prüfbar — das Kartenmodul lieferte keine Liste.'] };

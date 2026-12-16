@@ -309,6 +309,20 @@ test('kein Lauf außerhalb von Haupt- und Prüfzweig sieht das Board-Secret', ()
   }
 });
 
+test('jede Stelle mit dem Board-Secret setzt das längere Board-Budget, und ihr Job hat Zeit dafür (Issue #2439)', () => {
+  for (const datei of ['pruefung.yml', 'ci.yml']) {
+    const baum = baumVon(datei);
+    const schritte = Object.entries(baum.jobs).flatMap(([name, job]) => (job.steps ?? [])
+      .filter((s) => boardStellen({ env: s.env ?? {} }).length > 0).map((s) => ({ name, job, s })));
+    assert.equal(schritte.length, boardStellen(baum).length, `${datei}: jede Stelle liegt in der env eines Schritts`);
+    assert.ok(schritte.length > 0, datei);
+    for (const { name, job, s } of schritte) {
+      assert.equal(s.env.TBX_BUDGET_MS, '300000', `${datei}, Job ${name}, Schritt ${s.name}`);
+      assert.ok(Number(job['timeout-minutes']) >= 10, `${datei}, Job ${name}: ${job['timeout-minutes']}`);
+    }
+  }
+});
+
 test('in ci.yml steht das Board-Secret an genau zwei Schritten, für Push auf main und Release-PR', () => {
   const stellen = boardStellen(CI);
   assert.deepEqual(stellen.map((s) => s.pfad), Object.keys(BOARD_JOBS).map((job) =>

@@ -1,8 +1,13 @@
-// Strukturtest des Release-Workflows (Issue #2292): Jede eingebundene Action ist an einen vollen
-// Commit-SHA gebunden, nicht an einen Tag. Der Job `abbilder` traegt `packages: write`,
+// Strukturtest der Workflows mit Rechten oder Secrets (Issue #2292, #2430): Jede eingebundene Action
+// ist an einen vollen Commit-SHA gebunden, nicht an einen Tag. Der Job `abbilder` traegt `packages: write`,
 // `id-token: write` und `attestations: write`; ein Tag — auch ein voller Versions-Tag wie `v4.6.0` —
 // kann vom Eigentuemer des Action-Repositorys jederzeit auf anderen Code verschoben werden, und
 // dieser liefe dann ohne Aenderung an diesem Repository mit genau diesen Rechten.
+//
+// sonarqube.yml (Issue #2430): Derselbe Job fuehrt nach den Actions das lokale Skript
+// `scripts/sync-sonar-issues-to-board.mjs` mit `SONAR_TOKEN` und `KANBAN_SONAR_TOKEN` aus. Eine Action,
+// deren Tag der Angreifer verschiebt, laeuft im selben Arbeitsverzeichnis davor und koennte das
+// Skript umschreiben und darueber beide Secrets abgreifen.
 //
 // Der Test stellt den Angriff nach: Ein Modell der Aufloesung von `uses: <repo>@<ref>` (ein SHA
 // trifft genau seinen Commit, ein Tag zeigt dorthin, wohin das Action-Repository ihn gerade
@@ -13,7 +18,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const RELEASE_YML = fileURLToPath(new URL('../.github/workflows/release-images.yml', import.meta.url));
+const workflowPfad = (name) => fileURLToPath(new URL(`../.github/workflows/${name}`, import.meta.url));
+const RELEASE_YML = workflowPfad('release-images.yml');
+const SONAR_YML = workflowPfad('sonarqube.yml');
 
 const SHA = /^[0-9a-f]{40}$/;
 const VERSIONSKOMMENTAR = /^#\s*v\d+\.\d+\.\d+\s*$/;
@@ -82,6 +89,7 @@ function befunde(yaml) {
 }
 
 const release = readFileSync(RELEASE_YML, 'utf-8');
+const sonar = readFileSync(SONAR_YML, 'utf-8');
 
 test('Nachstellung: ein verschobener Tag laedt im Modell anderen Code (Gegenprobe des Angriffs)', () => {
   const ungebunden = aktionsBezuege(
@@ -127,4 +135,29 @@ test('befunde erkennt Tag, Kurz-SHA und fehlenden Versionskommentar', () => {
     'Zeile 2: docker/login-action@dbcb813 ist kein voller Commit-SHA',
     'Zeile 3: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc ohne Versionskommentar "# vX.Y.Z"',
   ]);
+});
+
+test('sonarqube.yml bindet Actions vor dem Schritt mit den Board- und Sonar-Secrets ein', () => {
+  const zeilen = sonar.split('\n');
+  const secretSchritt = zeilen.findIndex((z) => z.includes('KANBAN_SONAR_TOKEN: ${{ secrets.KANBAN_SONAR_TOKEN }}'));
+  assert.ok(secretSchritt > 0, 'Schritt mit KANBAN_SONAR_TOKEN nicht gefunden');
+  assert.ok(sonar.includes('run: node scripts/sync-sonar-issues-to-board.mjs'));
+  const davor = aktionsBezuege(sonar).filter((b) => b.zeile - 1 < secretSchritt);
+  const repos = new Set(davor.map((b) => b.repo));
+  for (const repo of ['actions/checkout', 'actions/setup-java', 'actions/setup-node']) {
+    assert.ok(repos.has(repo), `${repo} fehlt vor dem Secret-Schritt — die Pruefung liefe leer`);
+  }
+});
+
+test('Angriff: verschobene Tags aendern den Code vor dem Sonar-Synchronisationsskript nicht', () => {
+  const offen = verschiebbar(aktionsBezuege(sonar)).map((b) => `Zeile ${b.zeile}: ${b.repo}@${b.ref}`);
+  assert.deepEqual(
+    offen,
+    [],
+    `diese Fundstellen laden nach einem verschobenen Tag fremden Code vor SONAR_TOKEN und KANBAN_SONAR_TOKEN:\n${offen.join('\n')}`,
+  );
+});
+
+test('jede Action in sonarqube.yml traegt vollen Commit-SHA und Versionskommentar', () => {
+  assert.deepEqual(befunde(sonar), []);
 });

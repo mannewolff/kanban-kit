@@ -1772,4 +1772,9 @@ Für einen neuen Befehl gehört ein neuer Schlüssel.
 **Mit `tbx`.** Das mitgelieferte Kommandozeilen-Werkzeug `cli/tbx.mjs` verhält sich genauso: dieselben
 Wiederholregeln, dieselben drei Rückmeldungen und der Schalter `--idempotency-key <wert>` bei
 `tbx issue create` und `tbx issue comment`. Das Wiederholkommando in der Meldung beginnt mit `tbx`.
-Der einzige Unterschied: `tbx` kennt keinen Nachtlauf, sein Gesamtbudget ist **immer 30 Sekunden**.
+Der Unterschied liegt beim Budget: `tbx` kennt keinen Nachtlauf, sein Gesamtbudget ist als Vorgabe
+**30 Sekunden**, auch mit gesetztem `KIT_AGENT_MODEL`. Die Umgebungsvariable `TBX_BUDGET_MS` stellt es
+in Millisekunden ein (nur eine ganze Zahl über 0, sonst gilt die Vorgabe); gedacht ist sie für den
+Build-Dienst, damit dort ein kurzer Aussetzer des Boards eine Prüfung nicht rot färbt. Ab einem Budget von
+120 Sekunden gilt je Versuch eine Zeitgrenze von 30 statt 10 Sekunden. Die Wiederholzeile nennt die
+tatsächliche Frist, etwa `(Frist 300 s)`.

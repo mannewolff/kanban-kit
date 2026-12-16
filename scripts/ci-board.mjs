@@ -19,9 +19,12 @@
  * 2. Aus den Artefakten kommen nur Daten. Sie koennen von einer manipulierten Abhaengigkeit stammen,
  *    darum geht nichts ungeprueft ans Board: Jede Stelle nennt eine versionierte Quelldatei der
  *    geprueften Seite, Text ist einzeilig und begrenzt, und ein Eintrag wird aus den geprueften
- *    Feldern neu gebaut. Passt etwas nicht, ist die Pruefung rot und schreibt keine Karte.
+ *    Feldern neu gebaut. Passt etwas nicht, ist die Pruefung rot und schreibt keine Karte. Freien
+ *    Text uebernimmt keine Karte: Die Ersetzung einer Mutationsstelle wird durch `ERSETZUNG_FEST`
+ *    ersetzt (Issue #2427), die einer Abdeckungsluecke muss einer der beiden festen Wortlaute sein.
  * 3. Das Urteil ist dasselbe wie lokal: Liegezeit und Karten laufen ueber die Funktionen der beiden
- *    Treiber. Eine ueberfaellige Karte und ein Board-Fehler sind rot.
+ *    Treiber. Eine ueberfaellige Karte und ein Board-Fehler sind rot. Nach einem Board-Ausfall oder nach der
+ *    Gesamtfrist fragt der Lauf das Board nicht erneut (`ausfallHuelle`, Plan #2434, E3).
  *
  * 4. Eine behaltene Pruefung (Issue #2419, Plan #2414) bekommt keine neue Karte, ihr Eintrag reist mit Commit,
  *    Quote und Karten seiner Messung weiter. Die Frist der Karten gilt trotzdem: Ist sie verletzt, sind
@@ -45,7 +48,9 @@ import {
 } from './abdeckungspruefung.mjs';
 import { BOARD_JOB, PRUEFUNGEN, durchlassLesen, messCommit, urteileLesen } from './ci-ergebnisse.mjs';
 import { berichtsblock, ergebnisSchreiben } from './ci-pruefung.mjs';
+import { ERSETZUNG_FEST } from './mutationskarten.mjs';
 import {
+  BOARD_AUSFALL_ZUSATZ,
   SPERRSCHWELLE,
   kartenProzess,
   kartenSchreiben as mutationSchreiben,
@@ -54,6 +59,12 @@ import {
 
 /** Die Pruefungen, die ci.yml einzeln uebergibt, unter dem Wort der Kommandozeile. */
 const EINZELN = new Map(PRUEFUNGEN.filter((p) => ['abdeckung', 'vollauf'].includes(p.art)).map((p) => [p.art, p]));
+
+/**
+ * Was eine Stelle der Mutationspruefung an Stelle der gemeldeten Ersetzung traegt (Issue #2427). Der
+ * Wortlaut steht im Kartenmodul, weil dessen Dublettenpruefung ihn kennen muss (Issue #2444).
+ */
+export { ERSETZUNG_FEST };
 
 const STELLEN_HOECHSTENS = 5000;
 const ERSETZUNG_LAENGE = 2000;
@@ -86,8 +97,10 @@ function stellePruefen(stelle, nr, { pruefung, bestand }) {
   verlangen(ersetzung.length <= ERSETZUNG_LAENGE, `${wo} hat eine Ersetzung über ${ERSETZUNG_LAENGE} Zeichen`);
   if (pruefung.art === 'abdeckung') {
     verlangen(LUECKEN.get(mutator) === ersetzung, `${wo} nennt keine Abdeckungslücke`);
+    return { datei, zeile, mutator, ersetzung };
   }
-  return { datei, zeile, mutator, ersetzung };
+  // Nur Gepruefte und Festes: Die gemeldete Ersetzung wird nicht weitergegeben (Issue #2427).
+  return { datei, zeile, mutator, ersetzung: ERSETZUNG_FEST };
 }
 
 function stellenPruefen(stellen, rahmen) {
@@ -148,6 +161,40 @@ function behaltenenPruefen(eintrag, { pruefung, bestand, stand }) {
 
 // --- Der Teil am Board ----------------------------------------------------------
 
+/** Die Gesamtfrist eines Laufs fuer das Warten auf das Board (Plan #2434, E3). */
+const GESAMTFRIST_MS = 360_000;
+
+/**
+ * Umhuellt das Kartenmodul (Plan #2434, E3): Hat ein Auftrag mit `boardAusfall: true` geendet (E10) oder
+ * ist seit dem ersten Auftrag des Laufs mehr als `fristMs` vergangen, beantwortet sie jeden weiteren
+ * Auftrag sofort als Board-Ausfall, ohne das Board zu fragen. Gemessen wird die verstrichene Zeit mit
+ * der eingespeisten Uhr vor jedem Auftrag. Sonst warteten bis zu sechs Auftraege je ihr volles Budget.
+ *
+ * Auch ein laufender Auftrag endet mit der Frist (Issue #2443): Er bekommt ihr Ende als `{ frist }` im
+ * zweiten Argument, und das Kartenmodul reicht es bis zu jeder Board-Anfrage durch. Sonst bekaeme jede
+ * seiner Anfragen ein eigenes volles Budget, und ein einziger Auftrag ueberschritte die Frist um Minuten.
+ */
+export function ausfallHuelle(karten, { jetzt = Date.now, fristMs = GESAMTFRIST_MS } = {}) {
+  let beginn = null;
+  let ausgefallen = false;
+  return (auftrag) => {
+    const nun = jetzt();
+    beginn ??= nun;
+    if (ausgefallen) {
+      return { fehler: 'Board nicht erreichbar — nach einem Ausfall in diesem Lauf nicht erneut gefragt', boardAusfall: true };
+    }
+    if (nun - beginn > fristMs) {
+      return {
+        fehler: `Board nicht erreichbar — Gesamtfrist von ${fristMs / 1000} Sekunden in diesem Lauf überschritten, nicht erneut gefragt`,
+        boardAusfall: true,
+      };
+    }
+    const antwort = karten(auftrag, { frist: beginn + fristMs });
+    ausgefallen = antwort?.boardAusfall === true;
+    return antwort;
+  };
+}
+
 /**
  * Was ein Lauf mit Board zusaetzlich urteilt, wie in den Treibern: Die Abdeckungspruefung und der
  * Vollauf pruefen die Liegezeit, auch wenn sie selbst rot sind. Ist sie bei der Abdeckung verletzt,
@@ -195,7 +242,10 @@ function pruefungFahren(pruefung, quelle, { ordner, karten, bestand, stand, datu
   }
   const geschrieben = schreiben(pruefung, karten, durchlass.stellen);
   melden(...geschrieben.zeilen);
-  if (geschrieben.fehler) return { ...ergebnis, ursache: ergebnis.ursache ?? `Board-Fehler: ${einzeilig(geschrieben.fehler)}` };
+  if (geschrieben.fehler) {
+    const zusatz = geschrieben.boardAusfall === true ? ` ${BOARD_AUSFALL_ZUSATZ}` : '';
+    return { ...ergebnis, ursache: ergebnis.ursache ?? `Board-Fehler: ${einzeilig(geschrieben.fehler)}${zusatz}` };
+  }
   return { ...ergebnis, eintrag: ergebnis.ursache === null ? durchlass.bauen(geschrieben.karten) : null };
 }
 
@@ -274,8 +324,9 @@ export function laufen(argv, umgebung = {}) {
   const ausgabe = umgebung.ausgabe ?? ((text) => process.stdout.write(text));
   const git = umgebung.git
     ?? ((...args) => spawnSync('git', args, { cwd: wurzel, encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 }));
-  const karten = umgebung.karten ?? kartenProzess(wurzel);
-  const datum = new Date((umgebung.jetzt ?? Date.now)()).toISOString();
+  const jetzt = umgebung.jetzt ?? Date.now;
+  const karten = ausfallHuelle(umgebung.karten ?? kartenProzess(wurzel), { jetzt });
+  const datum = new Date(jetzt()).toISOString();
   const melden = (...zeilen) => { if (zeilen.length > 0) ausgabe(`${zeilen.join('\n')}\n`); };
 
   const [ordner, wort] = argv;
