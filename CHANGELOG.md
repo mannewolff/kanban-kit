@@ -17,6 +17,22 @@ Was ein Versionssprung von Hand verlangt, steht an genau einer Stelle: [UPGRADIN
 Die Anmeldung per Einmalcode beendet einmal alle Sitzungen, löscht gespeicherte Passwörter und
 benennt Variablen der Zählbremse um — Einzelheiten dort.
 
+## [3.28.0] – 2026-12-17
+
+- chore: release (Kartenprüfung)
+- Laufzeit-Basisabbild auf eclipse-temurin 25.0.5.1_2-jre ([#2469](https://github.com/mannewolff/kanban-kit/issues/2469))
+- Dialog-Items: Kit-Konto einmal statt je Autor nachschlagen ([#2468](https://github.com/mannewolff/kanban-kit/issues/2468))
+- chore: release (Kartenprüfung)
+- claude-workflow-kit 6.5.4
+- Dockerfile: .mvn in die Backend-Baustufe kopieren ([#2466](https://github.com/mannewolff/kanban-kit/issues/2466))
+- Mutation: Done-Filter im Fluss nicht mehr äquivalent ([#2458](https://github.com/mannewolff/kanban-kit/issues/2458))
+- Mutation: Altlast-Vermerk am äquivalenten Mutanten im Modellvergleich ([#2457](https://github.com/mannewolff/kanban-kit/issues/2457))
+- Abdeckung: Paket nur ohne Modell im Modellvergleich testen ([#2456](https://github.com/mannewolff/kanban-kit/issues/2456))
+- Karten im Backlog mit Kommentaren und Anlagezeit in einem Abruf ([#2460](https://github.com/mannewolff/kanban-kit/issues/2460))
+- Maven: Wiederholungen bei 429/503 von Maven Central erhoehen ([#2462](https://github.com/mannewolff/kanban-kit/issues/2462))
+- chore: release (Kartenprüfung)
+- Sicherungs-Abbild: age und rclone mit Go 1.27.5 und x/net 0.64.0 bauen ([#2461](https://github.com/mannewolff/kanban-kit/issues/2461))
+
 ## [3.27.0] – 2026-12-16
 
 - chore: release (Kartenprüfung)
