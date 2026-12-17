@@ -28,6 +28,9 @@ RUN npm run build
 FROM --platform=$BUILDPLATFORM maven:3.9.16-eclipse-temurin-25@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976 AS backend
 WORKDIR /build
 COPY pom.xml ./
+# .mvn/maven.config traegt die Wiederholungen bei 429/503 von Maven Central (#2462); Maven liest
+# sie aus dem Projektverzeichnis, deshalb vor dem Maven-Aufruf hinein (#2466).
+COPY .mvn/ ./.mvn/
 COPY src ./src
 COPY --from=frontend /build/frontend/dist ./src/main/resources/static
 COPY --from=frontend /build/docs-site/.vitepress/dist ./src/main/resources/static/docs
