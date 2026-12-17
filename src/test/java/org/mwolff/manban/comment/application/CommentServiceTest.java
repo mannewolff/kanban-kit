@@ -382,6 +382,46 @@ class CommentServiceTest {
   }
 
   @Test
+  void listJeKarte_kennzeichnetDasKitKonto_mitEinerAbfrageStattJeAutor() {
+    // Given (Issue #2468): vier verschiedene Autoren, einer davon das Kit-Konto 9, einer ohne ID.
+    when(users.systemkontoId()).thenReturn(Optional.of(9L));
+    when(comments.findKettenKommentare(List.of(5L, 6L)))
+        .thenReturn(
+            List.of(
+                new Comment(4L, 5L, 9L, "Kit", "a", FIXED, FIXED, null, "TOKEN", "Keller", null),
+                comment(1L),
+                new Comment(6L, 6L, 2L, "Bo", "b", FIXED, FIXED, null, null, null, null),
+                new Comment(7L, 6L, 3L, "Cy", "c", FIXED, FIXED, null, null, null, null),
+                comment(null)));
+
+    // When
+    var jeKarte = service.listJeKarte(7L, 1L, List.of(5L, 6L));
+
+    // Then
+    assertThat(jeKarte.get(5L))
+        .extracting(CommentService.CommentView::kitZugang)
+        .containsExactly(true, false, false);
+    assertThat(jeKarte.get(6L))
+        .extracting(CommentService.CommentView::kitZugang)
+        .containsExactly(false, false);
+    verify(users).systemkontoId();
+    verify(users, never()).istSystemkonto(anyLong());
+  }
+
+  @Test
+  void listJeKarte_ohneKitKonto_kennzeichnetNiemanden() {
+    // Given: das Kit-Konto ist noch nicht angelegt.
+    when(users.systemkontoId()).thenReturn(Optional.empty());
+    when(comments.findKettenKommentare(List.of(5L))).thenReturn(List.of(comment(9L)));
+
+    // When / Then
+    assertThat(service.listJeKarte(7L, 1L, List.of(5L)).get(5L))
+        .extracting(CommentService.CommentView::kitZugang)
+        .containsExactly(false);
+    verify(users, never()).istSystemkonto(anyLong());
+  }
+
+  @Test
   void listJeKarte_ohneMitgliedschaft_liestNichts() {
     // Given
     doThrow(new ProjectAccessDeniedException()).when(permissions).requireMembership(7L, 1L);

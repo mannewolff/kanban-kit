@@ -284,6 +284,24 @@ class UserDirectoryServiceTest {
   }
 
   @Test
+  void systemkontoId_liefertDieIdDesKitKontos() {
+    // Given (Issue #2468)
+    when(users.findSystemAccount()).thenReturn(Optional.of(kitKonto()));
+
+    // When / Then
+    assertThat(service.systemkontoId()).contains(9L);
+  }
+
+  @Test
+  void systemkontoId_istLeer_ohneKitKonto() {
+    // Given
+    when(users.findSystemAccount()).thenReturn(Optional.empty());
+
+    // When / Then
+    assertThat(service.systemkontoId()).isEmpty();
+  }
+
+  @Test
   void updateDisplayName_leavesSystemAccountUntouched() {
     // Given
     when(users.findById(9L)).thenReturn(Optional.of(kitKonto()));

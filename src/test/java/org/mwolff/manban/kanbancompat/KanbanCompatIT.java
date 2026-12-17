@@ -648,6 +648,45 @@ class KanbanCompatIT extends AbstractIntegrationTest {
     assertThat(vier).isEqualTo(eine);
   }
 
+  @Test
+  @DisplayName("dialog-items: die Zahl der Datenbankabfragen wächst nicht mit der Zahl der Autoren")
+  void dialogItems_abfragenWachsenNichtMitDenAutoren() throws Exception {
+    // Given (Issue #2468): eine Karte mit einem Kommentar, dann drei weitere Mitglieder, die
+    // jeweils dieselbe Karte kommentieren — vier verschiedene Autoren statt einem.
+    Cookie session = loginAs("dialog-autoren@example.com");
+    long projectId = createProject("dialog-autoren@example.com", "Autoren");
+    long boardId = createBoard(session, projectId, "Autoren-Board");
+    String token = boundToken(session, projectId, boardId);
+    long karte = createCard(session, boardId, firstColumnId(session, boardId), "Karte");
+    sessionComment(session, karte, "Vom Besitzer");
+    dialogItems(token);
+    long einAutor = abfragenFuer(token);
+    for (int i = 1; i <= 3; i++) {
+      sessionComment(mitglied(projectId, "dialog-autor-" + i + "@example.com"), karte, "Von " + i);
+    }
+
+    // When
+    long vierAutoren = abfragenFuer(token);
+
+    // Then
+    assertThat(dialogItems(token).get("items").get(0).get("comments")).hasSize(4);
+    assertThat(einAutor).isPositive();
+    assertThat(vierAutoren).isEqualTo(einAutor);
+  }
+
+  /** Meldet ein neues Konto an und macht es zum Mitglied des Projekts. */
+  private Cookie mitglied(long projectId, String email) {
+    Cookie member = loginAs(email);
+    memberships.save(
+        new ProjectMembership(
+            null,
+            projectId,
+            users.findByEmail(email).orElseThrow().id(),
+            ProjectRole.MEMBER,
+            Instant.now()));
+    return member;
+  }
+
   /** Die Zahl der JDBC-Anweisungen, die ein Abruf von dialog-items vorbereitet. */
   private long abfragenFuer(String token) throws Exception {
     Statistics statistik = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();

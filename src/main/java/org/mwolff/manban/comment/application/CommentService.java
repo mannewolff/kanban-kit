@@ -308,7 +308,7 @@ public class CommentService {
     boolean stoerungen = anbieter.siehtStoerungen(userId, projectId);
     Set<Long> verborgeneKarten = anbieter.verborgeneKartenIds(userId, projectId);
     Map<Long, List<CommentView>> jeKarte = new LinkedHashMap<>();
-    KitKonten kitKonten = new KitKonten();
+    KitKonten kitKonten = new KitKonten(users.systemkontoId());
     comments.findKettenKommentare(cardIds).stream()
         .filter(c -> !verborgen(stoerungen, verborgeneKarten, c.cardId(), c.body()))
         .forEach(
@@ -478,13 +478,43 @@ public class CommentService {
    * Merkt sich je Autor, ob er das Kit-Konto ist (Issue #2316, Plan #2310 E3): beim Lesen bestimmt,
    * je Autor genau ein Nachschlagen. Am Anzeigenamen hängt es nie — ein Mensch namens „Kit“ bekommt
    * das Kennzeichen nicht.
+   *
+   * <p>Für Sammelabfragen über viele Karten gibt es die vorgeladene Form (Issue #2468): Sie kennt
+   * die ID des einen Kit-Kontos vorab und schlägt keinen Autor mehr einzeln nach, damit die Zahl
+   * der Abfragen nicht mit der Zahl der Autoren wächst.
    */
   private final class KitKonten {
 
     private final Map<Long, Boolean> bekannt = new HashMap<>();
 
+    private final boolean vorgeladen;
+
+    private final Optional<Long> systemkonto;
+
+    /** Schlägt je Autor einmal nach. */
+    KitKonten() {
+      this.vorgeladen = false;
+      this.systemkonto = Optional.empty();
+    }
+
+    /**
+     * Kennt das Kit-Konto vorab und schlägt nichts mehr nach.
+     *
+     * @param systemkonto die ID des Kit-Kontos; leer, solange es keines gibt
+     */
+    KitKonten(Optional<Long> systemkonto) {
+      this.vorgeladen = true;
+      this.systemkonto = systemkonto;
+    }
+
     boolean ist(@Nullable Long authorUserId) {
-      return authorUserId != null && bekannt.computeIfAbsent(authorUserId, users::istSystemkonto);
+      if (authorUserId == null) {
+        return false;
+      }
+      if (vorgeladen) {
+        return systemkonto.filter(authorUserId::equals).isPresent();
+      }
+      return bekannt.computeIfAbsent(authorUserId, users::istSystemkonto);
     }
   }
 
