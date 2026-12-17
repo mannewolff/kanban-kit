@@ -37,7 +37,7 @@ COPY --from=frontend /build/docs-site/.vitepress/dist ./src/main/resources/stati
 RUN mvn -q -B -DskipTests -Dskip.frontend=true package
 
 # 3) Schlanke Runtime
-FROM eclipse-temurin:25.0.4.1_1-jre@sha256:fcd7fd7b387f94bb2ac461478a7436ad8e349924c374ea8313919624dceae636 AS runtime
+FROM eclipse-temurin:25.0.5.1_2-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a AS runtime
 WORKDIR /app
 RUN groupadd --system manban && useradd --system --gid manban manban
 COPY --from=backend /build/target/manban.jar app.jar

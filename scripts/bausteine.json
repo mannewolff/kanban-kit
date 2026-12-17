@@ -140,10 +140,10 @@
       "name": "Laufzeit",
       "zweck": "JRE-Stufe, in der die Anwendung laeuft (Dockerfile)",
       "art": "abbild",
-      "bezugsstelle": "eclipse-temurin:25.0.4.1_1-jre",
-      "fassung": "25.0.4.1_1-jre",
+      "bezugsstelle": "eclipse-temurin:25.0.5.1_2-jre",
+      "fassung": "25.0.5.1_2-jre",
       "pruefung": "bezug",
-      "digest": "sha256:fcd7fd7b387f94bb2ac461478a7436ad8e349924c374ea8313919624dceae636",
+      "digest": "sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a",
       "ausgeliefert": true
     },
     {
