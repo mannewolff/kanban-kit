@@ -60,7 +60,11 @@ class KanbanZugangController {
     return new ZugangAuskunft(art(principal(authentication)));
   }
 
-  private static Zugangsart art(KanbanPrincipal zugang) {
+  /**
+   * Die Art des Zugangs nach V1; dieselbe Auskunft trägt {@code GET /api/kanban/dialog-items} als
+   * {@code access} (Issue #2460).
+   */
+  static Zugangsart art(KanbanPrincipal zugang) {
     if (zugang.kitZugang()) {
       return Zugangsart.KIT;
     }

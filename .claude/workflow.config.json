@@ -4,7 +4,7 @@
   },
   "checkLimits": {
     "publishMin": 40,
-    "workMin" : 25
+    "workMin": 25
   },
   "codeHost": "github",
   "issueTracker": "toolbox",
@@ -262,6 +262,13 @@
     "stage2": true,
     "dailyCostUsd": 150
   },
-  "pushCheck": { "location": "buildService", "branch": "kit-pruefung" },
-  "release": { "commands": ["node scripts/bump-version.mjs patch"] }
+  "pushCheck": {
+    "location": "buildService",
+    "branch": "kit-pruefung"
+  },
+  "release": {
+    "commands": [
+      "node scripts/bump-version.mjs patch"
+    ]
+  }
 }

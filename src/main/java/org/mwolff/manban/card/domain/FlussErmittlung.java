@@ -158,17 +158,18 @@ public final class FlussErmittlung {
     for (CardStatus status : CardStatus.values()) {
       baender.put(status, 0);
     }
-    // Ein Aufenthalt ohne Zustand, der den Stich trägt, macht den Tag unbekannt (E7) — hier bleibt
-    // er ohne Band.
+    baender.put(
+        CardStatus.DONE,
+        (int) amBoard.stream().filter(a -> zaehltAlsFertig(a, tagesBeginn, stich)).count());
+    // Done zählt Eintritte statt des Stands; ohne den Filter käme der Stand am Stich zu den
+    // Eintritten hinzu (Issue #2458). Ein Aufenthalt ohne Zustand, der den Stich trägt, macht den
+    // Tag unbekannt (E7) — hier bleibt er ohne Band.
     amBoard.stream()
         .filter(a -> a.status() != CardStatus.DONE)
         .filter(a -> new Spanne(a.enteredAt(), a.leftAt()).traegt(stich))
         .map(FlussStay::status)
         .flatMap(Stream::ofNullable)
         .forEach(status -> baender.merge(status, 1, Integer::sum));
-    baender.put(
-        CardStatus.DONE,
-        (int) amBoard.stream().filter(a -> zaehltAlsFertig(a, tagesBeginn, stich)).count());
     return baender;
   }
 

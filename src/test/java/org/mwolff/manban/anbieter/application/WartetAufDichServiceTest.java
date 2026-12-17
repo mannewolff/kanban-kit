@@ -59,7 +59,7 @@ class WartetAufDichServiceTest {
 
   private static BoardItemView karte(long id) {
     return new BoardItemView(
-        id, (int) id + 100, "Karte " + id, null, 1L, 0, false, null, null, null);
+        id, (int) id + 100, "Karte " + id, null, 1L, 0, false, null, null, null, Instant.EPOCH);
   }
 
   private static RueckfrageView rueckfrage(

@@ -82,7 +82,8 @@ class KanbanArchivServiceTest {
   @Test
   void itemByNumber_liefertDieArchivierteKarteMitAllenKommentaren() {
     BoardItemView karte =
-        new BoardItemView(77L, 42, "[Plan] Archiv", "Text", 103L, 2, false, "ext:1", 40, null);
+        new BoardItemView(
+            77L, 42, "[Plan] Archiv", "Text", 103L, 2, false, "ext:1", 40, null, ANGELEGT);
     when(search.findOnBoardByNumber(USER, BOARD, 42))
         .thenReturn(new BoardCardView(karte, "PLAN", "IN_REVIEW", true, ANGELEGT, ERLEDIGT));
     when(boardService.listColumns(BOARD))
@@ -149,7 +150,7 @@ class KanbanArchivServiceTest {
   @Test
   void itemByNumber_vorhabenOhneKommentare_istEinEpicMitLeererListe() {
     BoardItemView vorhaben =
-        new BoardItemView(78L, 43, "Archiv", null, 100L, 0, true, null, null, null);
+        new BoardItemView(78L, 43, "Archiv", null, 100L, 0, true, null, null, null, ANGELEGT);
     when(search.findOnBoardByNumber(USER, BOARD, 43))
         .thenReturn(new BoardCardView(vorhaben, "VORHABEN", "BACKLOG", false, ANGELEGT, null));
     when(boardService.listColumns(BOARD))

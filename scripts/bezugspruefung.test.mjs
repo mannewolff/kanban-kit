@@ -723,7 +723,7 @@ test('jedes fremde Abbild mit Fundstelle in den Betriebsdateien ist an einen Dig
   assert.deepEqual(gebunden, [
     'caddy:2.11.9',
     'chrislusf/seaweedfs:4.47',
-    'eclipse-temurin:25.0.4.1_1-jre',
+    'eclipse-temurin:25.0.5.1_2-jre',
     'golang:1.27.5-bookworm',
     'maven:3.9.16-eclipse-temurin-25',
     'node:22.23.3-alpine',

@@ -56,6 +56,12 @@ class UserDirectoryService implements UserLookup, UserDisplayNameWriter {
     return users.findById(userId).filter(AppUser::systemAccount).isPresent();
   }
 
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<Long> systemkontoId() {
+    return users.findSystemAccount().map(AppUser::requireId);
+  }
+
   /**
    * {@inheritDoc}
    *

@@ -106,6 +106,7 @@ class PruefZugangFilterTest {
     "GET, /api/kanban/itemsx",
     "GET, /x/api/kanban/items",
     "GET, /api/kanban/access",
+    "GET, /api/kanban/dialog-items",
     "GET, /api/kanban/epics",
     "POST, /api/kanban/night-runs",
     "GET, /api/kanban/noch-nicht-erfunden",

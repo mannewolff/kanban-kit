@@ -141,6 +141,7 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
         .as("Der Vergleich trägt nur, wenn der Zugang des Owners durchkommt: %s", owner)
         .allSatisfy((name, code) -> assertThat(code).as(name).isBetween(200, 499))
         .containsEntry("GET /api/kanban/items", 200)
+        .containsEntry("GET /api/kanban/dialog-items", 200)
         .containsEntry("POST /api/kanban/items", 201)
         .containsEntry("PUT /api/kanban/items/{id}/move", 200)
         .containsEntry("POST /api/kanban/items/{id}/comments", 201)
@@ -295,6 +296,7 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
     return List.of(
         new Aufruf("GET /api/kanban/access", w -> get(KANBAN + "/access")),
         new Aufruf("GET /api/kanban/items", w -> get(KANBAN + "/items")),
+        new Aufruf("GET /api/kanban/dialog-items", w -> get(KANBAN + "/dialog-items")),
         new Aufruf(
             "GET /api/kanban/items/by-number/{number}",
             w -> get(ITEMS + "by-number/" + w.nummer())),

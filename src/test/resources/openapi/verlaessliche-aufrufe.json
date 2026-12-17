@@ -61,6 +61,23 @@
     },
     "abgekuendigtSeit" : null
   }, {
+    "pfad" : "/api/kanban/dialog-items",
+    "methode" : "GET",
+    "parameter" : [ ],
+    "rumpf" : null,
+    "erfolg" : {
+      "200" : {
+        "content" : {
+          "application/json" : {
+            "schema" : {
+              "$ref" : "#/components/schemas/DialogItems"
+            }
+          }
+        }
+      }
+    },
+    "abgekuendigtSeit" : null
+  }, {
     "pfad" : "/api/kanban/epics",
     "methode" : "GET",
     "parameter" : [ ],
@@ -1308,6 +1325,55 @@
         "status" : {
           "enum" : [ "CREATED", "UNCHANGED" ],
           "type" : "string"
+        }
+      },
+      "type" : "object"
+    },
+    "DialogItem" : {
+      "properties" : {
+        "body" : {
+          "type" : "string"
+        },
+        "column" : {
+          "type" : "string"
+        },
+        "comments" : {
+          "items" : {
+            "$ref" : "#/components/schemas/Comment"
+          },
+          "type" : "array"
+        },
+        "createdAt" : {
+          "format" : "date-time",
+          "type" : "string"
+        },
+        "labels" : {
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "number" : {
+          "format" : "int32",
+          "type" : "integer"
+        },
+        "title" : {
+          "type" : "string"
+        }
+      },
+      "type" : "object"
+    },
+    "DialogItems" : {
+      "properties" : {
+        "access" : {
+          "enum" : [ "KIT", "STANDARD", "APP" ],
+          "type" : "string"
+        },
+        "items" : {
+          "items" : {
+            "$ref" : "#/components/schemas/DialogItem"
+          },
+          "type" : "array"
         }
       },
       "type" : "object"

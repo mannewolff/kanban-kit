@@ -28,13 +28,16 @@ RUN npm run build
 FROM --platform=$BUILDPLATFORM maven:3.9.16-eclipse-temurin-25@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976 AS backend
 WORKDIR /build
 COPY pom.xml ./
+# .mvn/maven.config traegt die Wiederholungen bei 429/503 von Maven Central (#2462); Maven liest
+# sie aus dem Projektverzeichnis, deshalb vor dem Maven-Aufruf hinein (#2466).
+COPY .mvn/ ./.mvn/
 COPY src ./src
 COPY --from=frontend /build/frontend/dist ./src/main/resources/static
 COPY --from=frontend /build/docs-site/.vitepress/dist ./src/main/resources/static/docs
 RUN mvn -q -B -DskipTests -Dskip.frontend=true package
 
 # 3) Schlanke Runtime
-FROM eclipse-temurin:25.0.4.1_1-jre@sha256:fcd7fd7b387f94bb2ac461478a7436ad8e349924c374ea8313919624dceae636 AS runtime
+FROM eclipse-temurin:25.0.5.1_2-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a AS runtime
 WORKDIR /app
 RUN groupadd --system manban && useradd --system --gid manban manban
 COPY --from=backend /build/target/manban.jar app.jar

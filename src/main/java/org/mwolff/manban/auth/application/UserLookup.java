@@ -34,4 +34,11 @@ public interface UserLookup {
    * ist es nicht.
    */
   boolean istSystemkonto(long userId);
+
+  /**
+   * Die ID des technischen Kontos „Kit“; leer, solange es nicht angelegt ist (Issue #2468). Es gibt
+   * höchstens eines: Wer viele Autoren auf einmal einordnet, fragt hier einmal statt je Autor
+   * {@link #istSystemkonto}.
+   */
+  Optional<Long> systemkontoId();
 }
