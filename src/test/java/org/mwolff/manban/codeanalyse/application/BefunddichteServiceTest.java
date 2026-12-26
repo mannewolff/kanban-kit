@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -172,5 +173,27 @@ class BefunddichteServiceTest {
         3,
         vorher,
         new Zustand(1, 0, 0, 1_000));
+  }
+
+  /**
+   * Issue #2475: Der Tag des Wechsels gilt für das ganze Projekt, auch wenn die Messung, die ihn
+   * nannte, vor dem Fenster liegt; ohne Wechsel steht kein Tag und damit kein Vermerk.
+   */
+  @Test
+  void derWechseltagKommtAusDemGanzenProjekt() {
+    when(store.ladeAb(PROJECT, FENSTER_BEGINN)).thenReturn(List.of());
+    when(store.hatMessungen(PROJECT)).thenReturn(true);
+    when(store.wechseltag(PROJECT)).thenReturn(Optional.of(LocalDate.parse("2026-06-01")));
+
+    assertThat(service.wochenwerte(USER, BOARD).analyseSeit())
+        .isEqualTo(LocalDate.parse("2026-06-01"));
+  }
+
+  @Test
+  void ohneGemeldetenWechselStehtKeinWechseltag() {
+    when(store.ladeAb(PROJECT, FENSTER_BEGINN)).thenReturn(List.of());
+    when(store.hatMessungen(PROJECT)).thenReturn(true);
+
+    assertThat(service.wochenwerte(USER, BOARD).analyseSeit()).isNull();
   }
 }

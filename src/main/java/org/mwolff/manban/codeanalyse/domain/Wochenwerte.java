@@ -1,6 +1,7 @@
 package org.mwolff.manban.codeanalyse.domain;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -13,11 +14,22 @@ import org.jspecify.annotations.Nullable;
  * @param dataSince kleinstes {@code publishedAt} aller Messungen, wenn es nach dem Fensterbeginn
  *     liegt; sonst {@code null}
  * @param wochen die zwölf Kalenderwochen des Fensters, die älteste zuerst
+ * @param analyseSeit Tag des Wechsels zur eigenen Codeanalyse (Issue #2475), der jüngste gemeldete;
+ *     ohne Meldung {@code null}, dann zeigt der Leitstand keinen Vermerk
  */
-public record Wochenwerte(boolean hatMessungen, @Nullable Instant dataSince, List<Woche> wochen) {
+public record Wochenwerte(
+    boolean hatMessungen,
+    @Nullable Instant dataSince,
+    List<Woche> wochen,
+    @Nullable LocalDate analyseSeit) {
 
   public Wochenwerte {
     wochen = List.copyOf(wochen);
+  }
+
+  /** Wochenwerte ohne Wechseltag. */
+  public Wochenwerte(boolean hatMessungen, @Nullable Instant dataSince, List<Woche> wochen) {
+    this(hatMessungen, dataSince, wochen, null);
   }
 
   /**
@@ -32,6 +44,8 @@ public record Wochenwerte(boolean hatMessungen, @Nullable Instant dataSince, Lis
    * @param rueckgangProzent (Funde vorher − Funde Endzustand) / Funde vorher × 100, negativ, wenn
    *     die Funde steigen; {@code null} ohne Fund vorher
    * @param nichtZaehlend die nicht zählenden Messungen der Woche je Grund, nach Grund geordnet
+   * @param gemischt ob die Woche eine gemischte Messung enthält oder Messungen aus SonarQube und
+   *     aus der eigenen Codeanalyse (Issue #2475); ihre Zahlen sind dann nicht direkt vergleichbar
    */
   public record Woche(
       Instant wochenbeginn,
@@ -40,10 +54,31 @@ public record Wochenwerte(boolean hatMessungen, @Nullable Instant dataSince, Lis
       @Nullable Summe vorher,
       @Nullable Summe endzustand,
       @Nullable Double rueckgangProzent,
-      List<NichtZaehlend> nichtZaehlend) {
+      List<NichtZaehlend> nichtZaehlend,
+      boolean gemischt) {
 
     public Woche {
       nichtZaehlend = List.copyOf(nichtZaehlend);
+    }
+
+    /** Eine Woche, die nicht gemischt ist. */
+    public Woche(
+        Instant wochenbeginn,
+        int zaehlendeMessungen,
+        @Nullable Long karten,
+        @Nullable Summe vorher,
+        @Nullable Summe endzustand,
+        @Nullable Double rueckgangProzent,
+        List<NichtZaehlend> nichtZaehlend) {
+      this(
+          wochenbeginn,
+          zaehlendeMessungen,
+          karten,
+          vorher,
+          endzustand,
+          rueckgangProzent,
+          nichtZaehlend,
+          false);
     }
   }
 

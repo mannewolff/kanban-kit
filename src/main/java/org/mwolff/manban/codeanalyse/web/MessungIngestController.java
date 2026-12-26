@@ -15,12 +15,14 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.time.LocalDate;
 import org.jspecify.annotations.Nullable;
 import org.mwolff.manban.accesstoken.application.KanbanPrincipal;
 import org.mwolff.manban.codeanalyse.application.GemeldeteMessung;
 import org.mwolff.manban.codeanalyse.application.IdempotencyKeyMismatchException;
 import org.mwolff.manban.codeanalyse.application.MessungService;
 import org.mwolff.manban.codeanalyse.application.TokenNotBoundForMessungException;
+import org.mwolff.manban.codeanalyse.domain.Analyse;
 import org.mwolff.manban.codeanalyse.domain.Messung;
 import org.mwolff.manban.codeanalyse.domain.Zustand;
 import org.mwolff.manban.common.web.api.ApiSchemas;
@@ -70,6 +72,9 @@ class MessungIngestController {
   /** Ein Grund ist ein Kurztext; auch ein unbekannter wird angenommen (E8, AK 3). */
   static final String REASON_MUSTER = "[a-z0-9-]*";
 
+  /** Die Kennungen der Analyse; ohne Angabe SonarQube (Issue #2475). */
+  static final String ANALYSE_MUSTER = "own|mixed";
+
   /** Kopf, der {@code publishedCommit} wiederholt (V1, E4). */
   static final String IDEMPOTENCY_KEY = "Idempotency-Key";
 
@@ -108,7 +113,13 @@ class MessungIngestController {
           gespeichert. Bekannte Gründe sind no-measurement, missing-before, missing-final, \
           cards-removed, incomplete und not-attributable; ein anderer Grund wird angenommen und \
           gezeigt, wie er gemeldet wurde. Eine abgewiesene Meldung wird nicht gespeichert, eine \
-          berichtigte derselben Veröffentlichung wird darum angenommen.""")
+          berichtigte derselben Veröffentlichung wird darum angenommen.
+
+          analysis und analysisSince sind freiwillig (Issue #2475): analysis own heißt eigene \
+          Codeanalyse, mixed heißt, erstes Urteil und veröffentlichter Stand stammen aus \
+          verschiedenen Analysen; eine Messung mit mixed zählt nie und kommt mit counts false. \
+          analysisSince ist der Tag des Wechsels. Fehlen beide, stammt die Messung aus \
+          SonarQube.""")
   @ApiResponse(
       responseCode = "200",
       description = "Die Messung ist gespeichert, oder sie lag schon vor; die erste gilt.")
@@ -188,7 +199,14 @@ class MessungIngestController {
         request.reason(),
         request.cards(),
         zustand(request.before()),
-        zustand(request.endzustand()));
+        zustand(request.endzustand()),
+        analyse(request.analysis()),
+        request.analysisSince());
+  }
+
+  /** Die Analyse der Meldung; das Muster hat die Kennung schon geprüft. */
+  private static Analyse analyse(@Nullable String kennung) {
+    return Analyse.ausKennung(kennung).orElseThrow();
   }
 
   private static @Nullable Zustand zustand(@Nullable CodeAnalysisStateRequest state) {
@@ -247,7 +265,21 @@ class MessungIngestController {
               description =
                   "Zustand des veröffentlichten Stands; Pflicht bei counts true, sonst auch null.")
           @JsonProperty("final")
-          @Nullable CodeAnalysisStateRequest endzustand) {}
+          @Nullable CodeAnalysisStateRequest endzustand,
+      @Schema(
+              description =
+                  """
+                  Aus welcher Codeanalyse die Messung stammt: own (eigene Analyse) oder mixed \
+                  (erstes Urteil und veröffentlichter Stand aus verschiedenen Analysen; nur mit \
+                  counts false). Fehlt das Feld, stammt die Messung aus SonarQube.""",
+              example = "own",
+              allowableValues = {"own", "mixed"})
+          @Pattern(regexp = ANALYSE_MUSTER)
+          @Nullable String analysis,
+      @Schema(
+              description = "Tag des Wechsels zur eigenen Codeanalyse, JJJJ-MM-TT; freiwillig.",
+              example = "2026-12-01")
+          @Nullable LocalDate analysisSince) {}
 
   /**
    * Ein Zustand einer Messung. Die Zahlen prüft {@link Zaehlregel}, damit {@code fieldErrors} sie

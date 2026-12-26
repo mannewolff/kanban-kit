@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.AbstractIntegrationTest;
@@ -11,6 +12,7 @@ import org.mwolff.manban.auth.application.AppUserRepository;
 import org.mwolff.manban.auth.domain.AppUser;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.mwolff.manban.codeanalyse.application.MessungStore;
+import org.mwolff.manban.codeanalyse.domain.Analyse;
 import org.mwolff.manban.codeanalyse.domain.Messung;
 import org.mwolff.manban.codeanalyse.domain.Zustand;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -215,6 +217,81 @@ class JdbcMessungStoreIT extends AbstractIntegrationTest {
                         + " published_at, base_commit, kit_version, counts, reason, cards,"
                         + " token_name, created_at) VALUES (?, 'y', now(), 'b', 'k', false,"
                         + " 'incomplete', -1, 't', now())",
+                    eigenesProjekt))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThat(zeilen()).isZero();
+  }
+
+  // --- Herkunft der Messung (Issue #2475, V88) ---------------------------------------------
+
+  @Test
+  void speichertDieHerkunftUndDenWechseltag() {
+    LocalDate wechsel = LocalDate.parse("2026-11-18");
+    Messung eigene =
+        new Messung(
+            "own1",
+            T0.plusSeconds(60),
+            "base",
+            "3.30.0",
+            true,
+            null,
+            1,
+            VORHER,
+            ENDE,
+            Analyse.EIGENE,
+            wechsel);
+    Messung gemischt =
+        new Messung(
+            "mix1",
+            T0.plusSeconds(120),
+            "base",
+            "3.30.0",
+            false,
+            "missing-before",
+            1,
+            null,
+            ENDE,
+            Analyse.GEMISCHT,
+            LocalDate.parse("2026-11-17"));
+    Messung sonar = zaehlend("sonar1", T0);
+
+    store.speichereErste(eigenesProjekt, TOKEN, sonar, EINGANG);
+    assertThat(store.speichereErste(eigenesProjekt, TOKEN, eigene, EINGANG)).isEqualTo(eigene);
+    assertThat(store.speichereErste(eigenesProjekt, TOKEN, gemischt, EINGANG)).isEqualTo(gemischt);
+
+    assertThat(store.ladeAb(eigenesProjekt, T0)).containsExactly(sonar, eigene, gemischt);
+    assertThat(store.ladeAb(eigenesProjekt, T0).getFirst().analyse()).isEqualTo(Analyse.SONARQUBE);
+    assertThat(store.wechseltag(eigenesProjekt)).contains(wechsel);
+  }
+
+  @Test
+  void ohneGemeldetenWechselGibtEsKeinenWechseltag() {
+    store.speichereErste(eigenesProjekt, TOKEN, zaehlend("a", T0), EINGANG);
+
+    assertThat(store.wechseltag(eigenesProjekt)).isEmpty();
+    assertThat(store.wechseltag(anderesProjekt)).isEmpty();
+  }
+
+  @Test
+  void dieDatenbankWeistEineZaehlendeGemischteZeileUndEineUnbekannteAnalyseAb() {
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    "INSERT INTO code_analysis_measurement (project_id, published_commit,"
+                        + " published_at, base_commit, kit_version, counts, cards, before_bugs,"
+                        + " before_vulnerabilities, before_code_smells, before_changed_lines,"
+                        + " final_bugs, final_vulnerabilities, final_code_smells,"
+                        + " final_changed_lines, analysis, token_name, created_at) VALUES (?, 'x',"
+                        + " now(), 'b', 'k', true, 1, 0, 0, 0, 1, 0, 0, 0, 1, 'mixed', 't', now())",
+                    eigenesProjekt))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    "INSERT INTO code_analysis_measurement (project_id, published_commit,"
+                        + " published_at, base_commit, kit_version, counts, reason, cards,"
+                        + " analysis, token_name, created_at) VALUES (?, 'y', now(), 'b', 'k',"
+                        + " false, 'incomplete', 0, 'sonar', 't', now())",
                     eigenesProjekt))
         .isInstanceOf(DataIntegrityViolationException.class);
     assertThat(zeilen()).isZero();

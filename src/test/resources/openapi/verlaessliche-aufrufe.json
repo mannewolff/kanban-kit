@@ -1048,6 +1048,15 @@
     },
     "CodeAnalysisMeasurementRequest" : {
       "properties" : {
+        "analysis" : {
+          "enum" : [ "own", "mixed" ],
+          "pattern" : "own|mixed",
+          "type" : "string"
+        },
+        "analysisSince" : {
+          "format" : "date",
+          "type" : "string"
+        },
         "baseCommit" : {
           "maxLength" : 64,
           "minLength" : 0,

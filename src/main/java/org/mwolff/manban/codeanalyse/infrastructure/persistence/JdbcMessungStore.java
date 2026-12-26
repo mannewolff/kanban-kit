@@ -4,6 +4,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -11,6 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.mwolff.manban.codeanalyse.application.MessungStore;
+import org.mwolff.manban.codeanalyse.domain.Analyse;
 import org.mwolff.manban.codeanalyse.domain.Messung;
 import org.mwolff.manban.codeanalyse.domain.Zustand;
 import org.springframework.jdbc.core.RowMapper;
@@ -19,10 +21,11 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * JDBC-Adapter der gemeldeten Messungen der Codeanalyse (Issue #2274) — Tabelle aus {@code V83}.
- * Die erste Meldung je Projekt und {@code published_commit} gilt (Plan #2272 E3): Das Einfügen
- * weicht einem Konflikt aus, danach wird die gespeicherte Zeile gelesen, sodass auch zwei
- * gleichzeitige Meldungen dieselbe Antwort bekommen. Die Transaktion stellt der Dienst.
+ * JDBC-Adapter der gemeldeten Messungen der Codeanalyse (Issue #2274) — Tabelle aus {@code V83},
+ * die Herkunft der Messung aus {@code V88} (Issue #2475). Die erste Meldung je Projekt und {@code
+ * published_commit} gilt (Plan #2272 E3): Das Einfügen weicht einem Konflikt aus, danach wird die
+ * gespeicherte Zeile gelesen, sodass auch zwei gleichzeitige Meldungen dieselbe Antwort bekommen.
+ * Die Transaktion stellt der Dienst.
  */
 @Component
 class JdbcMessungStore implements MessungStore {
@@ -39,17 +42,20 @@ class JdbcMessungStore implements MessungStore {
       "INSERT INTO code_analysis_measurement (project_id, published_commit, published_at,"
           + " base_commit, kit_version, counts, reason, cards, before_bugs,"
           + " before_vulnerabilities, before_code_smells, before_changed_lines, final_bugs,"
-          + " final_vulnerabilities, final_code_smells, final_changed_lines, token_name,"
-          + " created_at) VALUES (:projectId, :publishedCommit, :publishedAt, :baseCommit,"
-          + " :kitVersion, :counts, :reason, :cards, :before_bugs, :before_vulnerabilities,"
+          + " final_vulnerabilities, final_code_smells, final_changed_lines, analysis,"
+          + " analysis_since, token_name, created_at) VALUES (:projectId, :publishedCommit,"
+          + " :publishedAt, :baseCommit, :kitVersion, :counts, :reason, :cards, :before_bugs,"
+          + " :before_vulnerabilities,"
           + " :before_code_smells, :before_changed_lines, :final_bugs, :final_vulnerabilities,"
-          + " :final_code_smells, :final_changed_lines, :tokenName, :createdAt)"
+          + " :final_code_smells, :final_changed_lines, :analysis, :analysisSince, :tokenName,"
+          + " :createdAt)"
           + " ON CONFLICT (project_id, published_commit) DO NOTHING";
 
   private static final String SELECT =
       "SELECT published_commit, published_at, base_commit, kit_version, counts, reason, cards,"
           + " before_bugs, before_vulnerabilities, before_code_smells, before_changed_lines,"
-          + " final_bugs, final_vulnerabilities, final_code_smells, final_changed_lines"
+          + " final_bugs, final_vulnerabilities, final_code_smells, final_changed_lines,"
+          + " analysis, analysis_since"
           + " FROM code_analysis_measurement WHERE project_id = :projectId";
 
   private static final String SELECT_GESPEICHERTE =
@@ -60,6 +66,9 @@ class JdbcMessungStore implements MessungStore {
 
   private static final String SELECT_ERSTES =
       "SELECT min(published_at) FROM code_analysis_measurement WHERE project_id = :projectId";
+
+  private static final String SELECT_WECHSELTAG =
+      "SELECT max(analysis_since) FROM code_analysis_measurement WHERE project_id = :projectId";
 
   private static final String SELECT_VORHANDEN =
       "SELECT EXISTS (SELECT 1 FROM code_analysis_measurement WHERE project_id = :projectId)";
@@ -85,6 +94,8 @@ class JdbcMessungStore implements MessungStore {
             .addValue("counts", messung.zaehlt())
             .addValue("reason", messung.grund(), Types.VARCHAR)
             .addValue("cards", messung.karten())
+            .addValue("analysis", messung.analyse().kennung(), Types.VARCHAR)
+            .addValue("analysisSince", messung.analyseSeit(), Types.DATE)
             .addValue("tokenName", tokenName)
             .addValue("createdAt", zeitpunkt(eingang));
     zustand(werte, VORHER, messung.vorher());
@@ -118,6 +129,15 @@ class JdbcMessungStore implements MessungStore {
   }
 
   @Override
+  public Optional<LocalDate> wechseltag(long projectId) {
+    return Optional.ofNullable(
+        jdbc.queryForObject(
+            SELECT_WECHSELTAG,
+            new MapSqlParameterSource(P_PROJECT_ID, projectId),
+            LocalDate.class));
+  }
+
+  @Override
   public boolean hatMessungen(long projectId) {
     return Boolean.TRUE.equals(
         jdbc.queryForObject(
@@ -147,7 +167,15 @@ class JdbcMessungStore implements MessungStore {
         rs.getString("reason"),
         rs.getInt("cards"),
         zustandAus(rs, VORHER),
-        zustandAus(rs, ENDE));
+        zustandAus(rs, ENDE),
+        analyseAus(rs.getString("analysis")),
+        rs.getObject("analysis_since", LocalDate.class));
+  }
+
+  /** Die Analyse der Zeile; die Spalte lässt nur bekannte Kennungen zu ({@code V88}). */
+  private static Analyse analyseAus(@Nullable String kennung) {
+    return Analyse.ausKennung(kennung)
+        .orElseThrow(() -> new IllegalStateException("Unbekannte Analyse: " + kennung));
   }
 
   /** Der Zustand der Zeile; leer, wenn sie ihn nicht trägt. */

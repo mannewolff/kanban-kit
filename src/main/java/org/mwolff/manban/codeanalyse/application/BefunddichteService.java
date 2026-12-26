@@ -19,7 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>„Hat Messungen“ und „seit“ gelten für das ganze Projekt, nicht nur für das Fenster (E9): Eine
  * Messung vor dem Fensterbeginn zählt in keiner Woche, aber die Platte zeigt dann weder „noch keine
- * Messung“ noch „seit“.
+ * Messung“ noch „seit“. Ebenso der Tag des Wechsels zur eigenen Codeanalyse (Issue #2475): Der
+ * Vermerk steht, sobald irgendeine Messung des Projekts ihn nennt.
  */
 @Service
 public class BefunddichteService {
@@ -51,6 +52,10 @@ public class BefunddichteService {
             .erstesPublishedAt(projectId)
             .filter(erste -> erste.isAfter(fensterbeginn))
             .orElse(null);
-    return new Wochenwerte(store.hatMessungen(projectId), dataSince, imFenster.wochen());
+    return new Wochenwerte(
+        store.hatMessungen(projectId),
+        dataSince,
+        imFenster.wochen(),
+        store.wechseltag(projectId).orElse(null));
   }
 }

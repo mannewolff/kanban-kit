@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -611,6 +612,11 @@ class MessungIngestControllerTest {
 
     @Override
     public Optional<Instant> erstesPublishedAt(long projectId) {
+      throw new UnsupportedOperationException("nicht Teil des Meldewegs");
+    }
+
+    @Override
+    public Optional<LocalDate> wechseltag(long projectId) {
       throw new UnsupportedOperationException("nicht Teil des Meldewegs");
     }
 
