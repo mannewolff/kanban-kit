@@ -791,7 +791,17 @@ public class KanbanCompatService {
                   "Ob der Kommentar ein Beitrag der KI ist: angelegt über einen STANDARD-Zugang,"
                       + " dessen Inhaber dabei Owner oder Admin des Projekts war.",
               example = "false")
-          boolean vonKi) {
+          boolean vonKi,
+      @Schema(
+              description =
+                  "Ob der Verfasser entscheiden darf: true, wenn er den Text angemeldet im"
+                      + " Browser geschrieben hat und dabei mit eigener Rolle Kunde, Admin oder"
+                      + " Owner des Projekts war. Nach einer Änderung gilt der Wert dem letzten"
+                      + " Schreiber; ein späterer Verlust der Rolle ändert ihn nicht. Kommentare"
+                      + " über einen Zugang, auch den der Desktop-App, und ältere Kommentare"
+                      + " tragen false.",
+              example = "true")
+          boolean verfasserBerechtigt) {
 
     /** Ein Kommentar ohne Zugangsart, nicht von der KI — die bisherige Parameterliste (#2208). */
     public Comment(
@@ -802,7 +812,7 @@ public class KanbanCompatService {
         @Nullable String origin,
         @Nullable String tokenName,
         @Nullable String agent) {
-      this(id, author, body, createdAt, origin, tokenName, agent, null, false);
+      this(id, author, body, createdAt, origin, tokenName, agent, null, false, false);
     }
 
     /** Die Sicht der Kanban-Strecke auf einen Kommentar der Kommentar-Fassade (Issue #2208). */
@@ -816,7 +826,8 @@ public class KanbanCompatService {
           c.tokenName(),
           c.agent(),
           c.zugangArt(),
-          c.vonKi());
+          c.vonKi(),
+          c.verfasserBerechtigt());
     }
   }
 

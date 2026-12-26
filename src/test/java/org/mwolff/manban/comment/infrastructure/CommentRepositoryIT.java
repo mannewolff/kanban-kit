@@ -9,6 +9,8 @@ import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mwolff.manban.AbstractIntegrationTest;
 import org.mwolff.manban.comment.application.CommentRepository;
 import org.mwolff.manban.comment.application.CommentService;
@@ -130,7 +132,7 @@ class CommentRepositoryIT extends AbstractIntegrationTest {
         comments.save(
             new Comment(
                 null, cardId, userId, "A", "## Laufstand", T1, T1, alterLauf, null, null, null));
-    comments.save(laufstand.withBody("## Laufstand neu", neuerLauf, null, neuerLauf));
+    comments.save(laufstand.withBody("## Laufstand neu", neuerLauf, null, neuerLauf, false));
     comments.save(
         new Comment(
             null, cardId, userId, "A", "spaet, alter Lauf", T2, T2, alterLauf, null, null, null));
@@ -295,6 +297,41 @@ class CommentRepositoryIT extends AbstractIntegrationTest {
         .isEqualTo(1);
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void verfasserBerechtigtUebersteht_denRundwegDerSpalte(boolean berechtigt) {
+    // Issue #2487: V90 legt die Spalte an.
+    Comment gespeichert =
+        comments.save(
+            save("## Antwort", T1).withBody("## Antwort", null, "SESSION", T2, berechtigt));
+
+    assertThat(comments.findById(gespeichert.requireId()))
+        .get()
+        .extracting(Comment::verfasserBerechtigt)
+        .isEqualTo(berechtigt);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT verfasser_berechtigt FROM comment WHERE id = ?",
+                Boolean.class,
+                gespeichert.requireId()))
+        .isEqualTo(berechtigt);
+  }
+
+  @Test
+  void ohneAngabeIstDerVerfasserNichtBerechtigt() {
+    // Issue #2487: Altzeilen tragen den Default der Spalte.
+    long id =
+        insert(
+            "INSERT INTO comment (card_id, author_name, body) VALUES ("
+                + cardId
+                + ", 'A', 'alt') RETURNING id");
+
+    assertThat(comments.findById(id))
+        .get()
+        .extracting(Comment::verfasserBerechtigt)
+        .isEqualTo(false);
+  }
+
   @Test
   void pruefregelWeistUnbekannteZugangsartAb() {
     // chk_comment_zugang_art: nur STANDARD, APP oder NULL.
@@ -317,7 +354,7 @@ class CommentRepositoryIT extends AbstractIntegrationTest {
     Comment gespeichert =
         comments.save(
             kitKommentar(cardId, "## Veröffentlichung\nText", T1)
-                .withBody("x", null, "SESSION", T2));
+                .withBody("x", null, "SESSION", T2, false));
 
     assertThat(comments.findById(gespeichert.requireId()))
         .get()
@@ -338,7 +375,7 @@ class CommentRepositoryIT extends AbstractIntegrationTest {
     // das Domänenobjekt den alten Zeitpunkt weiterreicht.
     Comment angelegt = comments.save(kitKommentar(cardId, "## Rückfrage\nalt", T1));
 
-    comments.save(angelegt.withBody("## Rückfrage\nneu", null, "TOKEN", T2));
+    comments.save(angelegt.withBody("## Rückfrage\nneu", null, "TOKEN", T2, false));
 
     assertThat(comments.findById(angelegt.requireId()))
         .get()
@@ -364,7 +401,8 @@ class CommentRepositoryIT extends AbstractIntegrationTest {
     long zweiteKarte = neueKarte(projectId);
     long fremdeKarte = neueKarte(neuesProjekt("Q"));
     comments.save(kitKommentar(zweiteKarte, "## Spaet", T2));
-    comments.save(kitKommentar(cardId, "## Frueh", T1).withBody("Hand", null, "SESSION", T2));
+    comments.save(
+        kitKommentar(cardId, "## Frueh", T1).withBody("Hand", null, "SESSION", T2, false));
     comments.save(kitKommentar(fremdeKarte, "## Andere Karte", T1));
 
     assertThat(service.kettenKommentare(userId, projectId, List.of(cardId, zweiteKarte)))

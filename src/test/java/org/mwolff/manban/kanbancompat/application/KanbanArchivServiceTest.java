@@ -144,7 +144,8 @@ class KanbanArchivServiceTest {
                 "kit",
                 "opus",
                 "STANDARD",
-                true));
+                true,
+                false));
   }
 
   @Test

@@ -102,7 +102,8 @@ class CommentRepositoryAdapter implements CommentRepository {
         c.vonHandKopfzeile(),
         c.externKennung(),
         c.zugangArt(),
-        c.vonKi());
+        c.vonKi(),
+        c.verfasserBerechtigt());
   }
 
   private static Comment toDomain(CommentEntity e) {
@@ -122,6 +123,7 @@ class CommentRepositoryAdapter implements CommentRepository {
         e.getVonHandKopfzeile(),
         e.getExternKennung(),
         e.getZugangArt(),
-        e.isVonKi());
+        e.isVonKi(),
+        e.isVerfasserBerechtigt());
   }
 }

@@ -10,7 +10,8 @@ import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
 /** JPA-Abbildung der Tabelle {@code comment}. */
-// PMD.TooManyFields: je Spalte der Tabelle ein Feld; mit dem Absender (Issue #2208) sind es 16.
+// PMD.TooManyFields: je Spalte der Tabelle ein Feld; mit der Berechtigung des Verfassers (Issue
+// #2487) sind es 17.
 // Eine Aufteilung in eingebettete Teile änderte nur die Abbildung, nicht die Tabelle.
 @SuppressWarnings("PMD.TooManyFields")
 @Entity
@@ -71,6 +72,10 @@ class CommentEntity {
   @Column(name = "von_ki", nullable = false)
   private boolean vonKi;
 
+  // Ob der letzte Schreiber entscheiden darf (Issue #2487); V90, Altzeilen false.
+  @Column(name = "verfasser_berechtigt", nullable = false)
+  private boolean verfasserBerechtigt;
+
   protected CommentEntity() {
     // für JPA
   }
@@ -91,7 +96,8 @@ class CommentEntity {
       @Nullable String vonHandKopfzeile,
       @Nullable String externKennung,
       @Nullable String zugangArt,
-      boolean vonKi) {
+      boolean vonKi,
+      boolean verfasserBerechtigt) {
     this.id = id;
     this.cardId = cardId;
     this.authorUserId = authorUserId;
@@ -108,6 +114,7 @@ class CommentEntity {
     this.externKennung = externKennung;
     this.zugangArt = zugangArt;
     this.vonKi = vonKi;
+    this.verfasserBerechtigt = verfasserBerechtigt;
   }
 
   @Nullable Long getId() {
@@ -172,5 +179,9 @@ class CommentEntity {
 
   boolean isVonKi() {
     return vonKi;
+  }
+
+  boolean isVerfasserBerechtigt() {
+    return verfasserBerechtigt;
   }
 }

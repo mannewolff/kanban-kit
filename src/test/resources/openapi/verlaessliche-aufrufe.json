@@ -1205,6 +1205,9 @@
         "tokenName" : {
           "type" : "string"
         },
+        "verfasserBerechtigt" : {
+          "type" : "boolean"
+        },
         "vonKi" : {
           "type" : "boolean"
         },

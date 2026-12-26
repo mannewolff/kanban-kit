@@ -32,6 +32,10 @@ import org.mwolff.manban.common.KitMeldungen;
  * @param vonKi ob der Kommentar ein Beitrag der KI ist: angelegt über einen Zugang der Art {@code
  *     STANDARD}, dessen Inhaber dabei echter OWNER oder ADMIN war (Plan #2206 E6). Steht beim
  *     Anlegen fest und bleibt bei jeder Änderung.
+ * @param verfasserBerechtigt ob der letzte Schreiber entscheiden darf (Issue #2487): Er schrieb
+ *     angemeldet im Browser und war dabei mit eigener Rolle OWNER, ADMIN oder CUSTOMER im Projekt.
+ *     Neu ermittelt wird der Wert nur, wenn sich der Text ändert; bei Altzeilen, gespiegelten
+ *     Kommentaren und allem, was über einen Zugang kam, {@code false}
  */
 public record Comment(
     @Nullable Long id,
@@ -49,11 +53,50 @@ public record Comment(
     @Nullable String vonHandKopfzeile,
     @Nullable String externKennung,
     @Nullable String zugangArt,
-    boolean vonKi)
+    boolean vonKi,
+    boolean verfasserBerechtigt)
     implements Identifiable {
 
   private static final String HERKUNFT_TOKEN = "TOKEN";
   private static final String HERKUNFT_SESSION = "SESSION";
+
+  /** Ein Kommentar, dessen Verfasser nicht entscheiden darf — die Parameterliste vor #2487. */
+  public Comment(
+      @Nullable Long id,
+      Long cardId,
+      @Nullable Long authorUserId,
+      String authorName,
+      String body,
+      Instant createdAt,
+      Instant updatedAt,
+      @Nullable Instant laufStart,
+      @Nullable String origin,
+      @Nullable String tokenName,
+      @Nullable String agent,
+      @Nullable Instant vonHandGeaendertAm,
+      @Nullable String vonHandKopfzeile,
+      @Nullable String externKennung,
+      @Nullable String zugangArt,
+      boolean vonKi) {
+    this(
+        id,
+        cardId,
+        authorUserId,
+        authorName,
+        body,
+        createdAt,
+        updatedAt,
+        laufStart,
+        origin,
+        tokenName,
+        agent,
+        vonHandGeaendertAm,
+        vonHandKopfzeile,
+        externKennung,
+        zugangArt,
+        vonKi,
+        false);
+  }
 
   /** Ein Kommentar ohne Zugangsart, nicht von der KI — die bisherige Parameterliste (#2208). */
   public Comment(
@@ -190,7 +233,8 @@ public record Comment(
   /**
    * Der Text, wie das fremde System ihn jetzt führt (Issue #2162, Plan #2152 A19). Liegt die
    * Änderungszeit einer Meldung des Kits nach ihrer Anlage, ist sie von Hand geändert: Die Marke
-   * trägt die Änderungszeit, die Kopfzeile bleibt die der Fassung des Kits.
+   * trägt die Änderungszeit, die Kopfzeile bleibt die der Fassung des Kits. Wer dort schrieb, prüft
+   * kanban-kit nicht: Der Verfasser gilt nie als berechtigt (Issue #2487).
    *
    * @param geaendertAm Änderungszeitpunkt im fremden System
    */
@@ -212,7 +256,8 @@ public record Comment(
         vonHand ? kopfzeileBeimKennzeichnen() : vonHandKopfzeile,
         externKennung,
         zugangArt,
-        vonKi);
+        vonKi,
+        false);
   }
 
   /**
@@ -242,7 +287,8 @@ public record Comment(
         kopfzeileBeimKennzeichnen(),
         externKennung,
         zugangArt,
-        vonKi);
+        vonKi,
+        false);
   }
 
   /**
@@ -278,12 +324,14 @@ public record Comment(
    *
    * @param schreiberHerkunft Herkunft der Änderung, {@code null} = unbekannt und damit kein Token
    * @param jetzt Zeitpunkt der Änderung
+   * @param schreiberBerechtigt ob dieser Schreiber entscheiden darf; ersetzt den bisherigen Wert
    */
   public Comment withBody(
       String newBody,
       @Nullable Instant newLaufStart,
       @Nullable String schreiberHerkunft,
-      Instant jetzt) {
+      Instant jetzt,
+      boolean schreiberBerechtigt) {
     boolean vonHand = HERKUNFT_TOKEN.equals(origin) && !HERKUNFT_TOKEN.equals(schreiberHerkunft);
     return new Comment(
         id,
@@ -301,7 +349,8 @@ public record Comment(
         vonHand ? kopfzeileDerKitFassung() : null,
         externKennung,
         zugangArt,
-        vonKi);
+        vonKi,
+        schreiberBerechtigt);
   }
 
   private @Nullable String kopfzeileDerKitFassung() {

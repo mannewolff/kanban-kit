@@ -676,15 +676,118 @@ class KanbanCompatIT extends AbstractIntegrationTest {
 
   /** Meldet ein neues Konto an und macht es zum Mitglied des Projekts. */
   private Cookie mitglied(long projectId, String email) {
-    Cookie member = loginAs(email);
+    return mitRolle(projectId, email, ProjectRole.MEMBER);
+  }
+
+  private Cookie mitRolle(long projectId, String email, ProjectRole rolle) {
+    Cookie session = loginAs(email);
     memberships.save(
         new ProjectMembership(
-            null,
-            projectId,
-            users.findByEmail(email).orElseThrow().id(),
-            ProjectRole.MEMBER,
-            Instant.now()));
-    return member;
+            null, projectId, users.findByEmail(email).orElseThrow().id(), rolle, Instant.now()));
+    return session;
+  }
+
+  // --- verfasserBerechtigt (Issue #2487) -------------------------------------------------------
+
+  /** Je Kommentar der Wert von {@code verfasserBerechtigt}; das Feld muss vorhanden sein. */
+  private static List<Boolean> berechtigungen(JsonNode kommentare) {
+    return kommentare
+        .valueStream()
+        .map(c -> c.required("verfasserBerechtigt").asBoolean())
+        .toList();
+  }
+
+  private JsonNode detailNachNummer(String token, int nummer) throws Exception {
+    return json.readTree(
+        mvc.perform(get("/api/kanban/items/by-number/" + nummer).header("X-Kanban-Token", token))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString());
+  }
+
+  @Test
+  @DisplayName("verfasserBerechtigt steht auf allen Abrufen des Kits und übersteht Rollenverlust")
+  void verfasserBerechtigt_aufAllenAbrufen_bleibtNachRollenverlust() throws Exception {
+    // Given: ein Kunde und ein Mitglied kommentieren im Browser, dazu ein Zugang des Owners
+    Cookie owner = loginAs("berechtigt-owner@example.com");
+    long projectId = createProject("berechtigt-owner@example.com", "Berechtigt");
+    long boardId = createBoard(owner, projectId, "Berechtigt-Board");
+    String token = boundToken(owner, projectId, boardId);
+    long cardId = createCard(owner, boardId, firstColumnId(owner, boardId), "Karte");
+    String kundenMail = "berechtigt-kunde@example.com";
+    sessionComment(mitRolle(projectId, kundenMail, ProjectRole.CUSTOMER), cardId, "Vom Kunden");
+    sessionComment(mitglied(projectId, "berechtigt-mitglied@example.com"), cardId, "Vom Mitglied");
+    kanbanComment(token, cardId, "Vom Zugang");
+
+    // When: der Kunde verliert seine Rolle, sein Kommentar bleibt unverändert
+    jdbc.update(
+        "UPDATE project_membership SET role = 'MEMBER' WHERE project_id = ? AND user_id = ?",
+        projectId,
+        users.findByEmail(kundenMail).orElseThrow().id());
+
+    // Then: einzelne Karte, gesammelt für den Backlog, archivierte Karte
+    List<Boolean> erwartet = List.of(true, false, false);
+    assertThat(berechtigungen(kanbanComments(token, cardId))).isEqualTo(erwartet);
+    JsonNode dialogKarte = dialogItems(token).get("items").get(0);
+    assertThat(berechtigungen(dialogKarte.get("comments"))).isEqualTo(erwartet);
+    mvc.perform(post("/api/cards/" + cardId + "/archive").cookie(owner)).andExpect(status().isOk());
+    JsonNode archiviert = detailNachNummer(token, dialogKarte.get("number").asInt());
+    assertThat(archiviert.get("archived").asBoolean()).isTrue();
+    assertThat(berechtigungen(archiviert.get("comments"))).isEqualTo(erwartet);
+  }
+
+  @Test
+  @DisplayName("verfasserBerechtigt im Aufruf bleibt ohne Wirkung, im Browser und über /api/kanban")
+  void verfasserBerechtigt_mitgeschickt_bleibtOhneWirkung() throws Exception {
+    // Given
+    Cookie owner = loginAs("mitgeschickt-owner@example.com");
+    long projectId = createProject("mitgeschickt-owner@example.com", "Mitgeschickt");
+    long boardId = createBoard(owner, projectId, "Mitgeschickt-Board");
+    String token = boundToken(owner, projectId, boardId);
+    long cardId = createCard(owner, boardId, firstColumnId(owner, boardId), "Karte");
+    Cookie mitglied = mitglied(projectId, "mitgeschickt-mitglied@example.com");
+    String rumpf = "{\"body\":\"Text\",\"verfasserBerechtigt\":true}";
+
+    // When: anlegen
+    mvc.perform(
+            post("/api/cards/" + cardId + "/comments")
+                .cookie(mitglied)
+                .contentType("application/json")
+                .content(rumpf))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.verfasserBerechtigt").value(false));
+    mvc.perform(
+            post("/api/kanban/items/" + cardId + "/comments")
+                .header("X-Kanban-Token", token)
+                .contentType("application/json")
+                .content(rumpf))
+        .andExpect(status().isCreated());
+
+    // Then
+    JsonNode angelegt = kanbanComments(token, cardId);
+    assertThat(berechtigungen(angelegt)).containsExactly(false, false);
+
+    // When: ändern
+    mvc.perform(
+            patch("/api/comments/" + angelegt.get(0).get("id").asLong())
+                .cookie(mitglied)
+                .contentType("application/json")
+                .content(rumpf))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.verfasserBerechtigt").value(false));
+    mvc.perform(
+            patch("/api/kanban/items/" + cardId + "/comments/" + angelegt.get(1).get("id").asLong())
+                .header("X-Kanban-Token", token)
+                .contentType("application/json")
+                .content(rumpf))
+        .andExpect(status().isNoContent());
+
+    // Then
+    assertThat(berechtigungen(kanbanComments(token, cardId))).containsExactly(false, false);
+    mvc.perform(get("/api/cards/" + cardId + "/comments").cookie(owner))
+        .andExpect(jsonPath("$[0].verfasserBerechtigt").value(false))
+        .andExpect(jsonPath("$[1].verfasserBerechtigt").value(false));
   }
 
   /** Die Zahl der JDBC-Anweisungen, die ein Abruf von dialog-items vorbereitet. */

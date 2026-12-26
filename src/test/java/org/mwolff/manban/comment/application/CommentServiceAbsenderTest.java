@@ -13,11 +13,14 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mwolff.manban.auth.application.PlatformAdminChecker;
 import org.mwolff.manban.auth.application.UserLookup;
 import org.mwolff.manban.auth.application.UserSummary;
 import org.mwolff.manban.card.application.ActorContext;
@@ -31,12 +34,21 @@ import org.mwolff.manban.comment.domain.Comment;
 import org.mwolff.manban.project.application.BoardQuelle;
 import org.mwolff.manban.project.application.PermissionChecker;
 import org.mwolff.manban.project.application.ProjectAccessDeniedException;
+import org.mwolff.manban.project.application.ProjectMembershipRepository;
+import org.mwolff.manban.project.application.ProjectRepository;
+import org.mwolff.manban.project.application.RolePermissionRepository;
 import org.mwolff.manban.project.domain.Permission;
+import org.mwolff.manban.project.domain.ProjectMembership;
+import org.mwolff.manban.project.domain.ProjectRole;
 
 /**
  * Absender eines Kommentars und Schreibschutz der Antwort (Issue #2208, Plan #2206 E6, E7): Art des
- * Zugangs, Beitrag der KI und die Sperre für Antworten über einen gewöhnlichen Zugang.
+ * Zugangs, Beitrag der KI und die Sperre für Antworten über einen gewöhnlichen Zugang. Dazu, ob der
+ * Verfasser entscheiden darf (Issue #2487).
  */
+// PMD.TooManyMethods: je Herkunft und Rolle kleine Testmethoden für Anlegen und Ändern; mit der
+// Berechtigung des Verfassers (Issue #2487) überschreitet ihre Zahl die Schwelle.
+@SuppressWarnings("PMD.TooManyMethods")
 class CommentServiceAbsenderTest {
 
   private static final Instant FIXED = Instant.parse("2026-01-02T03:04:05Z");
@@ -47,27 +59,57 @@ class CommentServiceAbsenderTest {
   private UserLookup users;
   private ActorContext actor;
   private BoardQuelle boardQuelle;
+  private CardService cardService;
   private CommentService service;
 
   @BeforeEach
   void setUp() {
     comments = mock(CommentRepository.class);
-    CardService cardService = mock(CardService.class);
+    cardService = mock(CardService.class);
     permissions = mock(PermissionChecker.class);
     users = mock(UserLookup.class);
     actor = mock(ActorContext.class);
     boardQuelle = mock(BoardQuelle.class);
-    service =
-        new CommentService(
-            comments,
-            cardService,
-            permissions,
-            users,
-            actor,
-            Clock.fixed(FIXED, ZoneOffset.UTC),
-            boardQuelle,
-            mock(Anbietersicht.class));
+    service = dienstMit(permissions);
     when(cardService.requireProjectId(5L)).thenReturn(1L);
+  }
+
+  private CommentService dienstMit(PermissionChecker rechte) {
+    return new CommentService(
+        comments,
+        cardService,
+        rechte,
+        users,
+        actor,
+        Clock.fixed(FIXED, ZoneOffset.UTC),
+        boardQuelle,
+        mock(Anbietersicht.class));
+  }
+
+  /**
+   * Stellt den Dienst auf die echte Rechteprüfung um: Benutzer 1 hat in Projekt 1 diese Rolle.
+   *
+   * @param rolle die eigene Rolle; {@code null} für einen Plattform-Admin ohne eigene Rolle
+   */
+  private void mitEchterRolle(@Nullable ProjectRole rolle) {
+    ProjectMembershipRepository memberships = mock(ProjectMembershipRepository.class);
+    RolePermissionRepository rolePermissions = mock(RolePermissionRepository.class);
+    PlatformAdminChecker plattform = mock(PlatformAdminChecker.class);
+    when(plattform.isPlatformAdmin(1L)).thenReturn(rolle == null);
+    when(rolePermissions.isGranted(any(), any())).thenReturn(true);
+    when(memberships.findByProjectIdAndUserId(1L, 1L))
+        .thenReturn(
+            Optional.ofNullable(rolle).map(r -> new ProjectMembership(1L, 1L, 1L, r, FIXED)));
+    service =
+        dienstMit(
+            new PermissionChecker(
+                memberships,
+                rolePermissions,
+                plattform,
+                mock(ProjectRepository.class),
+                Clock.fixed(FIXED, ZoneOffset.UTC),
+                Optional::empty,
+                Optional::empty));
   }
 
   private static Comment comment(Long authorUserId) {
@@ -100,7 +142,8 @@ class CommentServiceAbsenderTest {
         c.vonHandKopfzeile(),
         c.externKennung(),
         c.zugangArt(),
-        c.vonKi());
+        c.vonKi(),
+        c.verfasserBerechtigt());
   }
 
   private static final ActorStamp STANDARD_ZUGANG =
@@ -121,6 +164,7 @@ class CommentServiceAbsenderTest {
     verify(comments).save(captor.capture());
     assertThat(view.zugangArt()).isEqualTo(captor.getValue().zugangArt());
     assertThat(view.vonKi()).isEqualTo(captor.getValue().vonKi());
+    assertThat(view.verfasserBerechtigt()).isEqualTo(captor.getValue().verfasserBerechtigt());
     return captor.getValue();
   }
 
@@ -353,5 +397,130 @@ class CommentServiceAbsenderTest {
     verify(comments).save(captor.capture());
     assertThat(captor.getValue().zugangArt()).isNull();
     assertThat(captor.getValue().vonKi()).isFalse();
+  }
+
+  // --- Darf der Verfasser entscheiden? (Issue #2487) -------------------------------------------
+
+  @ParameterizedTest
+  @ValueSource(strings = {"OWNER", "ADMIN", "CUSTOMER"})
+  void create_imBrowser_mitEntscheidenderRolle_istBerechtigt(ProjectRole rolle) {
+    // Given
+    mitEchterRolle(rolle);
+
+    // When
+    Comment gespeichert = legeAnUndFange(SITZUNG, "## Antwort\nFrage 1: A");
+
+    // Then
+    assertThat(gespeichert.verfasserBerechtigt()).isTrue();
+  }
+
+  @Test
+  void create_imBrowser_alsGewoehnlichesMitglied_istNichtBerechtigt() {
+    // Given
+    mitEchterRolle(ProjectRole.MEMBER);
+
+    // When
+    Comment gespeichert = legeAnUndFange(SITZUNG, "## Antwort\nFrage 1: A");
+
+    // Then
+    assertThat(gespeichert.verfasserBerechtigt()).isFalse();
+  }
+
+  @Test
+  void create_imBrowser_plattformAdminOhneEigeneRolle_istNichtBerechtigt() {
+    // Given
+    mitEchterRolle(null);
+
+    // When
+    Comment gespeichert = legeAnUndFange(SITZUNG, "## Antwort\nFrage 1: A");
+
+    // Then
+    assertThat(gespeichert.verfasserBerechtigt()).isFalse();
+  }
+
+  /** Jede Herkunft außer der Sitzung im Browser. */
+  static ActorStamp[] nichtAusDemBrowser() {
+    return new ActorStamp[] {STANDARD_ZUGANG, KIT_ZUGANG, APP_ZUGANG, ActorStamp.unknown()};
+  }
+
+  @ParameterizedTest
+  @MethodSource("nichtAusDemBrowser")
+  void create_nichtImBrowser_istAuchFuerEinenOwnerNichtBerechtigt(ActorStamp stamp) {
+    // Given
+    mitEchterRolle(ProjectRole.OWNER);
+
+    // When
+    Comment gespeichert = legeAnUndFange(stamp, "Hallo");
+
+    // Then
+    assertThat(gespeichert.verfasserBerechtigt()).isFalse();
+  }
+
+  private static Comment vorhanden(
+      String origin, @Nullable String zugangArt, boolean vonKi, boolean berechtigt) {
+    return new Comment(
+        3L,
+        5L,
+        1L,
+        "Ada",
+        "Hallo",
+        FIXED,
+        FIXED,
+        null,
+        origin,
+        null,
+        null,
+        null,
+        null,
+        null,
+        zugangArt,
+        vonKi,
+        berechtigt);
+  }
+
+  @ParameterizedTest
+  @MethodSource("nichtAusDemBrowser")
+  void update_nichtImBrowser_nimmtDieBerechtigungWeg(ActorStamp stamp) {
+    // Given: im Browser von einem Berechtigten geschrieben
+    mitEchterRolle(ProjectRole.OWNER);
+    when(comments.findById(3L)).thenReturn(Optional.of(vorhanden("SESSION", null, false, true)));
+    when(actor.current()).thenReturn(stamp);
+
+    // When
+    Comment gespeichert = aendereUndFange("geändert");
+
+    // Then
+    assertThat(gespeichert.verfasserBerechtigt()).isFalse();
+  }
+
+  @Test
+  void update_imBrowserVonEinemBerechtigten_giltDemLetztenSchreiber() {
+    // Given: über einen Zugang geschrieben
+    mitEchterRolle(ProjectRole.CUSTOMER);
+    when(comments.findById(3L))
+        .thenReturn(Optional.of(vorhanden("TOKEN", "STANDARD", true, false)));
+    when(actor.current()).thenReturn(SITZUNG);
+
+    // When
+    Comment gespeichert = aendereUndFange("geändert");
+
+    // Then
+    assertThat(gespeichert.verfasserBerechtigt()).isTrue();
+    assertThat(gespeichert.vonKi()).isTrue();
+    assertThat(gespeichert.zugangArt()).isEqualTo("STANDARD");
+  }
+
+  @Test
+  void update_imBrowserNachVerlustDerRolle_istNichtMehrBerechtigt() {
+    // Given: als Berechtigter geschrieben, inzwischen gewöhnliches Mitglied
+    mitEchterRolle(ProjectRole.MEMBER);
+    when(comments.findById(3L)).thenReturn(Optional.of(vorhanden("SESSION", null, false, true)));
+    when(actor.current()).thenReturn(SITZUNG);
+
+    // When
+    Comment gespeichert = aendereUndFange("geändert");
+
+    // Then
+    assertThat(gespeichert.verfasserBerechtigt()).isFalse();
   }
 }

@@ -99,6 +99,14 @@ Einige Aktionen folgen nicht allein dem Recht aus der Tabelle:
   darf, wer löschen darf: so kann ein MEMBER einen eigenen Fehlgriff selbst korrigieren.
 - **Kommentar bearbeiten:** `COMMENT_UPDATE` reicht nicht allein — bearbeiten darf **nur der Autor**.
   Auch ADMIN und OWNER können fremde Kommentare nicht ändern, nur löschen.
+- **Wessen Antwort das Kit auswertet:** Das claude-workflow-kit wertet eine Antwort an einer Karte nur
+  aus, wenn ihr Verfasser entscheiden darf. Das Board gibt dafür an jedem Kommentar das Feld
+  `verfasserBerechtigt` mit. Es ist wahr, wenn die Person den Text angemeldet im Browser geschrieben
+  hat und dabei mit ihrer eigenen Rolle Kunde, Admin oder Owner des Projekts war; ein Plattform-Admin
+  ohne Projektrolle zählt nicht. Nach einer Änderung gilt der Wert der Person, die zuletzt geändert
+  hat; verliert sie später ihre Rolle, bleibt er stehen. Kommentare über einen Zugang tragen „falsch“,
+  auch die aus der Desktop-App: Die erkennt das Kit an der Art des Zugangs. Die Antwort eines
+  gewöhnlichen Mitglieds erscheint auf der Tafel als beantwortet, das Kit wertet sie aber nicht aus.
 - **Lesen** wird serverseitig über die **Mitgliedschaft** im Projekt geprüft, nicht über das jeweilige
   `*_READ`-Recht. Das Ergebnis ist dasselbe, weil alle Rollen sämtliche Leserechte haben; die
   Lese-Rechte in der Matrix beschreiben die Absicht und sind für konfigurierbare Rollen (siehe unten)
