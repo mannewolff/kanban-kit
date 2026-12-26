@@ -21,7 +21,6 @@ import org.mwolff.manban.publishorder.application.PublishOrderConfirmDeniedExcep
 import org.mwolff.manban.publishorder.application.PublishOrderCreateDeniedException;
 import org.mwolff.manban.publishorder.application.PublishOrderReportDeniedException;
 import org.mwolff.manban.publishorder.application.PublishOrderService;
-import org.mwolff.manban.publishorder.application.TokenNotBoundForPublishOrderException;
 import org.mwolff.manban.publishorder.domain.AnlegenderZugang;
 import org.mwolff.manban.publishorder.domain.Auftragsangaben;
 import org.mwolff.manban.publishorder.domain.Auftragszustand;
@@ -50,7 +49,7 @@ import org.springframework.web.bind.annotation.RestController;
  * ein gewöhnlicher gebundener Zugang, lesen zusätzlich der Zugang der Desktop-App; ein Zugang ohne
  * Bindung wird mit {@code 409} abgewiesen. Bestätigen darf allein der Zugang der Desktop-App, jeder
  * andere bekommt {@code 403}, auch der ohne Bindung. {@link KanbanPrincipal} bleibt in {@code web};
- * der Helfer {@code principal} ist eine bewusste kleine Kopie (E15).
+ * die Helfer für den gebundenen Zugang stehen in {@link GebundenerZugang} (Plan #2477 E15).
  */
 @Tag(
     name = "Veröffentlichungsauftrag",
@@ -161,15 +160,15 @@ class KanbanPublishOrderController {
   @ResponseStatus(HttpStatus.CREATED)
   PublishOrderCreated anlegen(
       @Nullable Authentication authentication, @Valid @RequestBody PublishOrderRequest request) {
-    KanbanPrincipal zugang = principal(authentication);
+    KanbanPrincipal zugang = GebundenerZugang.principal(authentication);
     if (zugang.appZugang()) {
       throw new PublishOrderCreateDeniedException();
     }
     long id =
         service.anlegen(
             zugang.userId(),
-            projektId(zugang),
-            boardId(zugang),
+            GebundenerZugang.projektId(zugang),
+            GebundenerZugang.boardId(zugang),
             new Auftragsangaben(
                 request.runId(),
                 request.commit(),
@@ -220,9 +219,13 @@ class KanbanPublishOrderController {
       @Parameter(description = "Kennung des Laufs, wie beim Anlegen.", example = "lauf-1")
           @PathVariable
           String runId) {
-    KanbanPrincipal zugang = principal(authentication);
+    KanbanPrincipal zugang = GebundenerZugang.principal(authentication);
     GelesenerAuftrag gelesen =
-        service.lesen(zugang.userId(), projektId(zugang), boardId(zugang), runId);
+        service.lesen(
+            zugang.userId(),
+            GebundenerZugang.projektId(zugang),
+            GebundenerZugang.boardId(zugang),
+            runId);
     return PublishOrderView.of(gelesen);
   }
 
@@ -288,15 +291,15 @@ class KanbanPublishOrderController {
       @Parameter(description = "Kennung des Eintrags aus V2.", example = "42") @PathVariable
           long id,
       @Valid @RequestBody PublishOrderStateRequest request) {
-    KanbanPrincipal zugang = principal(authentication);
+    KanbanPrincipal zugang = GebundenerZugang.principal(authentication);
     if (zugang.appZugang()) {
       throw new PublishOrderReportDeniedException();
     }
     String grund = request.reason();
     service.melden(
         zugang.userId(),
-        projektId(zugang),
-        boardId(zugang),
+        GebundenerZugang.projektId(zugang),
+        GebundenerZugang.boardId(zugang),
         id,
         new Meldung(
             Auftragszustand.ausWert(request.state()),
@@ -352,8 +355,10 @@ class KanbanPublishOrderController {
       @Nullable Authentication authentication,
       @Parameter(description = "Kennung des Eintrags aus V2.", example = "42") @PathVariable
           long id) {
-    KanbanPrincipal zugang = appZugang(authentication);
-    service.bestaetigenMitApp(zugang.userId(), projektId(zugang), boardId(zugang), id);
+    KanbanPrincipal zugang =
+        GebundenerZugang.appZugang(authentication, PublishOrderConfirmDeniedException::new);
+    service.bestaetigenMitApp(
+        zugang.userId(), GebundenerZugang.projektId(zugang), GebundenerZugang.boardId(zugang), id);
   }
 
   @Operation(
@@ -420,41 +425,14 @@ class KanbanPublishOrderController {
       @Parameter(description = "Kennung des Eintrags aus V2.", example = "42") @PathVariable
           long id,
       @Valid @RequestBody PhraseConfirmationRequest request) {
-    KanbanPrincipal zugang = appZugang(authentication);
+    KanbanPrincipal zugang =
+        GebundenerZugang.appZugang(authentication, PublishOrderConfirmDeniedException::new);
     service.bestaetigenDurchTippen(
-        zugang.userId(), projektId(zugang), boardId(zugang), id, request.mergeProduction());
-  }
-
-  /** Erlaubt ist genau eine Art Zugang; jede andere, auch eine künftige, bestätigt nicht. */
-  private static KanbanPrincipal appZugang(@Nullable Authentication authentication) {
-    KanbanPrincipal zugang = principal(authentication);
-    if (!zugang.appZugang()) {
-      throw new PublishOrderConfirmDeniedException();
-    }
-    return zugang;
-  }
-
-  private static KanbanPrincipal principal(@Nullable Authentication authentication) {
-    if (authentication != null && authentication.getDetails() instanceof KanbanPrincipal p) {
-      return p;
-    }
-    throw new TokenNotBoundForPublishOrderException();
-  }
-
-  private static long projektId(KanbanPrincipal zugang) {
-    Long projectId = zugang.projectId();
-    if (projectId == null) {
-      throw new TokenNotBoundForPublishOrderException();
-    }
-    return projectId;
-  }
-
-  private static long boardId(KanbanPrincipal zugang) {
-    Long boardId = zugang.boardId();
-    if (boardId == null) {
-      throw new TokenNotBoundForPublishOrderException();
-    }
-    return boardId;
+        zugang.userId(),
+        GebundenerZugang.projektId(zugang),
+        GebundenerZugang.boardId(zugang),
+        id,
+        request.mergeProduction());
   }
 
   /** Die Angaben eines Auftrags (Vertrag V2). */
