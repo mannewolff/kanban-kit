@@ -1,7 +1,7 @@
 import { GRUND_UNBEKANNT, serverBefund } from '../test/befund'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest'
 import { boardsApi } from '../api/boards'
 import { cardsApi, type Card } from '../api/cards'
 import { ApiError } from '../api/client'
@@ -9,7 +9,8 @@ import { dashboardApi, type BoardDashboardKpis, type BoardFlow, type DeliveryVie
 import { epicsApi, type Epic } from '../api/epics'
 import { nightRunsApi, type NightRunItemView, type NightRunModels, type NightRunView } from '../api/nightRuns'
 import { projectsApi } from '../api/projects'
-import { publishOrdersApi, type PublishOrder } from '../api/publishOrders'
+import { publishOrdersApi, type PublishOrder, type StandingConsentState } from '../api/publishOrders'
+import { formatierer } from '../i18n/format'
 import { nightRunUsageApi, type VerbrauchGesamt, type VerbrauchKennzahlen, type VerbrauchZeitraum } from '../api/nightRunUsage'
 import { TabletQuerProvider } from '../lib/tabletQuer'
 import { setzeMedien } from '../test/setup'
@@ -22,7 +23,15 @@ vi.mock('../api/dashboard', () => ({ dashboardApi: { get: vi.fn(), implementatio
 vi.mock('../api/epics', () => ({ epicsApi: { list: vi.fn() } }))
 vi.mock('../api/projects', () => ({ projectsApi: { list: vi.fn() } }))
 vi.mock('../api/nightRuns', () => ({ nightRunsApi: { list: vi.fn(), errorClassCounts: vi.fn(), models: vi.fn() } }))
-vi.mock('../api/publishOrders', () => ({ publishOrdersApi: { listByBoard: vi.fn(), confirm: vi.fn() } }))
+vi.mock('../api/publishOrders', () => ({
+  publishOrdersApi: {
+    listByBoard: vi.fn(),
+    confirm: vi.fn(),
+    getStandingConsent: vi.fn(),
+    giveStandingConsent: vi.fn(),
+    revokeStandingConsent: vi.fn(),
+  },
+}))
 vi.mock('../api/nightRunUsage', async (original) => ({
   ...(await original<typeof import('../api/nightRunUsage')>()),
   nightRunUsageApi: { period: vi.fn(), total: vi.fn(), budget: vi.fn() },
@@ -59,6 +68,9 @@ const m = {
   karteNachNummer: cardsApi.byNumber as ReturnType<typeof vi.fn>,
   veroeffentlichung: publishOrdersApi.listByBoard as ReturnType<typeof vi.fn>,
   bestaetigen: publishOrdersApi.confirm as ReturnType<typeof vi.fn>,
+  zustimmung: publishOrdersApi.getStandingConsent as ReturnType<typeof vi.fn>,
+  zustimmen: publishOrdersApi.giveStandingConsent as ReturnType<typeof vi.fn>,
+  widerrufen: publishOrdersApi.revokeStandingConsent as ReturnType<typeof vi.fn>,
   verbrauch: nightRunUsageApi.period as ReturnType<typeof vi.fn>,
   lebenszeit: nightRunUsageApi.total as ReturnType<typeof vi.fn>,
   budget: nightRunUsageApi.budget as ReturnType<typeof vi.fn>,
@@ -297,6 +309,17 @@ const auftrag = (teil: Partial<PublishOrder> = {}): PublishOrder => ({
   ...teil,
 })
 
+/** Der Stand der dauerhaften Zustimmung (Issue #2485); die Anzeige ist in `DauerhafteZustimmung.test.tsx` geprüft. */
+const zustimmungsStand = (teil: Partial<StandingConsentState> = {}): StandingConsentState => ({
+  approversDefined: true,
+  consent: null,
+  available: true,
+  mayConsent: false,
+  mayRevoke: false,
+  history: [],
+  ...teil,
+})
+
 function renderPage(pfad = '/boards/1/leitstand') {
   return render(
     <TabletQuerProvider>
@@ -336,6 +359,7 @@ beforeEach(() => {
   m.fluss.mockResolvedValue(fluss())
   m.auslieferung.mockResolvedValue(auslieferung())
   m.veroeffentlichung.mockResolvedValue([])
+  m.zustimmung.mockResolvedValue(zustimmungsStand())
 })
 
 describe('LeitstandPage (#979)', () => {
@@ -1023,12 +1047,142 @@ describe('LeitstandPage — Veröffentlichung (Issue #2326)', () => {
 
   it.each([
     ['ohne Einträge', () => m.veroeffentlichung.mockResolvedValue([])],
-    ['bei einem Fehler', () => m.veroeffentlichung.mockRejectedValue(new ApiError(500, 'Kaputt'))],
-  ])('zeigt %s keine Platte und lässt die übrigen stehen', async (_name, stelle) => {
+    ['bei einem Fehler der Aufträge', () => m.veroeffentlichung.mockRejectedValue(new ApiError(500, 'Kaputt'))],
+  ])('zeigt bei fremdem Board %s keine Platte und lässt die übrigen stehen (Issue #2485)', async (_name, stelle) => {
+    m.zustimmung.mockResolvedValue(zustimmungsStand({ available: false }))
     stelle()
     renderPage()
     expect(await screen.findByRole('region', { name: 'Auslieferung' })).toBeInTheDocument()
+    await waitFor(() => expect(m.zustimmung).toHaveBeenCalledWith(1))
+    await waitFor(() => expect(m.veroeffentlichung).toHaveBeenCalledWith(1))
     expect(screen.queryByRole('region', { name: 'Veröffentlichung' })).not.toBeInTheDocument()
+  })
+})
+
+describe('LeitstandPage — dauerhafte Zustimmung in der Platte „Veröffentlichung“ (Issue #2485, Plan #2477 E11, E12)', () => {
+  const platte = () => screen.findByRole('region', { name: 'Veröffentlichung' })
+  const ZUSTIMMUNG_FEHLER = 'Die dauerhafte Zustimmung ließ sich nicht laden.'
+  const AUFTRAEGE_FEHLER = 'Die Veröffentlichungsaufträge ließen sich nicht laden.'
+
+  it('stellt die Platte auch ohne Aufträge auf und zeigt dort die Zustimmung mit dem Knopf zum Zustimmen', async () => {
+    m.zustimmung.mockResolvedValue(zustimmungsStand({ mayConsent: true }))
+    renderPage()
+    const region = await platte()
+    expect(m.zustimmung).toHaveBeenCalledWith(1)
+    const bereich = within(region).getByRole('region', { name: 'Dauerhafte Zustimmung' })
+    expect(bereich).toHaveTextContent('Keine Zustimmung.')
+    expect(within(bereich).getByRole('button', { name: 'Zustimmen' })).toBeInTheDocument()
+    expect(within(region).queryByRole('listitem')).not.toBeInTheDocument()
+    expect(within(region).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('stellt die Platte auch für einen Viewer ohne Aufträge auf, ohne Knöpfe', async () => {
+    m.projekte.mockResolvedValue([{ id: 5, name: 'P5', role: 'VIEWER', createdAt: '2026-10-01T00:00:00Z', strictness: null }])
+    m.laeufe.mockRejectedValue(new ApiError(403, 'Forbidden'))
+    m.zustimmung.mockResolvedValue(
+      zustimmungsStand({ consent: { userId: 5, name: 'Erika Muster', at: '2026-12-20T09:15:00Z', access: 'SESSION', eligible: true } }),
+    )
+    renderPage()
+    const bereich = within(await platte()).getByRole('region', { name: 'Dauerhafte Zustimmung' })
+    expect(bereich).toHaveTextContent(`Zugestimmt von Erika Muster am ${formatierer('de').datumUhrzeit('2026-12-20T09:15:00Z')} im Browser.`)
+    expect(bereich).toHaveTextContent('Die Zustimmung zählt.')
+    expect(within(bereich).queryByRole('button', { name: /Zustimmen|Widerrufen/ })).not.toBeInTheDocument()
+  })
+
+  it('zeigt bei fremdem Board mit Aufträgen die Platte wie bisher, ohne Zustimmung', async () => {
+    m.veroeffentlichung.mockResolvedValue([auftrag()])
+    m.zustimmung.mockResolvedValue(zustimmungsStand({ available: false, mayConsent: true }))
+    renderPage()
+    const region = await platte()
+    await waitFor(() => expect(within(region).getByRole('listitem')).toBeInTheDocument())
+    await waitFor(() => expect(m.zustimmung).toHaveBeenCalled())
+    expect(within(region).queryByRole('region', { name: 'Dauerhafte Zustimmung' })).not.toBeInTheDocument()
+    expect(within(region).queryByRole('button', { name: 'Zustimmen' })).not.toBeInTheDocument()
+  })
+
+  it('zeigt Aufträge und Zustimmung zusammen in einer Platte', async () => {
+    m.veroeffentlichung.mockResolvedValue([auftrag()])
+    renderPage()
+    const region = await platte()
+    expect(await within(region).findByRole('region', { name: 'Dauerhafte Zustimmung' })).toBeInTheDocument()
+    expect(within(region).getByRole('listitem')).toHaveTextContent('lauf-a')
+    expect(screen.getAllByRole('region', { name: 'Veröffentlichung' })).toHaveLength(1)
+  })
+
+  it.each([
+    ['ohne Aufträge', () => m.veroeffentlichung.mockResolvedValue([])],
+    ['mit Aufträgen', () => m.veroeffentlichung.mockResolvedValue([auftrag()])],
+  ])('stellt die Platte %s mit der Meldung auf, wenn sich die Zustimmung nicht laden lässt', async (_name, stelle) => {
+    stelle()
+    m.zustimmung.mockRejectedValue(new ApiError(500, 'Kaputt'))
+    renderPage()
+    const region = await platte()
+    expect(within(region).getByRole('alert')).toHaveTextContent(ZUSTIMMUNG_FEHLER)
+    expect(within(region).queryByRole('region', { name: 'Dauerhafte Zustimmung' })).not.toBeInTheDocument()
+  })
+
+  it('nennt den Fehler der Aufträge an ihrer Stelle und zeigt die Zustimmung weiter', async () => {
+    m.veroeffentlichung.mockRejectedValue(new ApiError(500, 'Kaputt'))
+    renderPage()
+    const region = await platte()
+    expect(await within(region).findByRole('alert')).toHaveTextContent(AUFTRAEGE_FEHLER)
+    expect(within(region).getByRole('region', { name: 'Dauerhafte Zustimmung' })).toHaveTextContent('Keine Zustimmung.')
+  })
+
+  it('nennt beide Fehler, wenn sich weder Zustimmung noch Aufträge laden lassen', async () => {
+    m.veroeffentlichung.mockRejectedValue(new ApiError(500, 'Kaputt'))
+    m.zustimmung.mockRejectedValue(new Error('Netz'))
+    renderPage()
+    const region = await platte()
+    await waitFor(() => expect(within(region).getAllByRole('alert')).toHaveLength(2))
+    const meldungen = within(region).getAllByRole('alert').map((meldung) => meldung.textContent)
+    expect(meldungen).toEqual([AUFTRAEGE_FEHLER, ZUSTIMMUNG_FEHLER])
+  })
+
+  test('Szenario: Eine berechtigte Person stimmt auf Dauer zu', async () => {
+    const gegeben = zustimmungsStand({
+      consent: { userId: 3, name: 'Manne', at: '2026-12-26T10:00:00Z', access: 'SESSION', eligible: true },
+      mayRevoke: true,
+      history: [{ userId: 3, name: 'Manne', at: '2026-12-26T10:00:00Z', access: 'SESSION', end: null }],
+    })
+    m.zustimmung.mockResolvedValueOnce(zustimmungsStand({ mayConsent: true })).mockResolvedValue(gegeben)
+    m.zustimmen.mockResolvedValue(gegeben)
+    renderPage()
+    const region = await platte()
+    fireEvent.click(await within(region).findByRole('button', { name: 'Zustimmen' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Auf Dauer zustimmen' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const bereich = within(region).getByRole('region', { name: 'Dauerhafte Zustimmung' })
+    await waitFor(() =>
+      expect(bereich).toHaveTextContent(`Zugestimmt von Manne am ${formatierer('de').datumUhrzeit('2026-12-26T10:00:00Z')} im Browser.`),
+    )
+    expect(bereich).toHaveTextContent('Die Zustimmung zählt.')
+    expect(m.zustimmen).toHaveBeenCalledWith(1)
+    expect(m.zustimmung).toHaveBeenCalledTimes(2)
+    expect(within(bereich).getByRole('button', { name: 'Widerrufen' })).toBeInTheDocument()
+  })
+
+  it('lädt die Zustimmung nach dem Widerrufen neu', async () => {
+    m.zustimmung
+      .mockResolvedValueOnce(
+        zustimmungsStand({
+          consent: { userId: 3, name: 'Manne', at: '2026-12-26T10:00:00Z', access: 'APP', eligible: true },
+          mayRevoke: true,
+        }),
+      )
+      .mockResolvedValue(zustimmungsStand({ mayConsent: true }))
+    m.widerrufen.mockResolvedValue(undefined)
+    renderPage()
+    const region = await platte()
+    fireEvent.click(await within(region).findByRole('button', { name: 'Widerrufen' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Zustimmung widerrufen' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const bereich = within(region).getByRole('region', { name: 'Dauerhafte Zustimmung' })
+    await waitFor(() => expect(bereich).toHaveTextContent('Keine Zustimmung.'))
+    expect(m.widerrufen).toHaveBeenCalledWith(1)
+    expect(m.zustimmung).toHaveBeenCalledTimes(2)
+    // Die Aufträge lädt das nicht mit.
+    expect(m.veroeffentlichung).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -1,7 +1,7 @@
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { apiErrorMessage } from '../../api/client'
 import { publishOrdersApi, type PublishOrder, type PublishOrderConfirmation, type PublishOrderState } from '../../api/publishOrders'
 import { formatierer } from '../../i18n/format'
@@ -35,19 +35,29 @@ function verfallen(expiresAt: string, jetzt: number): boolean {
 /**
  * Die Platte „Veröffentlichung“ (Issue #2326, Plan #2310 E12, E14): die jüngsten
  * Veröffentlichungsaufträge mit Stand, Grund und Bestätigung und dem Knopf zum Bestätigen. Sie steht
- * im Board-Leitstand und, mit Projekt und Board je Eintrag, oben auf der mobilen Läufe-Seite. Ohne
- * Einträge steht keine Platte. Ob eine Bestätigung zählt, sagt der Server.
+ * im Board-Leitstand und, mit Projekt und Board je Eintrag, oben auf der mobilen Läufe-Seite. Ob eine
+ * Bestätigung zählt, sagt der Server.
+ *
+ * <p>Im Board-Leitstand trägt sie unter den Einträgen die dauerhafte Zustimmung (Issue #2485, Plan
+ * #2477 E11); mit ihr steht die Platte auch ohne Einträge. Ohne Zustimmung — auf der mobilen Seite
+ * und bei einem fremden Board — steht ohne Einträge keine Platte.
  */
 export function VeroeffentlichungPlatte({
   auftraege,
   neuLaden,
   mitOrt = false,
+  zustimmung,
+  auftraegeFehler = false,
 }: Readonly<{
   auftraege: readonly PublishOrder[]
   /** Holt die Einträge neu; läuft nach jedem Klick, auch nach einem abgewiesenen. */
   neuLaden: () => Promise<void>
   /** Nennt je Eintrag Projekt und Board — dort, wo die Einträge aus mehreren Projekten kommen. */
   mitOrt?: boolean
+  /** Der Baustein der dauerhaften Zustimmung oder die Meldung, dass sie sich nicht laden ließ. */
+  zustimmung?: ReactNode
+  /** Ob sich die Einträge nicht laden ließen; dann steht an ihrer Stelle die Meldung (E12). */
+  auftraegeFehler?: boolean
 }>) {
   const t = useT().LEITSTAND_VEROEFFENTLICHUNG
   const jetzt = useJetzt(TAKT_MS)
@@ -73,28 +83,38 @@ export function VeroeffentlichungPlatte({
     setLaeuft(false)
   }
 
-  if (auftraege.length === 0) {
+  if (auftraege.length === 0 && zustimmung === undefined) {
     return null
   }
   return (
     <Platte titel={t.TITEL}>
       {fehler && <Alert severity="error">{fehler}</Alert>}
-      {/* Spalten nach dem Platz der Platte, nicht des Fensters: Der mobile Rahmen bleibt auch dort schmal. */}
-      <Box
-        component="ul"
-        sx={{ listStyle: 'none', m: 0, mt: '-1px', p: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(min(100%,340px),1fr))' }}
-      >
-        {auftraege.map((auftrag) => (
-          <Eintrag
-            key={auftrag.id}
-            auftrag={auftrag}
-            verfallszeitVorbei={verfallen(auftrag.expiresAt, jetzt)}
-            mitOrt={mitOrt}
-            gesperrt={laeuft}
-            onBestaetigen={() => void bestaetigen(auftrag.id)}
-          />
-        ))}
-      </Box>
+      {auftraegeFehler ? (
+        <Box sx={{ px: '16px', py: '14px' }}>
+          <Alert severity="error">{t.LADEN_FEHLER}</Alert>
+        </Box>
+      ) : (
+        auftraege.length > 0 && (
+          // Spalten nach dem Platz der Platte, nicht des Fensters: Der mobile Rahmen bleibt auch dort schmal.
+          <Box
+            component="ul"
+            sx={{ listStyle: 'none', m: 0, mt: '-1px', p: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(min(100%,340px),1fr))' }}
+          >
+            {auftraege.map((auftrag) => (
+              <Eintrag
+                key={auftrag.id}
+                auftrag={auftrag}
+                verfallszeitVorbei={verfallen(auftrag.expiresAt, jetzt)}
+                mitOrt={mitOrt}
+                gesperrt={laeuft}
+                onBestaetigen={() => void bestaetigen(auftrag.id)}
+              />
+            ))}
+          </Box>
+        )
+      )}
+      {/* Wie bei der Liste: Steht nichts davor, deckt die Kopfzeile den oberen Rand ab; sonst fällt er in den Innenabstand davor. */}
+      {zustimmung !== undefined && <Box sx={{ mt: '-1px' }}>{zustimmung}</Box>}
     </Platte>
   )
 }

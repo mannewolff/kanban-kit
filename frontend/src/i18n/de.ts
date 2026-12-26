@@ -1038,6 +1038,7 @@ export const de = {
     BESTAETIGEN_ARIA: (stand: string, lauf: string) => `Bestätigen: Stand ${stand}, Lauf ${lauf}`,
     BESTAETIGEN_FEHLER: 'Der Auftrag ließ sich nicht bestätigen.',
     NEU_LADEN_FEHLER: 'Der Auftrag ist bestätigt, aber die Anzeige ließ sich nicht neu laden. Bitte lade die Seite neu.',
+    LADEN_FEHLER: 'Die Veröffentlichungsaufträge ließen sich nicht laden.',
   },
 
   /** Die dauerhafte Zustimmung im Leitstand der Tafel (Issue #2484, Plan #2477 E11 bis E14, E16). */
@@ -1065,6 +1066,7 @@ export const de = {
     ZUSTIMMEN_FEHLER: 'Die Zustimmung ließ sich nicht geben.',
     WIDERRUFEN_FEHLER: 'Die Zustimmung ließ sich nicht widerrufen.',
     NEU_LADEN_FEHLER: 'Die Änderung ist gespeichert, aber die Anzeige ließ sich nicht neu laden. Bitte lade die Seite neu.',
+    LADEN_FEHLER: 'Die dauerhafte Zustimmung ließ sich nicht laden.',
     VERLAUF: 'Verlauf',
     VERLAUF_ZEIGEN: (anzahl: number) => `Verlauf zeigen (${anzahl})`,
     VERLAUF_VERBERGEN: 'Verlauf verbergen',

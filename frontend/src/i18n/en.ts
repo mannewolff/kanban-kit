@@ -973,6 +973,7 @@ export const en: Woerterbuch = {
     BESTAETIGEN_ARIA: (stand, lauf) => `Confirm: commit ${stand}, run ${lauf}`,
     BESTAETIGEN_FEHLER: 'The order could not be confirmed.',
     NEU_LADEN_FEHLER: 'The order is confirmed, but the display could not be refreshed. Please reload the page.',
+    LADEN_FEHLER: 'The publishing orders could not be loaded.',
   },
 
   LEITSTAND_ZUSTIMMUNG: {
@@ -999,6 +1000,7 @@ export const en: Woerterbuch = {
     ZUSTIMMEN_FEHLER: 'The consent could not be given.',
     WIDERRUFEN_FEHLER: 'The consent could not be revoked.',
     NEU_LADEN_FEHLER: 'The change is saved, but the display could not be refreshed. Please reload the page.',
+    LADEN_FEHLER: 'The standing consent could not be loaded.',
     VERLAUF: 'History',
     VERLAUF_ZEIGEN: (anzahl) => `Show history (${anzahl})`,
     VERLAUF_VERBERGEN: 'Hide history',

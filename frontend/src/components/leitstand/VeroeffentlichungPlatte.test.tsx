@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
@@ -49,9 +50,18 @@ const bestaetigung = (teil: Partial<NonNullable<PublishOrder['confirmation']>> =
 
 const neuLaden = vi.fn<() => Promise<void>>()
 
-function platte(auftraege: PublishOrder[], opts: { mitOrt?: boolean; sprache?: 'de' | 'en' } = {}) {
+function platte(
+  auftraege: PublishOrder[],
+  opts: { mitOrt?: boolean; sprache?: 'de' | 'en'; zustimmung?: ReactNode; auftraegeFehler?: boolean } = {},
+) {
   return renderMitSprache(
-    <VeroeffentlichungPlatte auftraege={auftraege} neuLaden={neuLaden} mitOrt={opts.mitOrt} />,
+    <VeroeffentlichungPlatte
+      auftraege={auftraege}
+      neuLaden={neuLaden}
+      mitOrt={opts.mitOrt}
+      zustimmung={opts.zustimmung}
+      auftraegeFehler={opts.auftraegeFehler}
+    />,
     opts.sprache,
   )
 }
@@ -70,8 +80,13 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('VeroeffentlichungPlatte — Angaben (Issue #2326)', () => {
-  it('zeigt ohne Einträge keine Platte', () => {
+  it('zeigt ohne übergebene Zustimmung und ohne Einträge keine Platte', () => {
     platte([])
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
+  })
+
+  it('zeigt ohne Zustimmung auch bei einem Ladefehler der Aufträge keine Platte', () => {
+    platte([], { auftraegeFehler: true })
     expect(screen.queryByRole('region')).not.toBeInTheDocument()
   })
 
@@ -288,5 +303,37 @@ describe('VeroeffentlichungPlatte — Bestätigen (Issue #2326)', () => {
     auth.vorschau = { name: 'XY' }
     platte([auftrag()])
     expect(screen.getByRole('button')).toBeDisabled()
+  })
+})
+
+describe('VeroeffentlichungPlatte — dauerhafte Zustimmung (Issue #2485, Plan #2477 E11, E12)', () => {
+  const baustein = <p>Baustein der Zustimmung</p>
+
+  it('steht mit übergebener Zustimmung auch ohne Einträge und zeigt sie', () => {
+    platte([], { zustimmung: baustein })
+    const region = screen.getByRole('region', { name: 'Veröffentlichung' })
+    expect(within(region).getByText('Baustein der Zustimmung')).toBeInTheDocument()
+    expect(within(region).queryByRole('listitem')).not.toBeInTheDocument()
+    expect(within(region).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('stellt die Zustimmung unter die Einträge', () => {
+    platte([auftrag()], { zustimmung: baustein })
+    const eintrag = screen.getByRole('listitem')
+    const text = screen.getByText('Baustein der Zustimmung')
+    expect(eintrag.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('nennt an Stelle der Einträge, dass sie sich nicht laden ließen, und zeigt die Zustimmung weiter', () => {
+    platte([], { zustimmung: baustein, auftraegeFehler: true })
+    const region = screen.getByRole('region', { name: 'Veröffentlichung' })
+    expect(within(region).getByRole('alert')).toHaveTextContent('Die Veröffentlichungsaufträge ließen sich nicht laden.')
+    expect(within(region).getByText('Baustein der Zustimmung')).toBeInTheDocument()
+    expect(within(region).queryByRole('list')).not.toBeInTheDocument()
+  })
+
+  it('nennt den Ladefehler auf Englisch', () => {
+    platte([], { zustimmung: baustein, auftraegeFehler: true, sprache: 'en' })
+    expect(screen.getByRole('alert')).toHaveTextContent('The publishing orders could not be loaded.')
   })
 })

@@ -2,16 +2,18 @@ import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import ButtonBase from '@mui/material/ButtonBase'
 import Typography from '@mui/material/Typography'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 import { cardsApi, type CardByNumber } from '../api/cards'
 import { ApiError } from '../api/client'
 import { type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
 import { type Epic } from '../api/epics'
 import { type NightRunItemView, type NightRunModels, type NightRunView } from '../api/nightRuns'
+import { type PublishOrder, type StandingConsentState } from '../api/publishOrders'
 import { CardDetailModal } from '../components/CardDetailModal'
 import { Erklaerung } from '../components/Erklaerung'
 import { AuslieferungPlatte } from '../components/leitstand/AuslieferungPlatte'
+import { DauerhafteZustimmung } from '../components/leitstand/DauerhafteZustimmung'
 import { FestgefahrenAngaben } from '../components/leitstand/FestgefahrenAngaben'
 import { GleichzeitigkeitMarken } from '../components/leitstand/GleichzeitigkeitMarken'
 import { FlussPlatte } from '../components/leitstand/FlussPlatte'
@@ -125,7 +127,7 @@ export function LeitstandPage() {
     return <Alert severity="error">{t.UNGUELTIGE_ID}</Alert>
   }
 
-  const { board, kpis, fluss, auslieferung, veroeffentlichung, veroeffentlichungNeuLaden, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe } = daten
+  const { boardId: boardNummer, board, kpis, fluss, auslieferung, veroeffentlichung, veroeffentlichungNeuLaden, zustimmung, zustimmungNeuLaden, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe } = daten
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -143,8 +145,14 @@ export function LeitstandPage() {
 
       {/* Ganz oben: Eine wartende Genehmigung muss man ohne Scrollen sehen (Issue #2448); die
           Kennzahlen rücken bei vielen Einträgen dafür nach unten. */}
-      {veroeffentlichung.art === 'da' && (
-        <VeroeffentlichungPlatte auftraege={veroeffentlichung.wert} neuLaden={veroeffentlichungNeuLaden} />
+      {boardNummer !== null && (
+        <VeroeffentlichungBereich
+          boardId={boardNummer}
+          auftraege={veroeffentlichung}
+          auftraegeNeuLaden={veroeffentlichungNeuLaden}
+          zustimmung={zustimmung}
+          zustimmungNeuLaden={zustimmungNeuLaden}
+        />
       )}
 
       {laeufeVerborgen && <VorschauVerborgenHinweis />}
@@ -175,6 +183,50 @@ export function LeitstandPage() {
         <CardDetailModal card={detail.card} canEdit={false} projectId={detail.projectId} onClose={() => setDetail(null)} />
       )}
     </Box>
+  )
+}
+
+/**
+ * Die Platte „Veröffentlichung“ mit der dauerhaften Zustimmung (Issue #2485, Plan #2477 E11, E12).
+ * Mit geladener Zustimmung eines eigenen Boards steht sie immer, auch ohne Aufträge. Bei fremdem
+ * Board (`available` falsch) bleibt sie wie bisher: nur mit Aufträgen und ohne Zustimmung. Lässt
+ * sich die Zustimmung nicht laden, steht die Platte mit der Meldung an ihrer Stelle, auch bei fremdem
+ * Board — dann ist nicht bekannt, wo die Tafel liegt, und eine fehlende Anzeige darf nicht wie „keine
+ * Zustimmung“ aussehen. Solange die Zustimmung lädt, bleibt die Platte wie bisher.
+ */
+function VeroeffentlichungBereich({
+  boardId,
+  auftraege,
+  auftraegeNeuLaden,
+  zustimmung,
+  zustimmungNeuLaden,
+}: Readonly<{
+  boardId: number
+  auftraege: Laden<PublishOrder[]>
+  auftraegeNeuLaden: () => Promise<void>
+  zustimmung: Laden<StandingConsentState>
+  zustimmungNeuLaden: () => Promise<void>
+}>) {
+  const t = useT().LEITSTAND_ZUSTIMMUNG
+  let teil: ReactNode
+  if (zustimmung.art === 'da') {
+    teil = zustimmung.wert.available ? (
+      <DauerhafteZustimmung boardId={boardId} stand={zustimmung.wert} neuLaden={zustimmungNeuLaden} />
+    ) : undefined
+  } else if (zustimmung.art !== 'laedt') {
+    teil = (
+      <Box sx={{ px: '16px', py: '14px', borderTop: 1, borderColor: RAND }}>
+        <Alert severity="error">{t.LADEN_FEHLER}</Alert>
+      </Box>
+    )
+  }
+  return (
+    <VeroeffentlichungPlatte
+      auftraege={auftraege.art === 'da' ? auftraege.wert : []}
+      neuLaden={auftraegeNeuLaden}
+      zustimmung={teil}
+      auftraegeFehler={auftraege.art !== 'da' && auftraege.art !== 'laedt'}
+    />
   )
 }
 
