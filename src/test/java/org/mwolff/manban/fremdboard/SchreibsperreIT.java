@@ -246,6 +246,10 @@ class SchreibsperreIT extends AbstractIntegrationTest {
             Map.entry("attachment", anhang),
             Map.entry("publishOrder", auftrag),
             Map.entry("user", userId));
+    // Die dauerhafte Zustimmung (Issue #2481): Zustimmen kann nur, wer auf der Liste steht; erst
+    // danach kommt die Sperre des fremden Boards an die Reihe.
+    schreibe(
+        post("/api/projects/" + projekt + "/publish-approvers"), "{\"userId\":" + userId + "}");
     verbindeMitFremdemBoard(projekt, board);
   }
 
@@ -268,7 +272,9 @@ class SchreibsperreIT extends AbstractIntegrationTest {
             "POST /api/kanban/publish-orders",
             "POST /api/kanban/publish-orders/{id}/state",
             "POST /api/kanban/publish-orders/{id}/confirmation",
-            "POST /api/kanban/publish-orders/{id}/phrase-confirmation");
+            "POST /api/kanban/publish-orders/{id}/phrase-confirmation",
+            "POST /api/boards/{boardId}/publish-standing-consent",
+            "DELETE /api/boards/{boardId}/publish-standing-consent");
     assertThat(ungesperrt(gepruefte)).isEmpty();
   }
 

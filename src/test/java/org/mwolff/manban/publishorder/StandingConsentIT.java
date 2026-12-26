@@ -1,0 +1,443 @@
+package org.mwolff.manban.publishorder;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.Cookie;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mwolff.manban.AbstractIntegrationTest;
+import org.mwolff.manban.TestAnmeldung;
+import org.mwolff.manban.auth.domain.PlatformRole;
+import org.mwolff.manban.project.application.FremdesBoardException;
+import org.mwolff.manban.project.application.ProjectMembershipRepository;
+import org.mwolff.manban.project.domain.ProjectMembership;
+import org.mwolff.manban.project.domain.ProjectRole;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+/**
+ * Die dauerhafte Zustimmung über den Browser (Issue #2481, Plan #2477 E5 bis E7, E10, E13, E16;
+ * fachlich #2476 Kriterien 1, 3 bis 8): zustimmen, widerrufen und lesen mit Anmeldung. Die Fälle
+ * über die Zugänge von Kit und Desktop-App trägt das Paket dieser Aufrufe.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
+@AutoConfigureMockMvc
+class StandingConsentIT extends AbstractIntegrationTest {
+
+  private static final String JSON = "application/json";
+  private static final String TOKEN_HEADER = "X-Kanban-Token";
+  private static final String HISTORY = "history";
+  private static final String CONSENT = "consent";
+  private static final String USER_ID = "userId";
+
+  @Autowired private MockMvc mvc;
+  @Autowired private ObjectMapper json;
+  @Autowired private TestAnmeldung anmeldung;
+  @Autowired private ProjectMembershipRepository memberships;
+  @Autowired private JdbcTemplate jdbc;
+
+  /** Ein Projekt mit Board und je einer Person jeder Rolle. */
+  private record Welt(
+      long projekt,
+      long board,
+      Cookie owner,
+      long ownerId,
+      Cookie admin,
+      long adminId,
+      Cookie member,
+      long memberId,
+      Cookie viewer,
+      Cookie kunde,
+      long kundeId) {}
+
+  // --- Szenarien -------------------------------------------------------------
+
+  @Test
+  @DisplayName("Szenario: Eine Person ohne Freigaberecht will zustimmen")
+  void einePersonOhneFreigaberechtWillZustimmen() throws Exception {
+    // Angenommen für eine Tafel besteht keine Zustimmung
+    Welt welt = welt("ohne-recht-zustimmen");
+    // Und eine Person ist Mitglied des Projekts und steht nicht auf der Liste
+    aufDieListe(welt, welt.kundeId());
+
+    // Wenn sie versucht, auf Dauer zuzustimmen
+    int code = antwortcode(zustimmen(welt.board()).cookie(welt.member()));
+
+    // Dann weist die Tafel den Versuch ab
+    assertThat(code).isEqualTo(403);
+    // Und es besteht weiter keine Zustimmung
+    JsonNode stand = lesen(welt.board(), welt.owner());
+    assertThat(stand.get(CONSENT).isNull()).isTrue();
+    assertThat(stand.get(HISTORY)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Szenario: Eine Person ohne Freigaberecht will widerrufen")
+  void einePersonOhneFreigaberechtWillWiderrufen() throws Exception {
+    // Angenommen für eine Tafel besteht eine Zustimmung von Manne
+    Welt welt = welt("ohne-recht-widerrufen");
+    aufDieListe(welt, welt.kundeId());
+    erfolgreich(zustimmen(welt.board()).cookie(welt.kunde()));
+    // Und ein Mitglied steht nicht auf der Liste und ist weder Owner noch Admin
+
+    // Wenn es die Zustimmung widerrufen will, ebenso der Plattform-Admin ohne eigene Rolle
+    int mitglied = antwortcode(widerrufen(welt.board()).cookie(welt.member()));
+    int plattformAdmin = antwortcode(widerrufen(welt.board()).cookie(plattformAdmin()));
+
+    // Dann weist die Tafel den Versuch ab
+    assertThat(mitglied).isEqualTo(403);
+    assertThat(plattformAdmin).isEqualTo(403);
+    // Und die Zustimmung besteht weiter
+    JsonNode stand = lesen(welt.board(), welt.owner());
+    assertThat(stand.get(CONSENT).get(USER_ID).asLong()).isEqualTo(welt.kundeId());
+    assertThat(stand.get(CONSENT).get("eligible").asBoolean()).isTrue();
+    assertThat(stand.get(HISTORY))
+        .singleElement()
+        .satisfies(e -> assertThat(e.get("end").isNull()).isTrue());
+  }
+
+  // --- Zustimmen, widerrufen, lesen ------------------------------------------
+
+  @Test
+  @DisplayName("Eine Person auf der Liste stimmt zu und widerruft; der Viewer liest den Verlauf")
+  void einePersonAufDerListeStimmtZuUndWiderruft() throws Exception {
+    // Given
+    Welt welt = welt("zustimmen");
+    aufDieListe(welt, welt.memberId());
+
+    // When: zustimmen
+    JsonNode nachZustimmen =
+        inhalt(
+            mvc.perform(zustimmen(welt.board()).cookie(welt.member()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.consent.userId").value(welt.memberId()))
+                .andExpect(jsonPath("$.consent.access").value("SESSION"))
+                .andExpect(jsonPath("$.consent.eligible").value(true)));
+
+    // Then: Der Viewer sieht Name, Zeitpunkt und Weg.
+    assertThat(nachZustimmen.get(HISTORY)).hasSize(1);
+    JsonNode imViewer = lesen(welt.board(), welt.viewer());
+    JsonNode consent = imViewer.get(CONSENT);
+    assertThat(consent.get("name").asText()).isNotBlank();
+    assertThat(Instant.parse(consent.get("at").asText())).isBeforeOrEqualTo(Instant.now());
+    assertThat(consent.get("access").asText()).isEqualTo("SESSION");
+    assertThat(imViewer.get("mayConsent").asBoolean()).isFalse();
+    assertThat(imViewer.get("mayRevoke").asBoolean()).isFalse();
+    assertThat(imViewer.get("approversDefined").asBoolean()).isTrue();
+    assertThat(imViewer.get("available").asBoolean()).isTrue();
+
+    // When: widerrufen
+    mvc.perform(widerrufen(welt.board()).cookie(welt.member())).andExpect(status().isNoContent());
+
+    // Then
+    JsonNode nachWiderruf = lesen(welt.board(), welt.viewer());
+    assertThat(nachWiderruf.get(CONSENT).isNull()).isTrue();
+    JsonNode ende = nachWiderruf.get(HISTORY).get(0).get("end");
+    assertThat(ende.get(USER_ID).asLong()).isEqualTo(welt.memberId());
+    assertThat(ende.get("access").asText()).isEqualTo("SESSION");
+    assertThat(ende.get("reason").asText()).isEqualTo("revoked");
+    assertThat(ende.get("at").isNull()).isFalse();
+  }
+
+  @Test
+  @DisplayName("Ein Owner ohne Listeneintrag widerruft; der Verlauf nennt beide Personen")
+  void einOwnerOhneListeneintragWiderruft() throws Exception {
+    // Given
+    Welt welt = welt("owner-widerruft");
+    aufDieListe(welt, welt.memberId());
+    erfolgreich(zustimmen(welt.board()).cookie(welt.member()));
+    assertThat(lesen(welt.board(), welt.owner()).get("mayRevoke").asBoolean()).isTrue();
+
+    // When
+    mvc.perform(widerrufen(welt.board()).cookie(welt.owner())).andExpect(status().isNoContent());
+
+    // Then
+    JsonNode eintrag = lesen(welt.board(), welt.kunde()).get(HISTORY).get(0);
+    assertThat(eintrag.get(USER_ID).asLong()).isEqualTo(welt.memberId());
+    assertThat(eintrag.get("at").isNull()).isFalse();
+    assertThat(eintrag.get("end").get(USER_ID).asLong()).isEqualTo(welt.ownerId());
+    assertThat(eintrag.get("end").get("at").isNull()).isFalse();
+  }
+
+  @Test
+  @DisplayName("Owner, Mitglied, Viewer, Kunde und Plattform-Admin lesen die Zustimmung")
+  void alleImProjektLesenDieZustimmung() throws Exception {
+    // Given
+    Welt welt = welt("lesen");
+    aufDieListe(welt, welt.adminId());
+    erfolgreich(zustimmen(welt.board()).cookie(welt.admin()));
+
+    // When / Then
+    for (Cookie wer :
+        List.of(welt.owner(), welt.member(), welt.viewer(), welt.kunde(), plattformAdmin())) {
+      assertThat(lesen(welt.board(), wer).get(CONSENT).get(USER_ID).asLong())
+          .isEqualTo(welt.adminId());
+    }
+    assertThat(lesen(welt.board(), welt.admin()).get("mayConsent").asBoolean()).isTrue();
+    assertThat(lesen(welt.board(), welt.member()).get("mayConsent").asBoolean()).isFalse();
+  }
+
+  @Test
+  @DisplayName("Zweites Zustimmen und Widerruf ohne offene Zustimmung ändern den Verlauf nicht")
+  void zweitesZustimmenUndLeererWiderrufAendernNichts() throws Exception {
+    // Given
+    Welt welt = welt("zweimal");
+    aufDieListe(welt, welt.memberId());
+    aufDieListe(welt, welt.adminId());
+    // Ein Widerruf ohne offene Zustimmung: 204, nichts im Verlauf.
+    mvc.perform(widerrufen(welt.board()).cookie(welt.owner())).andExpect(status().isNoContent());
+    assertThat(lesen(welt.board(), welt.owner()).get(HISTORY)).isEmpty();
+    erfolgreich(zustimmen(welt.board()).cookie(welt.member()));
+
+    // When: Eine zweite Person auf der Liste stimmt zu.
+    JsonNode antwort =
+        inhalt(
+            mvc.perform(zustimmen(welt.board()).cookie(welt.admin())).andExpect(status().isOk()));
+
+    // Then: Die bestehende Zustimmung bleibt und wird genannt.
+    assertThat(antwort.get(CONSENT).get(USER_ID).asLong()).isEqualTo(welt.memberId());
+    assertThat(antwort.get(HISTORY)).hasSize(1);
+
+    // When: widerrufen und noch einmal widerrufen
+    mvc.perform(widerrufen(welt.board()).cookie(welt.admin())).andExpect(status().isNoContent());
+    mvc.perform(widerrufen(welt.board()).cookie(welt.admin())).andExpect(status().isNoContent());
+
+    // Then: Der zweite Widerruf schreibt nichts.
+    JsonNode verlauf = lesen(welt.board(), welt.owner()).get(HISTORY);
+    assertThat(verlauf).hasSize(1);
+    assertThat(verlauf.get(0).get("end").get(USER_ID).asLong()).isEqualTo(welt.adminId());
+  }
+
+  @Test
+  @DisplayName("Wer nicht Mitglied ist, bekommt an allen drei Aufrufen 404")
+  void nichtmitgliedBekommt404() throws Exception {
+    Welt welt = welt("fremd");
+    aufDieListe(welt, welt.memberId());
+    erfolgreich(zustimmen(welt.board()).cookie(welt.member()));
+    Cookie fremd = anmeldung.anmelden("zustimmung-fremd-x@example.com", PlatformRole.USER);
+
+    for (MockHttpServletRequestBuilder anfrage :
+        List.of(get(pfad(welt.board())), zustimmen(welt.board()), widerrufen(welt.board()))) {
+      assertThat(antwortcode(anfrage.cookie(fremd))).isEqualTo(404);
+    }
+    assertThat(lesen(welt.board(), welt.owner()).get(CONSENT).isNull()).isFalse();
+  }
+
+  @Test
+  @DisplayName("Fremdes Board: nicht verfügbar, Zustimmen und Widerrufen 409")
+  void fremdesBoard() throws Exception {
+    // Given
+    Welt welt = welt("fremdboard");
+    aufDieListe(welt, welt.memberId());
+    verbindeMitFremdemBoard(welt.projekt(), welt.board());
+
+    // When / Then
+    JsonNode stand = lesen(welt.board(), welt.member());
+    assertThat(stand.get("available").asBoolean()).isFalse();
+    assertThat(stand.get("mayConsent").asBoolean()).isFalse();
+    assertThat(stand.get("mayRevoke").asBoolean()).isFalse();
+    for (MockHttpServletRequestBuilder anfrage :
+        List.of(zustimmen(welt.board()), widerrufen(welt.board()))) {
+      mvc.perform(anfrage.cookie(welt.member()))
+          .andExpect(status().isConflict())
+          .andExpect(jsonPath("$.type").value(FremdesBoardException.PROBLEM_TYP));
+    }
+    assertThat(lesen(welt.board(), welt.owner()).get(HISTORY)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Archivierte Tafel: 404 beim Schreiben, nach dem Wiederherstellen neu zustimmen")
+  void archivierteTafel() throws Exception {
+    // Given
+    Welt welt = welt("archiv");
+    aufDieListe(welt, welt.memberId());
+    erfolgreich(zustimmen(welt.board()).cookie(welt.member()));
+    erfolgreich(delete("/api/boards/" + welt.board()).cookie(welt.owner()));
+
+    // When / Then: Zustimmen und Widerrufen finden die Tafel nicht.
+    for (MockHttpServletRequestBuilder anfrage :
+        List.of(zustimmen(welt.board()), widerrufen(welt.board()))) {
+      assertThat(antwortcode(anfrage.cookie(welt.member()))).isEqualTo(404);
+    }
+
+    // When: wiederherstellen und neu zustimmen
+    erfolgreich(post("/api/boards/" + welt.board() + "/restore").cookie(welt.owner()));
+    // Die beendete Zustimmung steht weiter als Stand (E9), zählt aber nicht mehr (E16).
+    assertThat(lesen(welt.board(), welt.member()).get(CONSENT).get("eligible").asBoolean())
+        .isFalse();
+    JsonNode antwort =
+        inhalt(
+            mvc.perform(zustimmen(welt.board()).cookie(welt.member())).andExpect(status().isOk()));
+
+    // Then: Die alte Zustimmung endete mit dem Archivieren, die neue zählt.
+    assertThat(antwort.get(CONSENT).get("eligible").asBoolean()).isTrue();
+    JsonNode verlauf = antwort.get(HISTORY);
+    assertThat(verlauf).hasSize(2);
+    assertThat(verlauf.get(0).get("end").isNull()).isTrue();
+    assertThat(verlauf.get(1).get("end").get("reason").asText()).isEqualTo("board-archived");
+  }
+
+  @Test
+  @DisplayName("Ohne Anmeldung im Browser werden alle drei Aufrufe abgewiesen")
+  void ohneAnmeldungImBrowserAbgewiesen() throws Exception {
+    // Given: eine Zustimmung und vier Zugänge des Owners — ungebunden, gebunden, Kit und App.
+    Welt welt = welt("zugaenge");
+    aufDieListe(welt, welt.ownerId());
+    erfolgreich(zustimmen(welt.board()).cookie(welt.owner()));
+    String board = "\"projectId\":%d,\"boardId\":%d".formatted(welt.projekt(), welt.board());
+    List<String> zugaenge =
+        List.of(
+            token(welt.owner(), "/api/access-tokens", "{\"name\":\"Laptop\"}"),
+            token(welt.owner(), "/api/access-tokens", "{\"name\":\"CI\"," + board + "}"),
+            token(welt.owner(), "/api/access-tokens/kit", "{\"name\":\"Rechner\"," + board + "}"),
+            token(welt.owner(), "/api/access-tokens/app", "{" + board + "}"));
+
+    // When / Then
+    for (MockHttpServletRequestBuilder anfrage : aufrufe(welt.board())) {
+      assertThat(antwortcode(anfrage)).isEqualTo(401);
+    }
+    for (String zugang : zugaenge) {
+      for (MockHttpServletRequestBuilder anfrage : aufrufe(welt.board())) {
+        assertThat(antwortcode(anfrage.header(TOKEN_HEADER, zugang))).isEqualTo(403);
+      }
+    }
+    JsonNode stand = lesen(welt.board(), welt.owner());
+    assertThat(stand.get(CONSENT).get(USER_ID).asLong()).isEqualTo(welt.ownerId());
+    assertThat(stand.get(HISTORY)).hasSize(1);
+  }
+
+  // --- Aufbau ----------------------------------------------------------------
+
+  private Welt welt(String kennung) throws Exception {
+    String ownerEmail = email(kennung, "owner");
+    Cookie owner = anmeldung.anmelden(ownerEmail, PlatformRole.USER);
+    long projekt =
+        inhalt(
+                mvc.perform(
+                        post("/api/projects")
+                            .cookie(plattformAdmin())
+                            .contentType(JSON)
+                            .content(
+                                "{\"name\":\"%s\",\"ownerEmail\":\"%s\"}"
+                                    .formatted("Zustimmung " + kennung, ownerEmail)))
+                    .andExpect(status().isCreated()))
+            .get("id")
+            .asLong();
+    long board =
+        inhalt(
+                erfolgreich(
+                    post("/api/projects/" + projekt + "/boards")
+                        .cookie(owner)
+                        .contentType(JSON)
+                        .content("{\"name\":\"Board\"}")))
+            .get("id")
+            .asLong();
+    Cookie admin = person(kennung, "admin", projekt, ProjectRole.ADMIN);
+    Cookie member = person(kennung, "member", projekt, ProjectRole.MEMBER);
+    Cookie viewer = person(kennung, "viewer", projekt, ProjectRole.VIEWER);
+    Cookie kunde = person(kennung, "kunde", projekt, ProjectRole.CUSTOMER);
+    return new Welt(
+        projekt,
+        board,
+        owner,
+        id(ownerEmail),
+        admin,
+        id(email(kennung, "admin")),
+        member,
+        id(email(kennung, "member")),
+        viewer,
+        kunde,
+        id(email(kennung, "kunde")));
+  }
+
+  private Cookie person(String kennung, String rolle, long projekt, ProjectRole projektRolle) {
+    String email = email(kennung, rolle);
+    Cookie cookie = anmeldung.anmelden(email, PlatformRole.USER);
+    memberships.save(new ProjectMembership(null, projekt, id(email), projektRolle, Instant.now()));
+    return cookie;
+  }
+
+  private static String email(String kennung, String rolle) {
+    return "zustimmung-" + kennung + "-" + rolle + "@example.com";
+  }
+
+  private long id(String email) {
+    return anmeldung.konto(email, PlatformRole.USER).requireId();
+  }
+
+  private Cookie plattformAdmin() {
+    return anmeldung.anmelden("zustimmung-plattform-admin@example.com", PlatformRole.ADMIN);
+  }
+
+  private void aufDieListe(Welt welt, long userId) throws Exception {
+    erfolgreich(
+        post("/api/projects/" + welt.projekt() + "/publish-approvers")
+            .cookie(welt.owner())
+            .contentType(JSON)
+            .content("{\"userId\":%d}".formatted(userId)));
+  }
+
+  private String token(Cookie owner, String pfad, String rumpf) throws Exception {
+    return inhalt(erfolgreich(post(pfad).cookie(owner).contentType(JSON).content(rumpf)))
+        .get("plaintext")
+        .asText();
+  }
+
+  private void verbindeMitFremdemBoard(long projekt, long board) {
+    jdbc.update(
+        "INSERT INTO fremdboard_verbindung (project_id, art, basis_url, projekt_pfad,"
+            + " zugang_verschluesselt, statuslabels, board_id, angebunden_am)"
+            + " VALUES (?, 'GITLAB', 'https://gitlab.com', 'gruppe/projekt', 'geheim',"
+            + " '{\"ready\":\"Ready\"}'::jsonb, ?, now())",
+        projekt,
+        board);
+  }
+
+  // --- Aufrufe ---------------------------------------------------------------
+
+  private static String pfad(long board) {
+    return "/api/boards/" + board + "/publish-standing-consent";
+  }
+
+  private static MockHttpServletRequestBuilder zustimmen(long board) {
+    return post(pfad(board));
+  }
+
+  private static MockHttpServletRequestBuilder widerrufen(long board) {
+    return delete(pfad(board));
+  }
+
+  private static List<MockHttpServletRequestBuilder> aufrufe(long board) {
+    return List.of(get(pfad(board)), zustimmen(board), widerrufen(board));
+  }
+
+  private JsonNode lesen(long board, Cookie wer) throws Exception {
+    return inhalt(mvc.perform(get(pfad(board)).cookie(wer)).andExpect(status().isOk()));
+  }
+
+  private int antwortcode(MockHttpServletRequestBuilder anfrage) throws Exception {
+    return mvc.perform(anfrage).andReturn().getResponse().getStatus();
+  }
+
+  private ResultActions erfolgreich(MockHttpServletRequestBuilder anfrage) throws Exception {
+    return mvc.perform(anfrage).andExpect(status().is2xxSuccessful());
+  }
+
+  private JsonNode inhalt(ResultActions antwort) throws Exception {
+    return json.readTree(antwort.andReturn().getResponse().getContentAsString());
+  }
+}
