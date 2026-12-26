@@ -975,6 +975,43 @@ export const en: Woerterbuch = {
     NEU_LADEN_FEHLER: 'The order is confirmed, but the display could not be refreshed. Please reload the page.',
   },
 
+  LEITSTAND_ZUSTIMMUNG: {
+    TITEL: 'Standing consent',
+    KEINE: 'No consent.',
+    GELOESCHT: 'deleted account',
+    ZUGESTIMMT_VON: (name, zeit, weg) => `Consented by ${name} on ${zeit} ${weg}.`,
+    WEG: { SESSION: 'in the browser', APP: 'in the desktop app' },
+    ZAEHLT: 'The consent counts.',
+    ZAEHLT_NICHT: 'The consent no longer counts. It has to be given again.',
+    ZUSTIMMEN: 'Consent',
+    WIDERRUFEN: 'Revoke',
+    ZUSTIMMEN_TITEL: 'Consent to publishing permanently',
+    ZUSTIMMEN_HINWEISE: [
+      'The consent applies to this board only.',
+      'It never applies to production: an order that includes production waits as a whole for its own confirmation.',
+      'It only takes effect once the kit in use makes use of it. Until then the board only records it.',
+      'A published state can also contain work from other boards that use the same project code.',
+    ],
+    ZUSTIMMEN_ABSENDEN: 'Consent permanently',
+    WIDERRUFEN_TITEL: 'Revoke consent',
+    WIDERRUFEN_HINWEIS: 'Revoking does not stop a run that is already in progress. You cancel that separately.',
+    WIDERRUFEN_ABSENDEN: 'Revoke consent',
+    ZUSTIMMEN_FEHLER: 'The consent could not be given.',
+    WIDERRUFEN_FEHLER: 'The consent could not be revoked.',
+    NEU_LADEN_FEHLER: 'The change is saved, but the display could not be refreshed. Please reload the page.',
+    VERLAUF: 'History',
+    VERLAUF_ZEIGEN: (anzahl) => `Show history (${anzahl})`,
+    VERLAUF_VERBERGEN: 'Hide history',
+    BESTEHT: 'In force.',
+    WIDERRUFEN_VON: (name, zeit, weg) =>
+      weg === null ? `Revoked by ${name} on ${zeit}.` : `Revoked by ${name} on ${zeit} ${weg}.`,
+    BEENDET: (zeit, grund) => `Ended on ${zeit}: ${grund}`,
+    GRUND: {
+      'eligibility-lost': 'The person lost their approval right.',
+      'board-archived': 'The board was archived.',
+    },
+  },
+
   VERBRAUCH_ZEITRAUM: {
     KEIN_LAUF: 'Neither a run nor a session took place in this period.',
     NICHT_ERFASST: 'not recorded',

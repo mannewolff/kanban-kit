@@ -1040,6 +1040,45 @@ export const de = {
     NEU_LADEN_FEHLER: 'Der Auftrag ist bestätigt, aber die Anzeige ließ sich nicht neu laden. Bitte lade die Seite neu.',
   },
 
+  /** Die dauerhafte Zustimmung im Leitstand der Tafel (Issue #2484, Plan #2477 E11 bis E14, E16). */
+  LEITSTAND_ZUSTIMMUNG: {
+    TITEL: 'Dauerhafte Zustimmung',
+    KEINE: 'Keine Zustimmung.',
+    GELOESCHT: 'gelöschtes Konto',
+    ZUGESTIMMT_VON: (name: string, zeit: string, weg: string) => `Zugestimmt von ${name} am ${zeit} ${weg}.`,
+    WEG: { SESSION: 'im Browser', APP: 'in der Desktop-App' },
+    ZAEHLT: 'Die Zustimmung zählt.',
+    ZAEHLT_NICHT: 'Die Zustimmung zählt nicht mehr. Sie muss neu gegeben werden.',
+    ZUSTIMMEN: 'Zustimmen',
+    WIDERRUFEN: 'Widerrufen',
+    ZUSTIMMEN_TITEL: 'Dem Veröffentlichen auf Dauer zustimmen',
+    ZUSTIMMEN_HINWEISE: [
+      'Die Zustimmung gilt nur für diese Tafel.',
+      'Für die Produktion gilt sie nie: Ein Auftrag mit dem Zusatz für die Produktion wartet als Ganzes auf seine eigene Bestätigung.',
+      'Sie wirkt erst, wenn das eingesetzte Kit sie nutzt. Bis dahin hält die Tafel sie nur fest.',
+      'Ein veröffentlichter Stand kann auch Arbeit anderer Tafeln enthalten, die denselben Projektcode nutzen.',
+    ],
+    ZUSTIMMEN_ABSENDEN: 'Auf Dauer zustimmen',
+    WIDERRUFEN_TITEL: 'Zustimmung widerrufen',
+    WIDERRUFEN_HINWEIS: 'Der Widerruf hält einen schon laufenden Lauf nicht an. Den brichst du eigens ab.',
+    WIDERRUFEN_ABSENDEN: 'Zustimmung widerrufen',
+    ZUSTIMMEN_FEHLER: 'Die Zustimmung ließ sich nicht geben.',
+    WIDERRUFEN_FEHLER: 'Die Zustimmung ließ sich nicht widerrufen.',
+    NEU_LADEN_FEHLER: 'Die Änderung ist gespeichert, aber die Anzeige ließ sich nicht neu laden. Bitte lade die Seite neu.',
+    VERLAUF: 'Verlauf',
+    VERLAUF_ZEIGEN: (anzahl: number) => `Verlauf zeigen (${anzahl})`,
+    VERLAUF_VERBERGEN: 'Verlauf verbergen',
+    BESTEHT: 'Besteht.',
+    /** Der Weg fehlt nur, wenn der Server keinen nennt; dann endet der Satz nach der Zeit. */
+    WIDERRUFEN_VON: (name: string, zeit: string, weg: string | null) =>
+      weg === null ? `Widerrufen von ${name} am ${zeit}.` : `Widerrufen von ${name} am ${zeit} ${weg}.`,
+    BEENDET: (zeit: string, grund: string) => `Beendet am ${zeit}: ${grund}`,
+    GRUND: {
+      'eligibility-lost': 'Die Person hat ihre Berechtigung verloren.',
+      'board-archived': 'Die Tafel wurde archiviert.',
+    },
+  },
+
   /** Textrechnung der Verbrauchs-Auswertung, `lib/verbrauchZeitraum.ts` (Issue #1656). */
   VERBRAUCH_ZEITRAUM: {
     KEIN_LAUF: 'In diesem Zeitraum hat weder ein Run noch eine Sitzung stattgefunden.',
