@@ -46,6 +46,7 @@ export function DauerhafteZustimmung({
   const titelId = useId()
   const verlaufId = useId()
   // Die Art bleibt nach dem Schließen stehen, damit der Dialog beim Ausblenden nicht umspringt.
+  // Stryker disable next-line StringLiteral: gleichwertig — oeffnen setzt die Art, bevor der Dialog zum ersten Mal erscheint
   const [art, setArt] = useState<Handlung>('zustimmen')
   const [offen, setOffen] = useState(false)
   const [laeuft, setLaeuft] = useState(false)
@@ -115,7 +116,12 @@ export function DauerhafteZustimmung({
           )}
           {widerrufbar && (
             <VorschauGesperrt>
-              <Button size="small" variant="outlined" onClick={() => oeffnen('widerrufen')}>
+              <Button
+                size="small"
+                variant="outlined"
+                // Stryker disable next-line StringLiteral: gleichwertig — Dialog und Absenden nehmen jede Art außer 'zustimmen' als Widerruf
+                onClick={() => oeffnen('widerrufen')}
+              >
                 {t.WIDERRUFEN}
               </Button>
             </VorschauGesperrt>
@@ -182,7 +188,7 @@ function Verlauf({ id, eintraege }: Readonly<{ id: string; eintraege: readonly S
       sx={{ listStyle: 'none', m: 0, mt: '6px', p: 0, display: 'flex', flexDirection: 'column', gap: '6px' }}
     >
       {eintraege.map((eintrag) => (
-        <VerlaufEintrag key={`${eintrag.at}-${eintrag.userId ?? 'geloescht'}`} eintrag={eintrag} />
+        <VerlaufEintrag key={`${eintrag.at}-${eintrag.userId}`} eintrag={eintrag} />
       ))}
     </Box>
   )
