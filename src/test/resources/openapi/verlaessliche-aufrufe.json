@@ -26,6 +26,15 @@
     },
     "abgekuendigtSeit" : null
   }, {
+    "pfad" : "/api/kanban/publish-standing-consent",
+    "methode" : "DELETE",
+    "parameter" : [ ],
+    "rumpf" : null,
+    "erfolg" : {
+      "204" : { }
+    },
+    "abgekuendigtSeit" : null
+  }, {
     "pfad" : "/api/kanban/access",
     "methode" : "GET",
     "parameter" : [ ],
@@ -341,6 +350,23 @@
           "application/json" : {
             "schema" : {
               "$ref" : "#/components/schemas/PublishOrderView"
+            }
+          }
+        }
+      }
+    },
+    "abgekuendigtSeit" : null
+  }, {
+    "pfad" : "/api/kanban/publish-standing-consent",
+    "methode" : "GET",
+    "parameter" : [ ],
+    "rumpf" : null,
+    "erfolg" : {
+      "200" : {
+        "content" : {
+          "application/json" : {
+            "schema" : {
+              "$ref" : "#/components/schemas/KanbanStandingConsentView"
             }
           }
         }
@@ -822,6 +848,23 @@
     },
     "abgekuendigtSeit" : null
   }, {
+    "pfad" : "/api/kanban/publish-standing-consent",
+    "methode" : "POST",
+    "parameter" : [ ],
+    "rumpf" : null,
+    "erfolg" : {
+      "200" : {
+        "content" : {
+          "application/json" : {
+            "schema" : {
+              "$ref" : "#/components/schemas/KanbanStandingConsentView"
+            }
+          }
+        }
+      }
+    },
+    "abgekuendigtSeit" : null
+  }, {
     "pfad" : "/api/kanban/items/{id}",
     "methode" : "PUT",
     "parameter" : [ {
@@ -1048,6 +1091,15 @@
     },
     "CodeAnalysisMeasurementRequest" : {
       "properties" : {
+        "analysis" : {
+          "enum" : [ "own", "mixed" ],
+          "pattern" : "own|mixed",
+          "type" : "string"
+        },
+        "analysisSince" : {
+          "format" : "date",
+          "type" : "string"
+        },
         "baseCommit" : {
           "maxLength" : 64,
           "minLength" : 0,
@@ -1152,6 +1204,9 @@
         },
         "tokenName" : {
           "type" : "string"
+        },
+        "verfasserBerechtigt" : {
+          "type" : "boolean"
         },
         "vonKi" : {
           "type" : "boolean"
@@ -1854,6 +1909,29 @@
       "required" : [ "body" ],
       "type" : "object"
     },
+    "KanbanConsentView" : {
+      "properties" : {
+        "access" : {
+          "enum" : [ "SESSION", "APP", "KIT" ],
+          "type" : "string"
+        },
+        "at" : {
+          "format" : "date-time",
+          "type" : "string"
+        },
+        "eligible" : {
+          "type" : "boolean"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "userId" : {
+          "format" : "int64",
+          "type" : "integer"
+        }
+      },
+      "type" : "object"
+    },
     "KanbanLabel" : {
       "properties" : {
         "color" : {
@@ -1874,6 +1952,17 @@
         }
       },
       "required" : [ "name" ],
+      "type" : "object"
+    },
+    "KanbanStandingConsentView" : {
+      "properties" : {
+        "approversDefined" : {
+          "type" : "boolean"
+        },
+        "consent" : {
+          "$ref" : "#/components/schemas/KanbanConsentView"
+        }
+      },
       "type" : "object"
     },
     "Lineage" : {

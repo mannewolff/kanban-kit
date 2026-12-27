@@ -44,6 +44,9 @@ import org.springframework.transaction.annotation.Transactional;
  * Anlegen und Ändern über einen gewöhnlichen Zugang ({@code STANDARD}) ab — das Rechenzentrum
  * antwortet sich nicht selbst und gibt nichts frei.
  *
+ * <p>Berechtigung des Verfassers (Issue #2487): Anlegen und Ändern halten fest, ob der Schreiber
+ * entscheiden darf ({@link #darfEntscheiden}). Das Kit wertet danach aus, wessen Antwort zählt.
+ *
  * <p>Störungen beim Anbieter (Issue #2214, Plan #2206 E2): Ohne das Recht {@link
  * Permission#REPAIR_READ} enden Lesen, Anlegen und Ändern an einer verborgenen Karte wie an einer
  * unbekannten ({@link Anbietersicht#requireSichtbar}), und die Listen lassen Kommentare verborgener
@@ -57,6 +60,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class CommentService {
 
   private static final String UNBEKANNT = "Unbekannt";
+
+  /** Herkunft eines Aufrufs mit Anmeldung im Browser, siehe {@link ActorStamp#originName}. */
+  private static final String HERKUNFT_SITZUNG = "SESSION";
 
   private final CommentRepository comments;
   private final CardService cardService;
@@ -148,8 +154,19 @@ public class CommentService {
                 null,
                 null,
                 zugangArt,
-                vonKi));
+                vonKi,
+                darfEntscheiden(stamp, userId, projectId)));
     return view(saved, new KitKonten());
+  }
+
+  /**
+   * Ob der Schreiber entscheiden darf (Issue #2487): angemeldet im Browser und mit eigener Rolle
+   * OWNER, ADMIN oder CUSTOMER im Projekt, derselbe Maßstab wie für den Zugang der App. Über einen
+   * Zugang, auch den der App, und ohne bekannte Herkunft nie.
+   */
+  private boolean darfEntscheiden(ActorStamp stamp, long userId, long projectId) {
+    return HERKUNFT_SITZUNG.equals(stamp.originName())
+        && permissions.istEchterAppInhaber(userId, projectId);
   }
 
   /**
@@ -361,7 +378,13 @@ public class CommentService {
     ActorStamp stamp = actor.current();
     pruefeKeineAntwortDesRechenzentrums(stamp, body);
     return view(
-        comments.save(comment.withBody(body, laufStart, stamp.originName(), clock.instant())),
+        comments.save(
+            comment.withBody(
+                body,
+                laufStart,
+                stamp.originName(),
+                clock.instant(),
+                darfEntscheiden(stamp, userId, projectId))),
         new KitKonten());
   }
 
@@ -532,7 +555,8 @@ public class CommentService {
         c.agent(),
         c.zugangArt(),
         c.vonKi(),
-        kitKonten.ist(c.authorUserId()));
+        kitKonten.ist(c.authorUserId()),
+        c.verfasserBerechtigt());
   }
 
   /** Kommentardarstellung. */
@@ -585,7 +609,49 @@ public class CommentService {
                   "Ob ein Zugang des Kits den Kommentar schrieb, vom Leitstand geprüft; der Name"
                       + " des Zugangs steht dann in tokenName, zugangArt bleibt STANDARD.",
               example = "false")
-          boolean kitZugang) {
+          boolean kitZugang,
+      @Schema(
+              description =
+                  "Ob der Verfasser entscheiden darf: true, wenn er den Text angemeldet im"
+                      + " Browser geschrieben hat und dabei mit eigener Rolle Kunde, Admin oder"
+                      + " Owner des Projekts war. Nach einer Änderung gilt der Wert dem letzten"
+                      + " Schreiber; ein späterer Verlust der Rolle ändert ihn nicht. Kommentare"
+                      + " über einen Zugang, auch den der Desktop-App, und ältere Kommentare"
+                      + " tragen false.",
+              example = "true")
+          boolean verfasserBerechtigt) {
+
+    /** Ein Kommentar, dessen Verfasser nicht entscheiden darf: die Parameterliste vor #2487. */
+    public CommentView(
+        Long id,
+        Long cardId,
+        @Nullable Long authorUserId,
+        String authorName,
+        String body,
+        Instant createdAt,
+        Instant updatedAt,
+        @Nullable String origin,
+        @Nullable String tokenName,
+        @Nullable String agent,
+        @Nullable String zugangArt,
+        boolean vonKi,
+        boolean kitZugang) {
+      this(
+          id,
+          cardId,
+          authorUserId,
+          authorName,
+          body,
+          createdAt,
+          updatedAt,
+          origin,
+          tokenName,
+          agent,
+          zugangArt,
+          vonKi,
+          kitZugang,
+          false);
+    }
 
     /** Ohne Kennzeichen des Kits: die Parameterliste vor Issue #2316. */
     public CommentView(

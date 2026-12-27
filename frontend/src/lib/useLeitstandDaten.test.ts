@@ -5,14 +5,14 @@ import { ApiError } from '../api/client'
 import { dashboardApi, type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
 import { epicsApi, type Epic } from '../api/epics'
 import { nightRunsApi, type NightRunModels, type NightRunView } from '../api/nightRuns'
-import { publishOrdersApi, type PublishOrder } from '../api/publishOrders'
+import { publishOrdersApi, type PublishOrder, type StandingConsentState } from '../api/publishOrders'
 import { useLeitstandDaten } from './useLeitstandDaten'
 
 vi.mock('../api/boards', () => ({ boardsApi: { get: vi.fn() } }))
 vi.mock('../api/dashboard', () => ({ dashboardApi: { get: vi.fn(), flow: vi.fn(), delivery: vi.fn() } }))
 vi.mock('../api/epics', () => ({ epicsApi: { list: vi.fn() } }))
 vi.mock('../api/nightRuns', () => ({ nightRunsApi: { list: vi.fn(), errorClassCounts: vi.fn(), models: vi.fn() } }))
-vi.mock('../api/publishOrders', () => ({ publishOrdersApi: { listByBoard: vi.fn() } }))
+vi.mock('../api/publishOrders', () => ({ publishOrdersApi: { listByBoard: vi.fn(), getStandingConsent: vi.fn() } }))
 
 const m = {
   board: boardsApi.get as ReturnType<typeof vi.fn>,
@@ -24,6 +24,7 @@ const m = {
   klassen: nightRunsApi.errorClassCounts as ReturnType<typeof vi.fn>,
   modelle: nightRunsApi.models as ReturnType<typeof vi.fn>,
   veroeffentlichung: publishOrdersApi.listByBoard as ReturnType<typeof vi.fn>,
+  zustimmung: publishOrdersApi.getStandingConsent as ReturnType<typeof vi.fn>,
 }
 
 const board = (extra: Partial<Board> = {}): Board => ({
@@ -125,6 +126,16 @@ const auftrag = (teil: Partial<PublishOrder> = {}): PublishOrder => ({
   ...teil,
 })
 
+const zustimmung = (teil: Partial<StandingConsentState> = {}): StandingConsentState => ({
+  approversDefined: true,
+  consent: null,
+  available: true,
+  mayConsent: true,
+  mayRevoke: false,
+  history: [],
+  ...teil,
+})
+
 /** Ein Versprechen, das der Test von Hand einlöst — für die Zustände vor der Antwort. */
 function offen<T>() {
   let einloesen: (wert: T) => void = () => undefined
@@ -146,6 +157,7 @@ beforeEach(() => {
   m.laeufe.mockResolvedValue([lauf(1, '2026-09-10T21:00:00Z'), lauf(3, '2026-09-14T21:10:00Z')])
   m.modelle.mockResolvedValue(modelle())
   m.veroeffentlichung.mockResolvedValue([auftrag()])
+  m.zustimmung.mockResolvedValue(zustimmung())
 })
 
 describe('useLeitstandDaten — Board-ID', () => {
@@ -179,6 +191,7 @@ describe('useLeitstandDaten — Board-ID', () => {
     expect(m.fluss).not.toHaveBeenCalled()
     expect(m.auslieferung).not.toHaveBeenCalled()
     expect(m.veroeffentlichung).not.toHaveBeenCalled()
+    expect(m.zustimmung).not.toHaveBeenCalled()
   })
 
   it('lädt zu einer neuen Board-ID neu und beginnt dabei wieder beim Laden', async () => {
@@ -495,5 +508,85 @@ describe('useLeitstandDaten — Veröffentlichung (Issue #2326)', () => {
       await fertig
     })
     expect(result.current.veroeffentlichung).toEqual({ art: 'da', wert: [auftrag({ id: '8' })] })
+  })
+})
+
+describe('useLeitstandDaten — dauerhafte Zustimmung (Issue #2485)', () => {
+  it('ruft ohne gültige Board-ID auch beim Neuladen nichts ab', async () => {
+    const { result } = renderHook(() => useLeitstandDaten('abc'))
+    await act(() => result.current.zustimmungNeuLaden())
+    expect(m.zustimmung).not.toHaveBeenCalled()
+    expect(result.current.zustimmung).toEqual({ art: 'laedt' })
+    expect(result.current.boardId).toBeNull()
+  })
+
+  it('lädt den Stand sofort mit der Board-ID, ohne auf das Projekt zu warten', async () => {
+    m.board.mockReturnValue(offen<Board>().versprechen)
+    const { result } = renderHook(() => useLeitstandDaten('7'))
+    expect(result.current.boardId).toBe(7)
+    expect(result.current.zustimmung).toEqual({ art: 'laedt' })
+    expect(m.zustimmung).toHaveBeenCalledWith(7)
+    await waitFor(() => expect(result.current.zustimmung).toEqual({ art: 'da', wert: zustimmung() }))
+  })
+
+  it('deutet einen Fehler als Fehler und lässt die Aufträge stehen', async () => {
+    m.zustimmung.mockRejectedValue(new Error('Netz'))
+    const { result } = renderHook(() => useLeitstandDaten('7'))
+    await waitFor(() => expect(result.current.zustimmung).toEqual({ art: 'fehler' }))
+    await waitFor(() => expect(result.current.veroeffentlichung).toEqual({ art: 'da', wert: [auftrag()] }))
+  })
+
+  it('lädt auf Wunsch neu und behält den alten Stand bis zur Antwort', async () => {
+    const { result } = renderHook(() => useLeitstandDaten('7'))
+    await waitFor(() => expect(result.current.zustimmung.art).toBe('da'))
+    const zweite = offen<StandingConsentState>()
+    m.zustimmung.mockReturnValue(zweite.versprechen)
+
+    let fertig: Promise<void> = Promise.resolve()
+    act(() => {
+      fertig = result.current.zustimmungNeuLaden()
+    })
+    expect(m.zustimmung).toHaveBeenCalledTimes(2)
+    expect(m.zustimmung).toHaveBeenLastCalledWith(7)
+    // Die Aufträge lädt das Neuladen der Zustimmung nicht mit.
+    expect(m.veroeffentlichung).toHaveBeenCalledTimes(1)
+    expect(result.current.zustimmung).toEqual({ art: 'da', wert: zustimmung() })
+
+    await act(async () => {
+      zweite.einloesen(zustimmung({ mayConsent: false }))
+      await fertig
+    })
+    expect(result.current.zustimmung).toEqual({ art: 'da', wert: zustimmung({ mayConsent: false }) })
+  })
+
+  it('reicht einen Fehler beim Neuladen weiter und behält den alten Stand', async () => {
+    const { result } = renderHook(() => useLeitstandDaten('7'))
+    await waitFor(() => expect(result.current.zustimmung.art).toBe('da'))
+    m.zustimmung.mockRejectedValue(new Error('Netz'))
+    await act(async () => {
+      await expect(result.current.zustimmungNeuLaden()).rejects.toThrow('Netz')
+    })
+    expect(result.current.zustimmung).toEqual({ art: 'da', wert: zustimmung() })
+  })
+
+  it('verwirft ein Neuladen, das erst nach dem Wechsel der Board-ID antwortet', async () => {
+    const { result, rerender } = renderHook((boardId: string) => useLeitstandDaten(boardId), { initialProps: '7' })
+    await waitFor(() => expect(result.current.zustimmung.art).toBe('da'))
+    const spaet = offen<StandingConsentState>()
+    m.zustimmung.mockReturnValueOnce(spaet.versprechen)
+    let fertig: Promise<void> = Promise.resolve()
+    act(() => {
+      fertig = result.current.zustimmungNeuLaden()
+    })
+
+    m.zustimmung.mockResolvedValue(zustimmung({ available: false }))
+    rerender('8')
+    expect(result.current.boardId).toBe(8)
+    await waitFor(() => expect(result.current.zustimmung).toEqual({ art: 'da', wert: zustimmung({ available: false }) }))
+    await act(async () => {
+      spaet.einloesen(zustimmung({ mayRevoke: true }))
+      await fertig
+    })
+    expect(result.current.zustimmung).toEqual({ art: 'da', wert: zustimmung({ available: false }) })
   })
 })

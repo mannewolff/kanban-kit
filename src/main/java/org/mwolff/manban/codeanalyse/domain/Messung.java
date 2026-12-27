@@ -1,6 +1,7 @@
 package org.mwolff.manban.codeanalyse.domain;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -17,6 +18,9 @@ import org.jspecify.annotations.Nullable;
  * @param karten Zahl der Karten der Veröffentlichung
  * @param vorher Zustand vor der Codeanalyse; Pflicht, wenn sie zählt
  * @param endzustand Zustand des veröffentlichten Stands; Pflicht, wenn sie zählt
+ * @param analyse aus welcher Codeanalyse die Messung stammt (Issue #2475); eine gemischte zählt nie
+ * @param analyseSeit Tag des Wechsels zur eigenen Codeanalyse, wie ihn das Kit meldete; sonst
+ *     {@code null}
  */
 public record Messung(
     String publishedCommit,
@@ -27,9 +31,14 @@ public record Messung(
     @Nullable String grund,
     int karten,
     @Nullable Zustand vorher,
-    @Nullable Zustand endzustand) {
+    @Nullable Zustand endzustand,
+    Analyse analyse,
+    @Nullable LocalDate analyseSeit) {
 
   public Messung {
+    if (analyse == Analyse.GEMISCHT && zaehlt) {
+      throw new IllegalArgumentException("Eine gemischte Messung zählt nie");
+    }
     if (karten < 0) {
       throw new IllegalArgumentException("karten darf nicht negativ sein");
     }
@@ -46,5 +55,30 @@ public record Messung(
     } else if (grund == null || grund.isBlank()) {
       throw new IllegalArgumentException("Eine nicht zählende Messung braucht einen Grund");
     }
+  }
+
+  /** Eine Messung aus SonarQube, die Herkunft der Meldungen vor dem Wechsel (Issue #2475). */
+  public Messung(
+      String publishedCommit,
+      Instant publishedAt,
+      String baseCommit,
+      String kitVersion,
+      boolean zaehlt,
+      @Nullable String grund,
+      int karten,
+      @Nullable Zustand vorher,
+      @Nullable Zustand endzustand) {
+    this(
+        publishedCommit,
+        publishedAt,
+        baseCommit,
+        kitVersion,
+        zaehlt,
+        grund,
+        karten,
+        vorher,
+        endzustand,
+        Analyse.SONARQUBE,
+        null);
   }
 }

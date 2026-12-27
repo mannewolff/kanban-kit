@@ -97,7 +97,9 @@ class KanbanDialogServiceTest {
             null,
             null,
             null,
-            false);
+            false,
+            false,
+            true);
     when(commentService.listJeKarte(USER, PROJECT, List.of(1L, 2L)))
         .thenReturn(Map.of(1L, List.of(antwort)));
 
@@ -124,7 +126,8 @@ class KanbanDialogServiceTest {
                         null,
                         null,
                         null,
-                        false))),
+                        false,
+                        true))),
             new DialogItem(12, "Eigen", "Text 2", BACKLOG, List.of(), ZWEITE, List.of()));
     verify(commentService, never()).list(anyLong(), anyLong());
   }

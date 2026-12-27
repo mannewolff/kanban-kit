@@ -99,6 +99,14 @@ Einige Aktionen folgen nicht allein dem Recht aus der Tabelle:
   darf, wer löschen darf: so kann ein MEMBER einen eigenen Fehlgriff selbst korrigieren.
 - **Kommentar bearbeiten:** `COMMENT_UPDATE` reicht nicht allein — bearbeiten darf **nur der Autor**.
   Auch ADMIN und OWNER können fremde Kommentare nicht ändern, nur löschen.
+- **Wessen Antwort das Kit auswertet:** Das claude-workflow-kit wertet eine Antwort an einer Karte nur
+  aus, wenn ihr Verfasser entscheiden darf. Das Board gibt dafür an jedem Kommentar das Feld
+  `verfasserBerechtigt` mit. Es ist wahr, wenn die Person den Text angemeldet im Browser geschrieben
+  hat und dabei mit ihrer eigenen Rolle Kunde, Admin oder Owner des Projekts war; ein Plattform-Admin
+  ohne Projektrolle zählt nicht. Nach einer Änderung gilt der Wert der Person, die zuletzt geändert
+  hat; verliert sie später ihre Rolle, bleibt er stehen. Kommentare über einen Zugang tragen „falsch“,
+  auch die aus der Desktop-App: Die erkennt das Kit an der Art des Zugangs. Die Antwort eines
+  gewöhnlichen Mitglieds erscheint auf der Tafel als beantwortet, das Kit wertet sie aber nicht aus.
 - **Lesen** wird serverseitig über die **Mitgliedschaft** im Projekt geprüft, nicht über das jeweilige
   `*_READ`-Recht. Das Ergebnis ist dasselbe, weil alle Rollen sämtliche Leserechte haben; die
   Lese-Rechte in der Matrix beschreiben die Absicht und sind für konfigurierbare Rollen (siehe unten)
@@ -353,12 +361,18 @@ keine Bestätigung. Auch ein Owner steht nicht von selbst darauf.
 - **Sehen** kann sie jedes Mitglied des Projekts, auch Viewer und Kunden.
 - **Herausfallen:** Wer das Projekt verlässt oder Viewer wird, fällt von der Liste und steht nach einer
   Rückkehr nicht von selbst wieder darauf.
+- **Dauerhafte Zustimmung:** Wer auf der Liste steht, kann dem Veröffentlichen einer Tafel auch auf
+  Dauer zustimmen, siehe [Dauerhafte Zustimmung](#dauerhafte-zustimmung). Fällt die Person von der
+  Liste oder wird ihr Konto gesperrt, endet ihre Zustimmung endgültig; nach Rückkehr oder Entsperren
+  muss sie neu zustimmen.
 
 #### Veröffentlichungsauftrag
 
 Das Kit legt den Veröffentlichungsauftrag am Board an und liest dort, ob er bestätigt ist. Seine
 Angaben (Stand, Lauf, Zusatz für den Produktionszweig, Rechner, Zeiten) ändern sich danach nicht mehr.
 Er steht auf der Platte „Veröffentlichung“ im Board-Leitstand und auf der mobilen Läufe-Seite.
+Neben der Bestätigung je Auftrag gibt es die [dauerhafte Zustimmung](#dauerhafte-zustimmung) für eine
+Tafel; ein Auftrag mit dem Zusatz für den Produktionszweig braucht weiter seine eigene Bestätigung.
 
 | | Anmeldung im Browser | Zugang des Kits | Gewöhnlicher board-gebundener Zugang | Zugang der Desktop-App |
 |---|---|---|---|---|
@@ -399,6 +413,43 @@ bestätigt den Auftrag damit; der Eintrag nennt das Tippen als Anlass. Dafür ge
 **Was ein Kunde nicht sieht:** den Rechner, von dem der Auftrag kam. Er fehlt ihm in der Oberfläche und
 bleibt auch leer, wenn er den Auftrag über einen eigenen Zugang liest. Alles andere am Eintrag sieht er
 wie jedes Mitglied.
+
+#### Dauerhafte Zustimmung
+
+Eine freigabeberechtigte Person kann dem Veröffentlichen fertiger Karten einer Tafel einmal auf Dauer
+zustimmen, statt jeden Auftrag einzeln zu bestätigen. Die Zustimmung steht in der Platte
+„Veröffentlichung“ im Leitstand der Tafel, mit Person, Zeitpunkt, Weg (Browser oder Desktop-App) und
+der Angabe, ob sie zählt; dort wird sie auch gegeben und widerrufen. Die Platte zeigt außerdem den
+Verlauf aller früheren Zustimmungen und Widerrufe.
+
+- **Je Tafel:** Es gibt höchstens eine Zustimmung je Tafel. Solange sie zählt, bleibt sie stehen, auch
+  wenn eine zweite Person zustimmt; zählt sie nicht mehr, ersetzt eine neue sie.
+- **Nie für die Produktion:** Ein Auftrag mit dem Zusatz für den Produktionszweig braucht weiter seine
+  eigene Bestätigung.
+- **Wirkt erst mit einem Kit, das sie abfragt:** Die Tafel hält die Zustimmung nur fest und gibt dem
+  Kit Auskunft. Ob veröffentlicht wird, entscheidet das Kit; ein Kit, das die Zustimmung nicht
+  abfragt, wartet weiter auf die Bestätigung je Auftrag.
+- **Zählt nur ohne Unterbrechung:** Die Zustimmung zählt, solange die Person auf der Liste der
+  Freigabeberechtigten steht und es seit der Zustimmung ohne Unterbrechung tat.
+- **Endet endgültig** durch Widerruf, durch Verlust der Berechtigung (die Person fällt von der Liste),
+  durch Sperren des Kontos und durch Archivieren der Tafel. Sie lebt danach nicht wieder auf, auch
+  nicht nach Rückkehr auf die Liste, Entsperren oder Wiederherstellen der Tafel; es muss neu
+  zugestimmt werden.
+- **Fremdes Board:** Liegt das Board des Projekts in einem fremden System, ist keine Zustimmung
+  möglich. Zustimmen und Widerrufen werden nach der Rechteprüfung mit 409 abgewiesen.
+- **Ein Widerruf hält keinen laufenden Lauf an;** den bricht man eigens ab.
+
+| | Anmeldung im Browser | Zugang der Desktop-App | Zugang des Kits | Gewöhnlicher board-gebundener Zugang | Zugang der Prüfung |
+|---|---|---|---|---|---|
+| Lesen | jedes Mitglied, auch Viewer und Kunde, dazu der Plattform-Admin | erlaubt | erlaubt | erlaubt | abgewiesen (403) |
+| Zustimmen | nur wer auf der Liste der Freigabeberechtigten steht | **erlaubt**, nur für einen freigabeberechtigten Inhaber | abgewiesen (403) | abgewiesen (403) | abgewiesen (403) |
+| Widerrufen | wer auf der Liste steht, dazu Owner und Admin mit eigener Rolle | **erlaubt**, für einen Inhaber auf der Liste oder mit Rolle Owner oder Admin | abgewiesen (403) | abgewiesen (403) | abgewiesen (403) |
+
+Jeder Zugang handelt nur an seinem Board; ein **ungebundener** Zugang bekommt beim Lesen 409 und beim
+Zustimmen und Widerrufen 403. Im Browser bekommt ein Nichtmitglied 404, ein Mitglied ohne das Recht 403;
+das gilt auch für den Plattform-Admin ohne eigene Rolle im Projekt, der lesen, aber weder zustimmen noch
+widerrufen kann. An einer archivierten Tafel werden Zustimmen und Widerrufen mit 404 abgewiesen. Ein
+Widerruf ohne offene Zustimmung ändert nichts.
 
 ### Freigabe-Labels des Kits
 

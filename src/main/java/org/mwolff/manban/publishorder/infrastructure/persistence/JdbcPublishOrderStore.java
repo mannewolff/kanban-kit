@@ -1,5 +1,7 @@
 package org.mwolff.manban.publishorder.infrastructure.persistence;
 
+import static org.mwolff.manban.publishorder.infrastructure.persistence.Freigabeberechtigung.BERECHTIGT;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -28,8 +30,8 @@ import org.springframework.stereotype.Component;
  * publish_order} aus {@code V84} und {@code V85}. Die Angaben aus V2 stehen wörtlich, {@code
  * expires_at} zusätzlich als Zeitpunkt (Plan #2310 E9). Die Eindeutigkeit des Laufs je Board hält
  * {@code uq_publish_order_board_run}; ein gleichzeitiges zweites Anlegen wartet an ihr und ändert
- * nichts. Ob die Bestätigung zählt, rechnet die Abfrage beim Lesen (E8). Die Transaktion stellt der
- * Dienst.
+ * nichts. Ob die Bestätigung zählt, rechnet die Abfrage beim Lesen nach {@link
+ * Freigabeberechtigung} (E8). Die Transaktion stellt der Dienst.
  */
 @Component
 class JdbcPublishOrderStore implements PublishOrderStore {
@@ -44,19 +46,6 @@ class JdbcPublishOrderStore implements PublishOrderStore {
           + " VALUES (:projectId, :boardId, :runId, :commit, :mergeProduction, :requestedOn,"
           + " :requestedAt, :expiresAtText, :expiresAt, :art, :name, 'open', :createdAt)"
           + " ON CONFLICT (board_id, run_id) DO NOTHING RETURNING id";
-
-  /**
-   * Wann eine Person freigabeberechtigt ist: Sie steht auf der Liste, ist echtes Mitglied ohne
-   * Rolle Viewer, und ihr Konto ist nicht gesperrt (E8). Die Bedingung steht nur hier; wer sie
-   * verwendet, hängt das Paar aus Projekt und Person und die schließende Klammer an.
-   */
-  private static final String BERECHTIGT =
-      "EXISTS (SELECT 1 FROM project_publish_approver a"
-          + " JOIN project_membership am ON am.project_id = a.project_id"
-          + " AND am.user_id = a.user_id"
-          + " JOIN app_user au ON au.id = a.user_id"
-          + " WHERE am.role <> 'VIEWER' AND au.disabled_at IS NULL"
-          + " AND (a.project_id, a.user_id) = ";
 
   /** Die Spalten eines Eintrags, mit der Berechtigung der bestätigenden Person (E8). */
   private static final String SPALTEN =

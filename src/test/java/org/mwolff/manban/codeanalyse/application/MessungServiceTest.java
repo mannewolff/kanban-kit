@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mwolff.manban.codeanalyse.domain.Analyse;
 import org.mwolff.manban.codeanalyse.domain.Messung;
 import org.mwolff.manban.codeanalyse.domain.Zustand;
 import org.mwolff.manban.project.application.PermissionChecker;
@@ -71,6 +73,31 @@ class MessungServiceTest {
     assertThat(antwort).isEqualTo(erwartet);
     assertThat(store.gespeichert).containsExactly(new Gespeichert(PROJECT, TOKEN, erwartet, JETZT));
     verify(permissions).require(USER, PROJECT, Permission.TICKET_CREATE);
+  }
+
+  /** Issue #2475: Herkunft und Wechseltag kommen unverändert in die gespeicherte Messung. */
+  @Test
+  void dieHerkunftDerMessungWirdGespeichert() {
+    LocalDate wechsel = LocalDate.parse("2026-11-20");
+    GemeldeteMessung eigene =
+        new GemeldeteMessung(
+            "abc123",
+            VEROEFFENTLICHT,
+            "base000",
+            "3.30.0",
+            true,
+            null,
+            4,
+            VORHER,
+            ENDE,
+            Analyse.EIGENE,
+            wechsel);
+
+    Messung antwort = service.melden(USER, PROJECT, TOKEN, eigene);
+
+    assertThat(antwort.analyse()).isEqualTo(Analyse.EIGENE);
+    assertThat(antwort.analyseSeit()).isEqualTo(wechsel);
+    assertThat(store.gespeichert.getFirst().messung()).isEqualTo(antwort);
   }
 
   @Test
@@ -202,6 +229,11 @@ class MessungServiceTest {
 
     @Override
     public Optional<Instant> erstesPublishedAt(long projectId) {
+      throw new UnsupportedOperationException("nicht Teil des Dienstes");
+    }
+
+    @Override
+    public Optional<LocalDate> wechseltag(long projectId) {
       throw new UnsupportedOperationException("nicht Teil des Dienstes");
     }
 

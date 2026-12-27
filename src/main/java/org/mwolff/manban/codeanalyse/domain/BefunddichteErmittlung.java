@@ -1,12 +1,15 @@
 package org.mwolff.manban.codeanalyse.domain;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
@@ -25,6 +28,10 @@ import org.mwolff.manban.codeanalyse.domain.Wochenwerte.Woche;
  * <p><b>Dichte und Rückgang (E7):</b> Dichte = Funde / Zeilen × 1.000 aus den Wochensummen der
  * zählenden Messungen, je Art und als Summe; ohne Zeilen keine Dichte. Rückgang = (Funde vorher −
  * Funde Endzustand) / Funde vorher × 100; ohne Fund vorher kein Wert.
+ *
+ * <p><b>Wechsel der Codeanalyse (Issue #2475):</b> Eine Woche ist gemischt, wenn sie eine gemischte
+ * Messung enthält oder Messungen aus beiden Analysen. Gezählt wird unverändert: Eine gemischte
+ * Messung zählt nie, die Wochen vor dem Wechsel behalten ihre Zahlen.
  */
 public final class BefunddichteErmittlung {
 
@@ -51,7 +58,24 @@ public final class BefunddichteErmittlung {
             .min(Instant::compareTo)
             .filter(erste -> erste.isAfter(fensterbeginn))
             .orElse(null);
-    return new Wochenwerte(!messungen.isEmpty(), dataSince, wochen);
+    LocalDate analyseSeit =
+        messungen.stream()
+            .map(Messung::analyseSeit)
+            .filter(Objects::nonNull)
+            .max(LocalDate::compareTo)
+            .orElse(null);
+    return new Wochenwerte(!messungen.isEmpty(), dataSince, wochen, analyseSeit);
+  }
+
+  /**
+   * Gemischt ist eine Woche mit einer gemischten Messung oder mit Messungen aus SonarQube und aus
+   * der eigenen Codeanalyse, zählend oder nicht (Issue #2475).
+   */
+  private static boolean gemischt(List<Messung> messungen) {
+    Set<Analyse> analysen = EnumSet.noneOf(Analyse.class);
+    messungen.forEach(m -> analysen.add(m.analyse()));
+    return analysen.contains(Analyse.GEMISCHT)
+        || analysen.containsAll(EnumSet.of(Analyse.SONARQUBE, Analyse.EIGENE));
   }
 
   private static Woche woche(Instant wochenbeginn, List<Messung> messungen) {
@@ -67,7 +91,7 @@ public final class BefunddichteErmittlung {
             .map(e -> new NichtZaehlend(e.getKey(), e.getValue()))
             .toList();
     if (zaehlende.isEmpty()) {
-      return new Woche(wochenbeginn, 0, null, null, null, null, gruende);
+      return new Woche(wochenbeginn, 0, null, null, null, null, gruende, gemischt(messungen));
     }
     long karten = zaehlende.stream().mapToLong(Messung::karten).sum();
     Summe vorher = summe(zaehlende, m -> Objects.requireNonNull(m.vorher()));
@@ -79,7 +103,8 @@ public final class BefunddichteErmittlung {
         vorher,
         endzustand,
         rueckgang(vorher.funde(), endzustand.funde()),
-        gruende);
+        gruende,
+        gemischt(messungen));
   }
 
   private static Summe summe(List<Messung> zaehlende, Function<Messung, Zustand> zustand) {

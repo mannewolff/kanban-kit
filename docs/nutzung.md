@@ -566,6 +566,16 @@ sie an und hebt sie für das ganze Projekt auf, zu dem das Board des Tokens geh�
 derselben Veröffentlichung ändert nichts. Der Leitstand zeigt diese Messungen **derzeit nicht** — die
 frühere Platte „Codeanalyse“ ist vorerst entfallen, die gesammelten Daten bleiben erhalten.
 
+**Wechsel der Codeanalyse.** Das Workflow-Kit löst SonarQube durch eine eigene Codeanalyse ab. Eine
+Meldung nennt dann, aus welcher Analyse sie stammt: `analysis` ist `own` (eigene Analyse) oder
+`mixed` (erstes Urteil und veröffentlichter Stand aus verschiedenen Analysen), `analysisSince` der
+Tag des Wechsels. Fehlen beide Angaben, stammt die Messung aus SonarQube; so gelten auch alle
+früheren Messungen. Eine Messung mit `mixed` zählt nie. Sobald ein Wechseltag vorliegt, trägt die
+Antwort des Leitstands ihn als `analysisSince` für den Vermerk „Seit `<Datum>` zählt die eigene
+Codeanalyse. Die Zahlen davor und danach sind nicht direkt vergleichbar.“ Eine Woche mit einer
+gemischten Messung oder mit Messungen aus beiden Analysen ist als `mixed` gekennzeichnet. Die
+Zahlen der Wochen vor dem Wechsel bleiben, wie sie sind.
+
 **Was das Recht entscheidet:** das Band des jüngsten Runs, die Run-Kachel, Verbrauch, „Letzter Run“
 und „Modelle“ sieht nur, wer auch die [Runs](#nachtlauf) sehen darf — der **Owner** des
 Projekts und **Plattform-Admins**, sofern das Projekt am

@@ -96,6 +96,10 @@ final class ApiZugang {
           // Zugang gälte unter /api/** sonst wie eine Anmeldung. Die mobile Liste deckt
           // /api/mobil/** oben ab.
           new Pfadgruppe(Zugangsart.NUR_SESSION, List.of("/api/boards/*/publish-orders")),
+          // Dauerhafte Zustimmung im Browser (Issue #2481, Plan #2477 E7): nur per Session, auch
+          // das Lesen. Ein ungebundener Zugang gälte unter /api/** sonst wie eine Anmeldung; Kit
+          // und Desktop-App fragen über /api/kanban/** an.
+          new Pfadgruppe(Zugangsart.NUR_SESSION, List.of("/api/boards/*/publish-standing-consent")),
           // Veröffentlichungsauftrag bestätigen (Issue #2321, Plan #2310 E13): nur per Session.
           // Ein gewöhnlicher Zugang bestätigt nie, auch der ungebundene nicht, der unter /api/**
           // sonst wie eine Anmeldung gälte.

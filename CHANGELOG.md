@@ -17,6 +17,21 @@ Was ein Versionssprung von Hand verlangt, steht an genau einer Stelle: [UPGRADIN
 Die Anmeldung per Einmalcode beendet einmal alle Sitzungen, löscht gespeicherte Passwörter und
 benennt Variablen der Zählbremse um — Einzelheiten dort.
 
+## [3.29.0] – 2026-12-26
+
+- **API-Änderung:** GET /api/kanban/items/{id}/comments, GET /api/kanban/dialog-items, GET /api/kanban/items/by-number/{number} — geändert ([#2487](https://github.com/mannewolff/kanban-kit/issues/2487))
+- chore: release (Kartenprüfung)
+- Doku: dauerhafte Zustimmung in Rollen und Rechte beschreiben ([#2486](https://github.com/mannewolff/kanban-kit/issues/2486))
+- Leitstand: Zustimmung in der Platte „Veröffentlichung“ zeigen ([#2485](https://github.com/mannewolff/kanban-kit/issues/2485))
+- Aufrufe für Kit und Desktop-App: Zustimmung abfragen, geben und widerrufen ([#2483](https://github.com/mannewolff/kanban-kit/issues/2483))
+- Leitstand: Baustein für die dauerhafte Zustimmung mit Hinweisen und Verlauf ([#2484](https://github.com/mannewolff/kanban-kit/issues/2484))
+- Helfer für gebundene Zugänge in eine gemeinsame Klasse ziehen ([#2482](https://github.com/mannewolff/kanban-kit/issues/2482))
+- Browser-Aufrufe: Zustimmung im Browser geben, widerrufen und lesen ([#2481](https://github.com/mannewolff/kanban-kit/issues/2481))
+- Fachlogik und Speicher: auf Dauer zustimmen, widerrufen und lesen ([#2480](https://github.com/mannewolff/kanban-kit/issues/2480))
+- Datenbank: Tabelle der dauerhaften Zustimmung mit sicherem Ende ([#2479](https://github.com/mannewolff/kanban-kit/issues/2479))
+- Codeanalyse: Wechsel zur eigenen Analyse und gemischte Woche ([#2475](https://github.com/mannewolff/kanban-kit/issues/2475))
+- Änderungen durch neues Kit
+
 ## [3.28.0] – 2026-12-17
 
 - chore: release (Kartenprüfung)

@@ -1,6 +1,7 @@
 package org.mwolff.manban.codeanalyse.application;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.mwolff.manban.codeanalyse.domain.Messung;
@@ -26,6 +27,12 @@ public interface MessungStore {
    * Das kleinste {@code publishedAt} aller Messungen des Projekts, zählend oder nicht; leer ohne.
    */
   Optional<Instant> erstesPublishedAt(long projectId);
+
+  /**
+   * Der jüngste gemeldete Tag des Wechsels zur eigenen Codeanalyse über alle Messungen des Projekts
+   * (Issue #2475); leer, solange keine Messung einen nennt.
+   */
+  Optional<LocalDate> wechseltag(long projectId);
 
   /** Ob für das Projekt mindestens eine Messung angekommen ist. */
   boolean hatMessungen(long projectId);

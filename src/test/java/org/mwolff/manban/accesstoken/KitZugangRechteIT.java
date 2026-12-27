@@ -59,6 +59,7 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
   private static final String KANBAN = "/api/kanban";
   private static final String ITEMS = KANBAN + "/items/";
   private static final String PUBLISH_ORDERS = KANBAN + "/publish-orders";
+  private static final String STANDING_CONSENT = KANBAN + "/publish-standing-consent";
   private static final String LAUF_WELT = "lauf-welt";
   private static final String LABELS = "/labels";
   private static final String COLUMNS = "columns";
@@ -150,7 +151,10 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
         .containsEntry("GET /api/kanban/publish-orders/{runId}", 200)
         .containsEntry("POST /api/kanban/publish-orders/{id}/state", 204)
         .containsEntry("POST /api/kanban/publish-orders/{id}/confirmation", 403)
-        .containsEntry("POST /api/kanban/publish-orders/{id}/phrase-confirmation", 403);
+        .containsEntry("POST /api/kanban/publish-orders/{id}/phrase-confirmation", 403)
+        .containsEntry("GET /api/kanban/publish-standing-consent", 200)
+        .containsEntry("POST /api/kanban/publish-standing-consent", 403)
+        .containsEntry("DELETE /api/kanban/publish-standing-consent", 403);
   }
 
   @Test
@@ -408,7 +412,12 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
             w ->
                 mitRumpf(
                     post(PUBLISH_ORDERS + "/" + w.auftrag() + "/phrase-confirmation"),
-                    "{\"mergeProduction\":false}")));
+                    "{\"mergeProduction\":false}")),
+        // Die dauerhafte Zustimmung (Issue #2483): Lesen dürfen beide, zustimmen und widerrufen
+        // allein der Zugang der Desktop-App — beide Zugänge sehen dieselbe Absage.
+        new Aufruf("GET /api/kanban/publish-standing-consent", w -> get(STANDING_CONSENT)),
+        new Aufruf("POST /api/kanban/publish-standing-consent", w -> post(STANDING_CONSENT)),
+        new Aufruf("DELETE /api/kanban/publish-standing-consent", w -> delete(STANDING_CONSENT)));
   }
 
   private static String auftragsRumpf(String runId) {

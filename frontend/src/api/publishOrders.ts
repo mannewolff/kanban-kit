@@ -52,6 +52,54 @@ export interface PublishOrder {
   boardName: string
 }
 
+/** Weg einer Zustimmung oder eines Widerrufs im Browser-Aufruf: Anmeldung im Browser oder Desktop-App. */
+export type StandingConsentAccess = 'SESSION' | 'APP'
+
+/** Die dauerhafte Zustimmung eines Boards (Plan #2477 E7); Person leer bei gelöschtem Konto (E14). */
+export interface StandingConsent {
+  userId: number | null
+  name: string | null
+  at: string
+  access: StandingConsentAccess
+  /** Ob sie jetzt zählt; das entscheidet der Server. */
+  eligible: boolean
+}
+
+/** Grund, aus dem eine Zustimmung endete. */
+export type StandingConsentEndReason = 'revoked' | 'eligibility-lost' | 'board-archived'
+
+/** Das Ende einer Zustimmung; Person und Weg nur beim Widerruf, die Person leer bei gelöschtem Konto. */
+export interface StandingConsentEnd {
+  userId: number | null
+  name: string | null
+  at: string
+  access: StandingConsentAccess | null
+  reason: StandingConsentEndReason
+}
+
+/** Ein Eintrag des Verlaufs: Beginn einer Zustimmung und, wenn sie endete, ihr Ende. */
+export interface StandingConsentHistoryEntry {
+  userId: number | null
+  name: string | null
+  at: string
+  access: StandingConsentAccess
+  end: StandingConsentEnd | null
+}
+
+/** Stand, Rechte und Verlauf der Zustimmung, wie die lesende Person sie sieht (Issue #2481). */
+export interface StandingConsentState {
+  approversDefined: boolean
+  consent: StandingConsent | null
+  /** Falsch bei fremdem und archiviertem Board. */
+  available: boolean
+  mayConsent: boolean
+  mayRevoke: boolean
+  /** Jede Zustimmung, jüngste zuerst. */
+  history: StandingConsentHistoryEntry[]
+}
+
+const pfadZustimmung = (boardId: number) => `/api/boards/${boardId}/publish-standing-consent`
+
 const pfad = (projectId: number) => `/api/projects/${projectId}/publish-approvers`
 
 /** Aufrufe rund um Veröffentlichungsaufträge (Plan #2310): die Einträge und ihre Bestätigung, die Freigabeberechtigten je Projekt. */
@@ -66,4 +114,10 @@ export const publishOrdersApi = {
     apiFetch<void>(pfad(projectId), { method: 'POST', body: JSON.stringify({ userId }) }),
   removeApprover: (projectId: number, userId: number) =>
     apiFetch<void>(`${pfad(projectId)}/${userId}`, { method: 'DELETE' }),
+  /** Die dauerhafte Zustimmung des Boards mit Rechten und Verlauf (Plan #2477 E7). */
+  getStandingConsent: (boardId: number) => apiFetch<StandingConsentState>(pfadZustimmung(boardId)),
+  /** Stimmt auf Dauer zu, ohne Rumpf; die Antwort ist der Stand wie beim Lesen. */
+  giveStandingConsent: (boardId: number) =>
+    apiFetch<StandingConsentState>(pfadZustimmung(boardId), { method: 'POST' }),
+  revokeStandingConsent: (boardId: number) => apiFetch<void>(pfadZustimmung(boardId), { method: 'DELETE' }),
 }

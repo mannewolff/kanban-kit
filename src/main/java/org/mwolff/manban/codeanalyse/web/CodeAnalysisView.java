@@ -3,6 +3,7 @@ package org.mwolff.manban.codeanalyse.web;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.mwolff.manban.codeanalyse.domain.Wochenwerte;
@@ -34,7 +35,15 @@ record CodeAnalysisView(
             example = "2026-10-14T08:30:00Z")
         @Nullable Instant dataSince,
     @Schema(description = "Die zwölf Kalenderwochen des Fensters, die älteste zuerst.")
-        List<WeekView> weeks) {
+        List<WeekView> weeks,
+    @Schema(
+            description =
+                "Tag des Wechsels zur eigenen Codeanalyse, der jüngste gemeldete (Issue #2475)."
+                    + " Ist er gesetzt, zeigt der Leitstand den Vermerk „Seit <Datum> zählt die"
+                    + " eigene Codeanalyse. Die Zahlen davor und danach sind nicht direkt"
+                    + " vergleichbar.“; null, solange keine Messung ihn nennt.",
+            example = "2026-12-01")
+        @Nullable LocalDate analysisSince) {
 
   CodeAnalysisView {
     weeks = List.copyOf(weeks);
@@ -44,7 +53,8 @@ record CodeAnalysisView(
     return new CodeAnalysisView(
         werte.hatMessungen(),
         werte.dataSince(),
-        werte.wochen().stream().map(WeekView::of).toList());
+        werte.wochen().stream().map(WeekView::of).toList(),
+        werte.analyseSeit());
   }
 
   /** Eine Kalenderwoche der Leiste. */
@@ -85,7 +95,14 @@ record CodeAnalysisView(
       @Schema(
               description =
                   "Die nicht zählenden Messungen der Woche je Grund, nach Grund geordnet.")
-          List<NotCountingView> notCounting) {
+          List<NotCountingView> notCounting,
+      @Schema(
+              description =
+                  "true, wenn die Woche eine Messung mit analysis mixed enthält oder Messungen aus"
+                      + " SonarQube und aus der eigenen Codeanalyse; ihre Zahlen sind dann nicht"
+                      + " direkt vergleichbar.",
+              example = "false")
+          boolean mixed) {
 
     WeekView {
       notCounting = List.copyOf(notCounting);
@@ -101,7 +118,8 @@ record CodeAnalysisView(
           woche.rueckgangProzent(),
           woche.nichtZaehlend().stream()
               .map(n -> new NotCountingView(n.grund(), n.anzahl()))
-              .toList());
+              .toList(),
+          woche.gemischt());
     }
   }
 

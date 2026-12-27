@@ -69,4 +69,38 @@ describe('publishOrdersApi', () => {
     expect(init?.method).toBe('POST')
     expect(init?.body).toBeUndefined()
   })
+
+  it('getStandingConsent liest GET /api/boards/{id}/publish-standing-consent (Issue #2484)', async () => {
+    const stand = { approversDefined: true, consent: null, available: true, mayConsent: true, mayRevoke: false, history: [] }
+    const f = spyFetch(200, JSON.stringify(stand))
+
+    expect(await publishOrdersApi.getStandingConsent(12)).toEqual(stand)
+
+    const [url, init] = f.mock.calls[0]
+    expect(url).toBe('/api/boards/12/publish-standing-consent')
+    expect(init?.method ?? 'GET').toBe('GET')
+  })
+
+  it('giveStandingConsent stimmt per POST ohne Rumpf zu und liefert den neuen Stand', async () => {
+    const stand = { approversDefined: true, consent: { userId: 5, name: 'Erika', at: '2026-12-26T10:00:00Z', access: 'SESSION', eligible: true } }
+    const f = spyFetch(200, JSON.stringify(stand))
+
+    expect(await publishOrdersApi.giveStandingConsent(12)).toEqual(stand)
+
+    const [url, init] = f.mock.calls[0]
+    expect(url).toBe('/api/boards/12/publish-standing-consent')
+    expect(init?.method).toBe('POST')
+    expect(init?.body).toBeUndefined()
+  })
+
+  it('revokeStandingConsent widerruft per DELETE ohne Rumpf', async () => {
+    const f = spyFetch()
+
+    await publishOrdersApi.revokeStandingConsent(12)
+
+    const [url, init] = f.mock.calls[0]
+    expect(url).toBe('/api/boards/12/publish-standing-consent')
+    expect(init?.method).toBe('DELETE')
+    expect(init?.body).toBeUndefined()
+  })
 })

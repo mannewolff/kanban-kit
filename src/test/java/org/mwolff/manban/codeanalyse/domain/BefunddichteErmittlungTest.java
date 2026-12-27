@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.within;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,9 @@ class BefunddichteErmittlungTest {
 
   private static final Instant DIESE_WOCHE = Instant.parse("2026-11-24T09:00:00Z");
   private static final int LETZTE = Kalenderwochen.ANZAHL - 1;
+
+  private static final Instant VORWOCHE = Instant.parse("2026-11-17T09:00:00Z");
+  private static final LocalDate WECHSEL = LocalDate.parse("2026-11-23");
 
   /** Die Eingaben einer Lage. */
   private static final class Lage {
@@ -55,6 +59,40 @@ class BefunddichteErmittlungTest {
               0,
               null,
               null));
+      return this;
+    }
+
+    Lage eigene(Instant publishedAt, Zustand vorher, Zustand endzustand, LocalDate seit) {
+      messungen.add(
+          new Messung(
+              "pub-" + messungen.size(),
+              publishedAt,
+              "base",
+              "1.0.0",
+              true,
+              null,
+              1,
+              vorher,
+              endzustand,
+              Analyse.EIGENE,
+              seit));
+      return this;
+    }
+
+    Lage gemischt(Instant publishedAt) {
+      messungen.add(
+          new Messung(
+              "pub-" + messungen.size(),
+              publishedAt,
+              "base",
+              "1.0.0",
+              false,
+              "missing-before",
+              1,
+              null,
+              funde(3, 100),
+              Analyse.GEMISCHT,
+              WECHSEL));
       return this;
     }
 
@@ -300,5 +338,89 @@ class BefunddichteErmittlungTest {
     Wochenwerte werte = lage().nichtZaehlend(kurzDanach, "incomplete").ermittle();
 
     assertThat(werte.dataSince()).isEqualTo(kurzDanach);
+  }
+
+  // --- Wechsel der Codeanalyse (Issue #2475) -----------------------------------------------
+
+  @Test
+  void ohneNeueFelder_keineWocheGemischt_undKeinWechseltag() {
+    Wochenwerte werte =
+        lage()
+            .zaehlend(DIESE_WOCHE, 2, funde(10, 1000), funde(5, 1000))
+            .nichtZaehlend(DIESE_WOCHE, "incomplete")
+            .ermittle();
+
+    assertThat(werte.analyseSeit()).isNull();
+    assertThat(werte.wochen()).noneMatch(Woche::gemischt);
+  }
+
+  @Test
+  void eigeneAnalyse_zaehltMit_undDerWechseltagStehtDa() {
+    Wochenwerte werte =
+        lage().eigene(DIESE_WOCHE, funde(10, 1000), funde(4, 1000), WECHSEL).ermittle();
+
+    Woche woche = laufende(werte);
+    assertThat(woche.zaehlendeMessungen()).isEqualTo(1);
+    assertThat(woche.vorher().funde()).isEqualTo(10);
+    assertThat(woche.endzustand().funde()).isEqualTo(4);
+    assertThat(woche.gemischt()).isFalse();
+    assertThat(werte.analyseSeit()).isEqualTo(WECHSEL);
+  }
+
+  @Test
+  void gemischteMessung_zaehltNicht_undIhreWocheIstGemischt() {
+    Wochenwerte werte =
+        lage()
+            .eigene(DIESE_WOCHE, funde(10, 1000), funde(4, 1000), WECHSEL)
+            .gemischt(DIESE_WOCHE)
+            .ermittle();
+
+    Woche woche = laufende(werte);
+    assertThat(woche.zaehlendeMessungen()).isEqualTo(1);
+    assertThat(woche.vorher().funde()).isEqualTo(10);
+    assertThat(woche.nichtZaehlend()).containsExactly(new NichtZaehlend("missing-before", 1));
+    assertThat(woche.gemischt()).isTrue();
+  }
+
+  @Test
+  void eineGemischteMessungAllein_machtDieWocheGemischt() {
+    assertThat(laufende(lage().gemischt(DIESE_WOCHE).ermittle()).gemischt()).isTrue();
+  }
+
+  @Test
+  void sonarQubeUndEigeneAnalyseInEinerWoche_ergebenEineGemischteWoche() {
+    Woche woche =
+        laufende(
+            lage()
+                .zaehlend(DIESE_WOCHE, 1, funde(8, 1000), funde(6, 1000))
+                .eigene(DIESE_WOCHE, funde(10, 1000), funde(4, 1000), WECHSEL)
+                .ermittle());
+
+    assertThat(woche.gemischt()).isTrue();
+    assertThat(woche.zaehlendeMessungen()).isEqualTo(2);
+    assertThat(woche.vorher().funde()).isEqualTo(18);
+  }
+
+  @Test
+  void dieWochenVorDemWechsel_bleibenUnveraendert() {
+    Lage vorher = lage().zaehlend(VORWOCHE, 2, funde(10, 1000), funde(5, 1000));
+    Woche ohneWechsel = vorher.ermittle().wochen().get(LETZTE - 1);
+
+    Wochenwerte mitWechsel =
+        vorher.eigene(DIESE_WOCHE, funde(20, 1000), funde(1, 1000), WECHSEL).ermittle();
+
+    assertThat(mitWechsel.wochen().get(LETZTE - 1)).isEqualTo(ohneWechsel);
+    assertThat(ohneWechsel.gemischt()).isFalse();
+  }
+
+  @Test
+  void derWechseltag_istDerJuengsteGemeldete() {
+    Wochenwerte werte =
+        lage()
+            .eigene(VORWOCHE, funde(1, 10), funde(1, 10), LocalDate.parse("2026-11-16"))
+            .eigene(DIESE_WOCHE, funde(1, 10), funde(1, 10), WECHSEL)
+            .ermittle();
+
+    assertThat(werte.analyseSeit()).isEqualTo(WECHSEL);
   }
 }

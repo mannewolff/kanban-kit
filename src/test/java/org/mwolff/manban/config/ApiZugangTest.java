@@ -53,6 +53,8 @@ class ApiZugangTest {
     "/api/projects/{projectId}/publish-approvers/{userId}, NUR_SESSION",
     "/api/boards/{boardId}/night-run-epic-costs, NUR_SESSION",
     "/api/boards/{boardId}/publish-orders, NUR_SESSION",
+    // Dauerhafte Zustimmung im Browser (Issue #2481, Plan #2477 E7): nur per Session.
+    "/api/boards/{boardId}/publish-standing-consent, NUR_SESSION",
     "/api/publish-orders/{id}/confirmation, NUR_SESSION",
     "/api/cards/{cardId}/night-run-epic-costs, NUR_SESSION",
     "/api/boards/{boardId}/night-run-models, SESSION_ODER_UNGEBUNDENES_TOKEN",

@@ -77,11 +77,13 @@ class OpenApiIT extends AbstractIntegrationTest {
    * Boards (Issue #2167, Plan #2152 A16), das Melden der Messungen der Codeanalyse (Issue #2277,
    * Plan #2272 V1) sowie Anlegen, Lesen, Melden und Bestätigen des Veröffentlichungsauftrags
    * (Issues #2319, #2320 und #2322, Plan #2310 V2 bis V5), das Bestätigen durch getippte Phrase
-   * (Plan #2347 E14, Issue #2435) und die Karten im Backlog mit Kommentaren (Issue #2460).
+   * (Plan #2347 E14, Issue #2435), die Karten im Backlog mit Kommentaren (Issue #2460) sowie
+   * Abfragen, Geben und Widerrufen der dauerhaften Zustimmung (Issue #2483, Plan #2477 E8).
    */
   private static final List<String> VERLAESSLICH_ZUM_START =
       List.of(
           "DELETE /api/kanban/items/{id}/labels",
+          "DELETE /api/kanban/publish-standing-consent",
           "GET /api/kanban/access",
           "GET /api/kanban/deployments/latest",
           "GET /api/kanban/dialog-items",
@@ -95,6 +97,7 @@ class OpenApiIT extends AbstractIntegrationTest {
           "GET /api/kanban/items/{id}/comments",
           "GET /api/kanban/labels",
           "GET /api/kanban/publish-orders/{runId}",
+          "GET /api/kanban/publish-standing-consent",
           "GET /api/kanban/search",
           "PATCH /api/kanban/items/{id}/comments/{commentId}",
           "POST /api/kanban/code-analysis-measurements",
@@ -109,6 +112,7 @@ class OpenApiIT extends AbstractIntegrationTest {
           "POST /api/kanban/publish-orders/{id}/confirmation",
           "POST /api/kanban/publish-orders/{id}/phrase-confirmation",
           "POST /api/kanban/publish-orders/{id}/state",
+          "POST /api/kanban/publish-standing-consent",
           "PUT /api/kanban/items/{id}",
           "PUT /api/kanban/items/{id}/move");
 

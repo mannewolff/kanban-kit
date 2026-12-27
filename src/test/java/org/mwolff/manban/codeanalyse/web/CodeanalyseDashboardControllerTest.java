@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.SerializationFeature;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -213,6 +214,46 @@ class CodeanalyseDashboardControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.hasMeasurements").value(true))
         .andExpect(jsonPath("$.dataSince").value(nullValue()));
+  }
+
+  /** Issue #2475: ohne Wechsel kein Tag und keine gemischte Woche, wie bisher. */
+  @Test
+  void ohneWechselStehtKeinWechseltagUndKeineWocheIstGemischt() throws Exception {
+    when(service.wochenwerte(USER, BOARD))
+        .thenReturn(new Wochenwerte(true, null, leereWochen(List.of())));
+
+    mvc.perform(get(PFAD))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.analysisSince").value(nullValue()))
+        .andExpect(jsonPath("$.weeks[0].mixed").value(false))
+        .andExpect(jsonPath("$.weeks[11].mixed").value(false));
+  }
+
+  /** Issue #2475: Der Tag des Wechsels steht als Datum, die gemischte Woche ist erkennbar. */
+  @Test
+  void derWechseltagStehtAlsDatumUndDieGemischteWocheIstErkennbar() throws Exception {
+    Woche gemischt =
+        new Woche(
+            wochenbeginn(11),
+            0,
+            null,
+            null,
+            null,
+            null,
+            List.of(new NichtZaehlend("missing-before", 1)),
+            true);
+    when(service.wochenwerte(USER, BOARD))
+        .thenReturn(
+            new Wochenwerte(
+                true, null, leereWochen(List.of(gemischt)), LocalDate.parse("2026-11-23")));
+
+    mvc.perform(get(PFAD))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.analysisSince").value("2026-11-23"))
+        .andExpect(jsonPath("$.weeks[10].mixed").value(false))
+        .andExpect(jsonPath("$.weeks[11].mixed").value(true))
+        .andExpect(jsonPath("$.weeks[11].countingMeasurements").value(0))
+        .andExpect(jsonPath("$.weeks[11].notCounting[0].reason").value("missing-before"));
   }
 
   @Test

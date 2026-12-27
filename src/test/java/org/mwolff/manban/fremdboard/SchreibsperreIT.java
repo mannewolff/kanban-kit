@@ -69,15 +69,18 @@ class SchreibsperreIT extends AbstractIntegrationTest {
   private static final String OWNER = "owner-sperre@example.com";
   private static final String NIGHT_RUNS = "POST /api/kanban/night-runs";
   private static final String PUBLISH_ORDERS = "/api/kanban/publish-orders";
+  private static final String STANDING_CONSENT = "/api/kanban/publish-standing-consent";
 
   /**
-   * Aufrufe, die nur der Zugang der Desktop-App ausführen darf (Issues #2340 und #2350): Mit dem
-   * gewöhnlichen Zugang endeten sie an der Art des Zugangs, noch vor der Sperre.
+   * Aufrufe, die nur der Zugang der Desktop-App ausführen darf (Issues #2340, #2350 und #2483): Mit
+   * dem gewöhnlichen Zugang endeten sie an der Art des Zugangs, noch vor der Sperre.
    */
   private static final Set<String> NUR_APP_ZUGANG =
       Set.of(
           "POST " + PUBLISH_ORDERS + "/{id}/confirmation",
-          "POST " + PUBLISH_ORDERS + "/{id}/phrase-confirmation");
+          "POST " + PUBLISH_ORDERS + "/{id}/phrase-confirmation",
+          "POST " + STANDING_CONSENT,
+          "DELETE " + STANDING_CONSENT);
 
   /** Format, mit dem die Beschreibung ein Dateifeld kennzeichnet. */
   private static final String BINAER = "binary";
@@ -246,6 +249,10 @@ class SchreibsperreIT extends AbstractIntegrationTest {
             Map.entry("attachment", anhang),
             Map.entry("publishOrder", auftrag),
             Map.entry("user", userId));
+    // Die dauerhafte Zustimmung (Issue #2481): Zustimmen kann nur, wer auf der Liste steht; erst
+    // danach kommt die Sperre des fremden Boards an die Reihe.
+    schreibe(
+        post("/api/projects/" + projekt + "/publish-approvers"), "{\"userId\":" + userId + "}");
     verbindeMitFremdemBoard(projekt, board);
   }
 
@@ -268,7 +275,11 @@ class SchreibsperreIT extends AbstractIntegrationTest {
             "POST /api/kanban/publish-orders",
             "POST /api/kanban/publish-orders/{id}/state",
             "POST /api/kanban/publish-orders/{id}/confirmation",
-            "POST /api/kanban/publish-orders/{id}/phrase-confirmation");
+            "POST /api/kanban/publish-orders/{id}/phrase-confirmation",
+            "POST /api/boards/{boardId}/publish-standing-consent",
+            "DELETE /api/boards/{boardId}/publish-standing-consent",
+            "POST /api/kanban/publish-standing-consent",
+            "DELETE /api/kanban/publish-standing-consent");
     assertThat(ungesperrt(gepruefte)).isEmpty();
   }
 

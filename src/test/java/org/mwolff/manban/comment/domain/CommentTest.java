@@ -84,7 +84,7 @@ class CommentTest {
   @Test
   void zugangsartUndKiBleibenBeimAendernDesTexts() {
     // Issue #2208, Plan #2206 E6: Der Absender steht beim Anlegen fest.
-    Comment neu = vonDerKi().withBody("## Gespräch\nNeu", null, "SESSION", SPAETER);
+    Comment neu = vonDerKi().withBody("## Gespräch\nNeu", null, "SESSION", SPAETER, false);
 
     assertThat(neu.zugangArt()).isEqualTo("STANDARD");
     assertThat(neu.vonKi()).isTrue();
@@ -117,6 +117,39 @@ class CommentTest {
     assertThat(kommentar("TOKEN").vonKi()).isFalse();
     assertThat(kurz.zugangArt()).isNull();
     assertThat(kurz.vonKi()).isFalse();
+    assertThat(kurz.verfasserBerechtigt()).isFalse();
+    assertThat(vonDerKi().verfasserBerechtigt()).isFalse();
+  }
+
+  private static Comment berechtigt(boolean wert) {
+    return new Comment(
+        7L, 1L, 3L, "Ada", "alt", ANGELEGT, ANGELEGT, null, "SESSION", null, null, null, null, null,
+        null, false, wert);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void derNeueTextUebernimmtDieBerechtigungDesLetztenSchreibers(boolean neu) {
+    // Issue #2487: Der Wert des letzten Schreibers ersetzt den bisherigen, in beide Richtungen.
+    Comment geaendert = berechtigt(!neu).withBody("neu", null, "SESSION", SPAETER, neu);
+
+    assertThat(geaendert.verfasserBerechtigt()).isEqualTo(neu);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void einGespiegelterKommentarIstNieVonEinemBerechtigten(boolean vomKitKonto) {
+    Comment neu =
+        Comment.gespiegelt(1L, "ext-1", "ada", "## Antwort", ANGELEGT, ANGELEGT, vomKitKonto);
+
+    assertThat(neu.verfasserBerechtigt()).isFalse();
+    assertThat(neu.withSpiegelText("neu", SPAETER).verfasserBerechtigt()).isFalse();
+    assertThat(neu.alsImFremdenSystemGeloescht(SPAETER).verfasserBerechtigt()).isFalse();
+  }
+
+  @Test
+  void eineAenderungImFremdenSystemNimmtDieBerechtigungWeg() {
+    assertThat(berechtigt(true).withSpiegelText("neu", SPAETER).verfasserBerechtigt()).isFalse();
   }
 
   @ParameterizedTest

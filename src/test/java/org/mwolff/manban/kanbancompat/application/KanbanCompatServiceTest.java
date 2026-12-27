@@ -1543,6 +1543,39 @@ class KanbanCompatServiceTest {
         .containsExactly(tuple("STANDARD", true), tuple("APP", false), tuple(null, false));
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void listComments_reichtVerfasserBerechtigtDurch(boolean berechtigt) {
+    // Given (Issue #2487): das Kit liest, ob der Verfasser entscheiden darf
+    Instant at = Instant.parse("2026-01-01T10:00:00Z");
+    when(commentService.list(1L, 42L))
+        .thenReturn(
+            List.of(
+                new CommentService.CommentView(
+                    9L,
+                    42L,
+                    3L,
+                    "Ada",
+                    "x",
+                    at,
+                    at,
+                    "SESSION",
+                    null,
+                    null,
+                    null,
+                    false,
+                    false,
+                    berechtigt)));
+
+    // When
+    List<KanbanCompatService.Comment> result = service.listComments(bound(), 42L);
+
+    // Then
+    assertThat(result)
+        .extracting(KanbanCompatService.Comment::verfasserBerechtigt)
+        .containsExactly(berechtigt);
+  }
+
   @Test
   void updateComment_delegatesToCommentService_whenCommentBelongsToCard() {
     // Given: der Kommentar 9 haengt an der Karte 42

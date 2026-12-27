@@ -52,7 +52,8 @@ import org.springframework.transaction.PlatformTransactionManager;
  * Kriterien 8, 9 und 11) und über den Zugang der Desktop-App, den einzigen Zugang, der bestätigt
  * (Issue #2322, E10; Vertrag V4; Kriterien 3 und 8). Dazu, ob die Bestätigung getippt oder geklickt
  * wurde (Issue #2348, Plan #2347 E5, E6), und das Bestätigen durch Tippen der Phrase (Issue #2350,
- * Plan #2347 E2 bis E4).
+ * Plan #2347 E2 bis E4), sowie Aufträge unter der dauerhaften Zustimmung (Issue #2483, Plan #2477;
+ * fachlich #2476 Kriterien 2 und 10).
  */
 // PMD.TooManyMethods, PMD.GodClass, PMD.CyclomaticComplexity, PMD.CouplingBetweenObjects,
 // PMD.ExcessiveImports: Je
@@ -367,6 +368,51 @@ class PublishOrderIT extends AbstractIntegrationTest {
     // Und auch eine berechtigte Person bestätigt ihn nicht mehr durch Tippen
     aufListe(welt.projekt(), welt.ownerId());
     tippenAbgewiesen(welt, id, false, 409);
+  }
+
+  @Test
+  @DisplayName("Szenario: Die Produktion bleibt ausgenommen")
+  void dieProduktionBleibtAusgenommen() throws Exception {
+    // Angenommen für eine Tafel besteht eine Zustimmung, die zählt
+    Welt welt = welt("zustimmung-produktion");
+    dauerhaftZugestimmt(welt);
+
+    // Wenn das Kit einen Auftrag mit dem Zusatz für die Produktion anlegt
+    anlegenId(
+        welt.kit(),
+        auftrag("lauf-produktion")
+            .put(MERGE_PRODUCTION, true)
+            .put(EXPIRES_AT, Instant.now().plus(1, ChronoUnit.HOURS).toString()));
+
+    // Dann steht dieser Auftrag offen auf der Tafel und wartet als Ganzes auf seine Bestätigung
+    ohneBestaetigung(welt, "lauf-produktion");
+    JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-produktion");
+    assertThat(amBoard.get(STATE).asText()).isEqualTo("open");
+    assertThat(amBoard.get(CONFIRMATION).isNull()).isTrue();
+    assertThat(lesen(welt.kit(), "lauf-produktion").get(MERGE_PRODUCTION).asBoolean()).isTrue();
+    // Und das Kit meldet ihn ohne diese Bestätigung nicht als gestartet — im Kit abzunehmen.
+  }
+
+  @Test
+  @DisplayName("Szenario: Ein Auftrag ohne Produktion unter der Zustimmung")
+  void einAuftragOhneProduktionUnterDerZustimmung() throws Exception {
+    // Angenommen für eine Tafel besteht eine Zustimmung, die zählt
+    Welt welt = welt("zustimmung-ohne-produktion");
+    dauerhaftZugestimmt(welt);
+    // Und das Kit hat einen Auftrag ohne den Zusatz für die Produktion angelegt
+    String id = anlegenGueltig(welt.kit(), "lauf-zustimmung");
+    ohneBestaetigung(welt, "lauf-zustimmung");
+
+    // Wenn das Kit meldet, dass es ihn gestartet hat
+    leer(melden(welt.kit(), id, meldung("started", null, "Unter der Zustimmung gestartet.")));
+
+    // Dann steht der Auftrag auf „gestartet“, ohne dass ihn jemand bestätigt hat
+    JsonNode furKit = lesen(welt.kit(), "lauf-zustimmung");
+    assertThat(furKit.get(STATE).asText()).isEqualTo("started");
+    assertThat(furKit.get(CONFIRMATION).isNull()).isTrue();
+    JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-zustimmung");
+    assertThat(amBoard.get(STATE).asText()).isEqualTo("started");
+    assertThat(amBoard.get(CONFIRMATION).isNull()).isTrue();
   }
 
   // --- V2: Anlegen -----------------------------------------------------------
@@ -1637,6 +1683,15 @@ class PublishOrderIT extends AbstractIntegrationTest {
             + " ON CONFLICT DO NOTHING",
         projekt,
         userId);
+  }
+
+  /** Der Owner steht auf der Liste und stimmt im Browser auf Dauer zu (Issue #2483). */
+  private void dauerhaftZugestimmt(Welt welt) throws Exception {
+    aufListe(welt.projekt(), welt.ownerId());
+    mvc.perform(
+            post("/api/boards/" + welt.board() + "/publish-standing-consent").cookie(welt.owner()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.consent.eligible").value(true));
   }
 
   private void sperreKonto(long userId) {

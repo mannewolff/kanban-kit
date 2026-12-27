@@ -18,6 +18,7 @@ public final class ZaehlregelValidator
 
   static final String ZUSTAND_FEHLT = "{codeanalyse.messung.zustandFehlt}";
   static final String GRUND_FEHLT = "{codeanalyse.messung.grundFehlt}";
+  static final String GEMISCHT_ZAEHLT = "{codeanalyse.messung.gemischtZaehlt}";
   static final String ZAHL_FEHLT = "{jakarta.validation.constraints.NotNull.message}";
   static final String ZAHL_NEGATIV = "{jakarta.validation.constraints.PositiveOrZero.message}";
 
@@ -31,6 +32,8 @@ public final class ZaehlregelValidator
     if (Boolean.TRUE.equals(counts)) {
       gueltig &= vorhanden(request.before() != null, "before", ZUSTAND_FEHLT, context);
       gueltig &= vorhanden(request.endzustand() != null, "final", ZUSTAND_FEHLT, context);
+      gueltig &=
+          vorhanden(!"mixed".equals(request.analysis()), "analysis", GEMISCHT_ZAEHLT, context);
     } else if (Boolean.FALSE.equals(counts)) {
       String reason = request.reason();
       gueltig &= vorhanden(reason != null && !reason.isBlank(), "reason", GRUND_FEHLT, context);

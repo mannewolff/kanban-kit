@@ -1,0 +1,19 @@
+-- ---------------------------------------------------------------------------
+-- Darf der Verfasser eines Kommentars entscheiden? (Issue #2487; Gegenstueck im Kit:
+-- mannewolff/claude-workflow-kit#4039)
+--
+-- verfasser_berechtigt ist genau dann wahr, wenn der letzte Schreiber den Text angemeldet im Browser
+-- geschrieben hat und dabei mit eigener Rolle OWNER, ADMIN oder CUSTOMER im Projekt war. Der Server
+-- ermittelt den Wert beim Anlegen und bei jeder Aenderung. Verliert die Person spaeter ihre Rolle,
+-- bleibt er stehen.
+--
+-- Kein Backfill: Altzeilen bleiben false, ebenso gespiegelte Kommentare und alles, was ueber einen
+-- Zugang kam.
+--
+-- Rein additiv: Eine aeltere App-Version laeuft gegen dieses Schema unveraendert.
+--
+-- Rueckweg (Flyway Community kennt kein Undo; von Hand, danach die Zeile von V90 aus
+-- flyway_schema_history loeschen):
+--   ALTER TABLE comment DROP COLUMN verfasser_berechtigt;
+-- ---------------------------------------------------------------------------
+ALTER TABLE comment ADD COLUMN verfasser_berechtigt boolean NOT NULL DEFAULT false;
