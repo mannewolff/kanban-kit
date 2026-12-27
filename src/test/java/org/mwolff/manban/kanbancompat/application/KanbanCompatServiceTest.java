@@ -47,6 +47,7 @@ import org.mwolff.manban.card.application.LabelService;
 import org.mwolff.manban.card.domain.CardType;
 import org.mwolff.manban.comment.application.CommentNotFoundException;
 import org.mwolff.manban.comment.application.CommentService;
+import org.mwolff.manban.comment.application.CommentService.CommentView;
 import org.mwolff.manban.kanbancompat.application.IdempotencyRecordStore.IdempotencyKey;
 import org.mwolff.manban.project.application.BoardQuelle;
 import org.mwolff.manban.project.application.FremdesBoardException;
@@ -186,6 +187,13 @@ class KanbanCompatServiceTest {
     // Vorgabe: eine Karte ohne eigenen Status ([Plan]-Karte, Vorhaben). Die Tests des
     // Arbeitspakets überschreiben das; die übrigen move-Tests prüfen das Verschieben.
     when(cardService.getCard(anyLong(), anyLong())).thenReturn(karte(null));
+    when(commentService.create(anyLong(), anyLong(), anyString(), any()))
+        .thenReturn(kommentar(815L), kommentar(816L));
+  }
+
+  private static CommentView kommentar(long id) {
+    return new CommentView(
+        id, 1L, 1L, "Manne", "Hallo", ANLAGE, ANLAGE, "TOKEN", "kit", null, "STANDARD", false);
   }
 
   @ParameterizedTest
@@ -1246,9 +1254,10 @@ class KanbanCompatServiceTest {
   @Test
   void comment_delegatesToCommentService() {
     // When
-    service.comment(bound(), 1L, "Hallo", null, null);
+    var created = service.comment(bound(), 1L, "Hallo", null, null);
 
-    // Then
+    // Then: die Antwort nennt die ID des angelegten Kommentars (Issue #2503).
+    assertThat(created).contains(new KanbanCompatService.CommentCreated(815L));
     verify(commentService).create(1L, 1L, "Hallo", null);
   }
 
@@ -1280,10 +1289,12 @@ class KanbanCompatServiceTest {
     when(boardService.requireProjectId(BOARD)).thenReturn(PROJECT);
 
     // When
-    service.comment(bound(), 1L, "Hallo", "k-1", null);
-    service.comment(bound(), 1L, "Hallo", "k-1", null);
+    var first = service.comment(bound(), 1L, "Hallo", "k-1", null);
+    var again = service.comment(bound(), 1L, "Hallo", "k-1", null);
 
     // Then
+    assertThat(first).contains(new KanbanCompatService.CommentCreated(815L));
+    assertThat(again).isEqualTo(first);
     verify(commentService, times(1)).create(1L, 1L, "Hallo", null);
     assertThat(idempotencyStore.size()).isEqualTo(1);
   }

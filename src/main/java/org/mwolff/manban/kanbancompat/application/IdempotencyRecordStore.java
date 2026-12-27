@@ -25,7 +25,8 @@ public interface IdempotencyRecordStore {
    *
    * @param endpoint der Befehl, für den der Schlüssel zuerst verwendet wurde
    * @param status der Statuscode der ersten Antwort
-   * @param body der Antwortrumpf in abgelegter Form; {@code null} bei einem Befehl ohne Rumpf
+   * @param body der Antwortrumpf in abgelegter Form; {@code null}, wenn die erste Antwort keinen
+   *     hatte
    */
   record Stored(String endpoint, int status, @Nullable String body) {}
 

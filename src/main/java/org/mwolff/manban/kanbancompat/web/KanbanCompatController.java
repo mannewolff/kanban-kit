@@ -40,6 +40,7 @@ import org.mwolff.manban.kanbancompat.application.KanbanArchivService.SearchPage
 import org.mwolff.manban.kanbancompat.application.KanbanCompatService;
 import org.mwolff.manban.kanbancompat.application.KanbanCompatService.Activity;
 import org.mwolff.manban.kanbancompat.application.KanbanCompatService.Comment;
+import org.mwolff.manban.kanbancompat.application.KanbanCompatService.CommentCreated;
 import org.mwolff.manban.kanbancompat.application.KanbanCompatService.Created;
 import org.mwolff.manban.kanbancompat.application.KanbanCompatService.Epic;
 import org.mwolff.manban.kanbancompat.application.KanbanCompatService.Item;
@@ -511,6 +512,9 @@ class KanbanCompatController {
           "Hängt einen Kommentar (Markdown) an eine Karte des gebundenen Boards. Mit dem Header"
               + " Idempotency-Key entsteht der Kommentar je Projekt und Schlüssel genau einmal;"
               + " zwei verschiedene Schlüssel mit gleichem Text ergeben bewusst zwei Kommentare."
+              + " Die Antwort nennt die ID des Kommentars; eine Wiederholung mit demselben"
+              + " Schlüssel nennt die des ursprünglichen, auch wenn dieser inzwischen bearbeitet"
+              + " oder gelöscht ist."
               + " Der Header X-Night-Run ordnet den Kommentar einem Lauf zu; so meldet etwa ein"
               + " laufender Lauf seinen Laufstand (Kommentar \"## Laufstand\": woran er gerade"
               + " arbeitet). "
@@ -543,7 +547,7 @@ class KanbanCompatController {
   @ApiVertrag(stabilitaet = Stabilitaet.VERLAESSLICH)
   @PostMapping("/items/{id}/comments")
   @ResponseStatus(HttpStatus.CREATED)
-  void comment(
+  @Nullable CommentCreated comment(
       @Nullable Authentication authentication,
       @Parameter(description = BESCHREIBUNG_ID, example = "4711") @PathVariable long id,
       @Valid @RequestBody CommentRequest request,
@@ -555,12 +559,16 @@ class KanbanCompatController {
       @Parameter(description = BESCHREIBUNG_LAUFKENNUNG, example = "2026-10-05T12:58:05Z")
           @RequestHeader(value = Laufkennung.HEADER, required = false)
           @Nullable String laufkennung) {
-    service.comment(
-        principal(authentication),
-        id,
-        request.body(),
-        idempotencyKey,
-        Laufkennung.ausHeader(laufkennung));
+    // Leer nur bei der Wiederholung eines Schlüssels aus einer Fassung ohne Rumpf (Issue #2503):
+    // null ergibt dann wie damals 201 ohne Rumpf.
+    return service
+        .comment(
+            principal(authentication),
+            id,
+            request.body(),
+            idempotencyKey,
+            Laufkennung.ausHeader(laufkennung))
+        .orElse(null);
   }
 
   /**

@@ -309,7 +309,9 @@ Adressierung wie bei `/items/{id}/move` und `/items/{id}/comments`; `board.mjs` 
 übergebene Board-Nummer intern in diese ID auf.
 
 Kommentare tragen in `GET /api/kanban/items/{id}/comments` zusätzlich ihr Feld `id` — dieselbe ID
-wie in `GET /api/cards/{id}/comments`. Mit ihr ersetzt
+wie in `GET /api/cards/{id}/comments`. Auch die Antwort auf einen neuen Kommentar
+(`POST /api/kanban/items/{id}/comments`, 201) nennt sie als `{"id": …}`; eine Wiederholung mit
+demselben `Idempotency-Key` nennt die ID des ursprünglichen Kommentars. Mit ihr ersetzt
 `PATCH /api/kanban/items/{id}/comments/{commentId}` und `{"body": "…"}` den Text an Ort und Stelle
 (Antwort 204), statt einen neuen Kommentar anzuhängen; so erneuert das Kit seinen Abschlussbericht
 und den Kommentar `## Laufstand`. Ersetzen darf nur der Autor selbst (403 sonst); ein Kommentar

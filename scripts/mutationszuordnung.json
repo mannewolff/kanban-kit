@@ -105,6 +105,7 @@
   "src/test/java/org/mwolff/manban/kanbancompat/KanbanCompatArchivIT.java": ["src/main/java/org/mwolff/manban/kanbancompat/application/KanbanArchivService.java"],
   "src/test/java/org/mwolff/manban/kanbancompat/KanbanVerlaufHerkunftIT.java": ["src/main/java/org/mwolff/manban/kanbancompat/application/KanbanCompatService.java", "src/main/java/org/mwolff/manban/kanbancompat/application/KanbanArchivService.java"],
   "src/test/java/org/mwolff/manban/kanbancompat/KanbanCompatLabelsIT.java": ["src/main/java/org/mwolff/manban/card/application/FreigabeLabels.java"],
+  "src/test/java/org/mwolff/manban/kanbancompat/KanbanCompatCommentIdIT.java": ["src/main/java/org/mwolff/manban/kanbancompat/application/IdempotencyGuard.java", "src/main/java/org/mwolff/manban/kanbancompat/application/KanbanCompatService.java", "src/main/java/org/mwolff/manban/kanbancompat/web/KanbanCompatController.java"],
   "src/test/java/org/mwolff/manban/kanbancompat/KanbanCompatDependenciesIT.java": ["src/main/java/org/mwolff/manban/kanbancompat/application/KanbanCompatService.java"],
   "src/test/java/org/mwolff/manban/kanbancompat/KanbanCompatDerivedFromIT.java": ["src/main/java/org/mwolff/manban/kanbancompat/application/KanbanCompatService.java"],
   "src/test/java/org/mwolff/manban/kanbancompat/KanbanCompatDirectColumnIT.java": ["src/main/java/org/mwolff/manban/kanbancompat/application/KanbanCompatService.java"],

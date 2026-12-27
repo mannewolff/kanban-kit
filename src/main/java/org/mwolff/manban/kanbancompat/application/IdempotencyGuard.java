@@ -1,7 +1,7 @@
 package org.mwolff.manban.kanbancompat.application;
 
 import java.time.Clock;
-import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 import org.mwolff.manban.kanbancompat.application.IdempotencyRecordStore.IdempotencyKey;
 import org.mwolff.manban.kanbancompat.application.IdempotencyRecordStore.Stored;
@@ -39,25 +39,26 @@ public class IdempotencyGuard {
   /** Führt einen Befehl mit Antwortrumpf höchstens einmal je Projekt und Schlüssel aus. */
   public <T> T execute(
       long projectId, String key, String endpoint, Class<T> type, Supplier<T> action) {
+    return executeOrEmpty(projectId, key, endpoint, type, action)
+        .orElseThrow(() -> new IllegalStateException("Abgelegte Antwort ohne Rumpf: " + endpoint));
+  }
+
+  /**
+   * Wie {@link #execute}, für einen Befehl, der früher ohne Rumpf antwortete (Issue #2503).
+   *
+   * @return die Antwort; leer, wenn die abgelegte Ausführung noch aus einer Fassung ohne Rumpf
+   *     stammt — die Wiederholung antwortet dann wie jene
+   */
+  public <T> Optional<T> executeOrEmpty(
+      long projectId, String key, String endpoint, Class<T> type, Supplier<T> action) {
     IdempotencyKey id = new IdempotencyKey(projectId, key);
     if (store.claim(id, endpoint, clock.instant())) {
       T result = action.get();
       store.complete(id, CREATED, result);
-      return result;
+      return Optional.of(result);
     }
-    Stored stored = storedFor(id, endpoint);
-    return store.decode(id, Objects.requireNonNull(stored.body(), "abgelegter Rumpf"), type);
-  }
-
-  /** Führt einen Befehl ohne Antwortrumpf höchstens einmal je Projekt und Schlüssel aus. */
-  public void execute(long projectId, String key, String endpoint, Runnable action) {
-    IdempotencyKey id = new IdempotencyKey(projectId, key);
-    if (store.claim(id, endpoint, clock.instant())) {
-      action.run();
-      store.complete(id, CREATED, null);
-      return;
-    }
-    storedFor(id, endpoint);
+    return Optional.ofNullable(storedFor(id, endpoint).body())
+        .map(body -> store.decode(id, body, type));
   }
 
   /** Die abgelegte Ausführung — sofern sie zu demselben Befehl gehört. */

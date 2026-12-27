@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.mwolff.manban.accesstoken.application.KanbanPrincipal;
 import org.mwolff.manban.board.application.BoardService;
@@ -479,9 +480,12 @@ public class KanbanCompatService {
    *
    * <p>Die Laufkennung geht an das Anlegen (Issue #1428). Eine Wiederholung mit demselben Schlüssel
    * fasst den Kommentar nicht an; er behält die Kennung des ersten Anlegens.
+   *
+   * @return die ID des Kommentars, bei einer Wiederholung die des ursprünglichen (Issue #2503);
+   *     leer nur, wenn der Schlüssel aus einer Fassung stammt, die sie noch nicht ablegte
    */
   @Transactional
-  public void comment(
+  public Optional<CommentCreated> comment(
       KanbanPrincipal principal,
       long cardId,
       String body,
@@ -491,15 +495,19 @@ public class KanbanCompatService {
     ingest.requireOnBoard(principal.userId(), cardId, boardId);
     pruefeSchreibbar(boardId);
     String idempotent = normalizeIdempotencyKey(idempotencyKey);
+    Supplier<CommentCreated> action =
+        () ->
+            new CommentCreated(
+                commentService.create(principal.userId(), cardId, body, laufStart).id());
     if (idempotent == null) {
-      commentService.create(principal.userId(), cardId, body, laufStart);
-      return;
+      return Optional.of(action.get());
     }
-    idempotency.execute(
+    return idempotency.executeOrEmpty(
         boardService.requireProjectId(boardId),
         idempotent,
         "POST /items/" + cardId + "/comments",
-        () -> commentService.create(principal.userId(), cardId, body, laufStart));
+        CommentCreated.class,
+        action);
   }
 
   /**
@@ -892,6 +900,15 @@ public class KanbanCompatService {
                       + " wurde; id und number zeigen dann diese.",
               example = "true")
           boolean created) {}
+
+  /**
+   * Antwort auf einen neuen Kommentar (Issue #2503). Bewusst nur die ID: Einen Verfasser wertet das
+   * claude-workflow-kit in dieser Antwort anders aus.
+   */
+  @Schema(description = "Der angelegte Kommentar.")
+  public record CommentCreated(
+      @Schema(description = "ID; dieselbe wie beim Lesen der Kommentare.", example = "815")
+          long id) {}
 
   @Schema(description = "Ein Vorhaben: Klammer um zusammengehörige Karten.")
   public record Epic(

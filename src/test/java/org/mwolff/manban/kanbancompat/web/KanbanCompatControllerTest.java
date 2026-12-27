@@ -14,6 +14,7 @@ import java.lang.reflect.Method;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
@@ -247,11 +248,14 @@ class KanbanCompatControllerTest {
   void comment_withBoundPrincipal_delegates() {
     // Given
     var request = new KanbanCompatController.CommentRequest("hello");
+    var created = new KanbanCompatService.CommentCreated(815L);
+    when(service.comment(PRINCIPAL, 8L, "hello", null, null)).thenReturn(Optional.of(created));
 
     // When
-    controller.comment(boundAuthentication(), 8L, request, null, null);
+    var result = controller.comment(boundAuthentication(), 8L, request, null, null);
 
     // Then
+    assertThat(result).isSameAs(created);
     verify(service).comment(PRINCIPAL, 8L, "hello", null, null);
   }
 
