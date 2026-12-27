@@ -2,8 +2,6 @@ package org.mwolff.manban.push.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -14,6 +12,8 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Prüft das ES256-JWT nach RFC 8292 (Issue #1996): Die Signatur hält der Prüfung durch das JDK
@@ -64,8 +64,8 @@ class VapidSignaturTest {
     JsonNode kopf = teil(token("https://push.example.net/x"), 0);
 
     // Then
-    assertThat(kopf.get("alg").asText()).isEqualTo("ES256");
-    assertThat(kopf.get("typ").asText()).isEqualTo("JWT");
+    assertThat(kopf.get("alg").asString()).isEqualTo("ES256");
+    assertThat(kopf.get("typ").asString()).isEqualTo("JWT");
   }
 
   @Test
@@ -74,8 +74,8 @@ class VapidSignaturTest {
     JsonNode ansprueche = teil(token("https://push.example.net:8443/push/abc?x=1"), 1);
 
     // Then
-    assertThat(ansprueche.get("aud").asText()).isEqualTo("https://push.example.net:8443");
-    assertThat(ansprueche.get("sub").asText()).isEqualTo(SUBJECT);
+    assertThat(ansprueche.get("aud").asString()).isEqualTo("https://push.example.net:8443");
+    assertThat(ansprueche.get("sub").asString()).isEqualTo(SUBJECT);
     long exp = ansprueche.get("exp").asLong();
     assertThat(exp).isGreaterThan(JETZT.getEpochSecond());
     assertThat(exp).isLessThanOrEqualTo(JETZT.plusSeconds(24 * 3600).getEpochSecond());
@@ -87,7 +87,7 @@ class VapidSignaturTest {
     JsonNode ansprueche = teil(token("https://push.example.net:443/push"), 1);
 
     // Then
-    assertThat(ansprueche.get("aud").asText()).isEqualTo("https://push.example.net");
+    assertThat(ansprueche.get("aud").asString()).isEqualTo("https://push.example.net");
   }
 
   @Test
@@ -96,7 +96,7 @@ class VapidSignaturTest {
     JsonNode ansprueche = teil(token("http://localhost:80/push"), 1);
 
     // Then
-    assertThat(ansprueche.get("aud").asText()).isEqualTo("http://localhost");
+    assertThat(ansprueche.get("aud").asString()).isEqualTo("http://localhost");
   }
 
   @Test
@@ -105,7 +105,7 @@ class VapidSignaturTest {
     JsonNode ansprueche = teil(token("HTTPS://Push.Example.net:80/push"), 1);
 
     // Then: Schema und Host klein, Port 80 ist für https kein Standardport.
-    assertThat(ansprueche.get("aud").asText()).isEqualTo("https://push.example.net:80");
+    assertThat(ansprueche.get("aud").asString()).isEqualTo("https://push.example.net:80");
   }
 
   @Test
@@ -120,7 +120,7 @@ class VapidSignaturTest {
     JsonNode ansprueche = teil(token, 1);
 
     // Then
-    assertThat(ansprueche.get("sub").asText()).isEqualTo(subject);
+    assertThat(ansprueche.get("sub").asString()).isEqualTo(subject);
   }
 
   @Test

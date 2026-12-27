@@ -1,11 +1,11 @@
 package org.mwolff.manban.comment.domain;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Ein Codeblock eines Kommentars mit der Infozeile {@code json <kennung>} (Issue #2210, Vertrag
@@ -16,7 +16,13 @@ final class KitBlock {
 
   private static final char BACKTICK = '`';
   private static final int MIN_ZAUN = 3;
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+
+  /**
+   * Mit den Vorgaben von Jackson 2: Text hinter dem ersten Wert ist kein Fehler (Issue #2499),
+   * sonst verlöre ein schon gespeicherter Kommentar seinen Block.
+   */
+  private static final JsonMapper MAPPER = JsonMapper.builderWithJackson2Defaults().build();
+
   private static final Pattern LEERRAUM = Pattern.compile("\\s+");
 
   private KitBlock() {}
@@ -47,7 +53,7 @@ final class KitBlock {
   static Optional<JsonNode> alsJson(String inhalt) {
     try {
       return Optional.of(MAPPER.readTree(inhalt));
-    } catch (JsonProcessingException e) {
+    } catch (JacksonException e) {
       return Optional.empty();
     }
   }

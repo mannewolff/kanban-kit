@@ -9,8 +9,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -31,6 +29,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Die Szenarien des Fachplans #2101 an der Schnittstelle {@code GET
@@ -76,7 +76,7 @@ class EntscheidungsketteSzenarienIT extends AbstractIntegrationTest {
     JsonNode kette = kette(o.owner(), paket.id());
 
     assertThat(kette.get("sichtbar").asBoolean()).isTrue();
-    assertThat(kette.get("art").asText()).isEqualTo("PAKET");
+    assertThat(kette.get("art").asString()).isEqualTo("PAKET");
     assertThat(abschnittsarten(kette)).containsExactly("IDEE", "FACHPLAN", "PLAN", "PAKET");
     assertThat(gliedarten(kette, "PAKET"))
         .containsExactly(
@@ -90,36 +90,36 @@ class EntscheidungsketteSzenarienIT extends AbstractIntegrationTest {
     List<JsonNode> alle = alleGlieder(kette);
     assertThat(alle).hasSizeGreaterThanOrEqualTo(13);
     for (JsonNode g : alle) {
-      String art = g.get("art").asText();
-      assertThat(g.get("zustand").asText()).as("Zustand von %s", art).isEqualTo(ERFASST);
+      String art = g.get("art").asString();
+      assertThat(g.get("zustand").asString()).as("Zustand von %s", art).isEqualTo(ERFASST);
       assertThat(name(g.get("ausgefuehrtVon"))).as("Akteur von %s", art).isNotNull();
       assertThat(g.get("zeitpunkt").isNull()).as("Zeitpunkt von %s", art).isFalse();
       assertThat(g.get("quelle").get("karte").isNull()).as("Quelle von %s", art).isFalse();
       assertThat(g.get("hinweise")).as("Hinweise an %s", art).isEmpty();
     }
-    assertThat(einziges(kette, "IDEE", "IDEE").get("ergebnis").asText())
+    assertThat(einziges(kette, "IDEE", "IDEE").get("ergebnis").asString())
         .startsWith("Issue #" + o.nummer("fachplan"));
-    assertThat(einziges(kette, "PAKET", "HERKUNFT").get("ausgefuehrtVon").get("name").asText())
+    assertThat(einziges(kette, "PAKET", "HERKUNFT").get("ausgefuehrtVon").get("name").asString())
         .isEqualTo(MODELL);
     JsonNode review = einziges(kette, "PAKET", "ISSUE_REVIEW");
-    assertThat(review.get("pruefung").get("pruefer").get(0).get("modell").asText())
+    assertThat(review.get("pruefung").get("pruefer").get(0).get("modell").asString())
         .isEqualTo("fable");
     JsonNode freigabe = einziges(kette, "PAKET", "FREIGABE");
-    assertThat(freigabe.get("freigabe").get("fall").asText()).isEqualTo("ZUG_NACH_READY");
-    assertThat(freigabe.get("freigegebenVon").get("name").asText()).isEqualTo(MENSCH);
+    assertThat(freigabe.get("freigabe").get("fall").asString()).isEqualTo("ZUG_NACH_READY");
+    assertThat(freigabe.get("freigegebenVon").get("name").asString()).isEqualTo(MENSCH);
     JsonNode umsetzung = einziges(kette, "PAKET", "UMSETZUNG").get("umsetzung");
-    assertThat(umsetzung.get("ausgang").asText()).isEqualTo("ABGESCHLOSSEN");
-    assertThat(umsetzung.get("commit").asText()).isEqualTo("abc1234");
-    assertThat(umsetzung.get("prueflauf").get("wert").asText()).isEqualTo("gruen");
+    assertThat(umsetzung.get("ausgang").asString()).isEqualTo("ABGESCHLOSSEN");
+    assertThat(umsetzung.get("commit").asString()).isEqualTo("abc1234");
+    assertThat(umsetzung.get("prueflauf").get("wert").asString()).isEqualTo("gruen");
     assertThat(einziges(kette, "PAKET", "CODE_REVIEW").get("codeReview").isNull()).isFalse();
     JsonNode uebertragung = einziges(kette, "PAKET", "UEBERTRAGUNG");
-    assertThat(uebertragung.get("ergebnis").asText()).isEqualTo("übertragen");
-    assertThat(uebertragung.get("freigegebenVon").get("name").asText()).isEqualTo(MENSCH);
-    assertThat(uebertragung.get("uebertragung").get("weg").asText()).isEqualTo("LOKAL");
+    assertThat(uebertragung.get("ergebnis").asString()).isEqualTo("übertragen");
+    assertThat(uebertragung.get("freigegebenVon").get("name").asString()).isEqualTo(MENSCH);
+    assertThat(uebertragung.get("uebertragung").get("weg").asString()).isEqualTo("LOKAL");
     JsonNode veroeffentlichung = einziges(kette, "PAKET", "VEROEFFENTLICHUNG");
-    assertThat(veroeffentlichung.get("veroeffentlichung").get("version").asText())
+    assertThat(veroeffentlichung.get("veroeffentlichung").get("version").asString())
         .isEqualTo("1.4.0");
-    assertThat(veroeffentlichung.get("ergebnis").asText()).isEqualTo("veröffentlicht");
+    assertThat(veroeffentlichung.get("ergebnis").asString()).isEqualTo("veröffentlicht");
   }
 
   @Test
@@ -134,12 +134,12 @@ class EntscheidungsketteSzenarienIT extends AbstractIntegrationTest {
     JsonNode kette = kette(o.owner(), paket.id());
 
     JsonNode umsetzung = einziges(kette, "PAKET", "UMSETZUNG");
-    assertThat(umsetzung.get("zustand").asText()).isEqualTo(ERFASST);
-    assertThat(umsetzung.get("ausgefuehrtVon").get("name").asText()).isEqualTo(ZUGANG);
+    assertThat(umsetzung.get("zustand").asString()).isEqualTo(ERFASST);
+    assertThat(umsetzung.get("ausgefuehrtVon").get("name").asString()).isEqualTo(ZUGANG);
     assertThat(umsetzung.get("zeitpunkt").isNull()).isFalse();
     assertThat(umsetzung.get("umsetzung").get("commit").isNull()).isTrue();
-    assertThat(einziges(kette, "PLAN", "HERKUNFT").get("zustand").asText()).isEqualTo(ERFASST);
-    assertThat(einziges(kette, "PAKET", "UEBERTRAGUNG").get("zustand").asText())
+    assertThat(einziges(kette, "PLAN", "HERKUNFT").get("zustand").asString()).isEqualTo(ERFASST);
+    assertThat(einziges(kette, "PAKET", "UEBERTRAGUNG").get("zustand").asString())
         .isEqualTo(NICHT_ERFASST);
   }
 
@@ -166,20 +166,20 @@ class EntscheidungsketteSzenarienIT extends AbstractIntegrationTest {
 
     JsonNode kette = kette(o.owner(), fachplan.id());
 
-    assertThat(kette.get("art").asText()).isEqualTo("FACHPLAN");
+    assertThat(kette.get("art").asString()).isEqualTo("FACHPLAN");
     assertThat(gliedarten(kette, "FACHPLAN")).containsExactly("HERKUNFT", "PRUEFRUNDE");
     JsonNode runde = einziges(kette, "FACHPLAN", "PRUEFRUNDE");
-    assertThat(runde.get("pruefung").get("art").asText()).isEqualTo("FACHPLAN_REVIEW");
-    assertThat(runde.get("pruefung").get("einarbeitung").get("zustand").asText())
+    assertThat(runde.get("pruefung").get("art").asString()).isEqualTo("FACHPLAN_REVIEW");
+    assertThat(runde.get("pruefung").get("einarbeitung").get("zustand").asString())
         .isEqualTo(ERFASST);
     List<Integer> verwiesen = new ArrayList<>();
     for (JsonNode n : kette.get("nachfahren")) {
       verwiesen.add(n.get("verweis").get("nummer").asInt());
-      assertThat(n.get("spalte").asText()).isNotBlank();
+      assertThat(n.get("spalte").asString()).isNotBlank();
       assertThat(n.get("zuletztErreicht").isNull()).isFalse();
     }
     assertThat(verwiesen).containsExactlyElementsOf(nummern);
-    assertThat(kette.get("nachfahren").get(1).get("zuletztErreicht").asText())
+    assertThat(kette.get("nachfahren").get(1).get("zuletztErreicht").asString())
         .isEqualTo("UMSETZUNG");
   }
 
@@ -200,14 +200,14 @@ class EntscheidungsketteSzenarienIT extends AbstractIntegrationTest {
 
     JsonNode freigabe = einziges(kette(o.owner(), paket.id()), "PAKET", "FREIGABE");
 
-    assertThat(freigabe.get("freigabe").get("fall").asText()).isEqualTo("KENNZEICHEN");
-    assertThat(freigabe.get("freigegebenVon").get("typ").asText()).isEqualTo("MENSCH");
-    assertThat(freigabe.get("freigegebenVon").get("name").asText()).isEqualTo(MENSCH);
-    assertThat(freigabe.get("ausgefuehrtVon").get("typ").asText()).isEqualTo("WERKZEUG");
-    assertThat(freigabe.get("ausgefuehrtVon").get("name").asText()).isEqualTo(ZUGANG);
+    assertThat(freigabe.get("freigabe").get("fall").asString()).isEqualTo("KENNZEICHEN");
+    assertThat(freigabe.get("freigegebenVon").get("typ").asString()).isEqualTo("MENSCH");
+    assertThat(freigabe.get("freigegebenVon").get("name").asString()).isEqualTo(MENSCH);
+    assertThat(freigabe.get("ausgefuehrtVon").get("typ").asString()).isEqualTo("WERKZEUG");
+    assertThat(freigabe.get("ausgefuehrtVon").get("name").asString()).isEqualTo(ZUGANG);
     assertThat(freigabe.get("quelle").get("nummer").asInt()).isEqualTo(fachplan.number());
-    Instant gesetzt = Instant.parse(freigabe.get("zeitpunkt").asText());
-    Instant gezogen = Instant.parse(freigabe.get("freigabe").get("zugNachReady").asText());
+    Instant gesetzt = Instant.parse(freigabe.get("zeitpunkt").asString());
+    Instant gezogen = Instant.parse(freigabe.get("freigabe").get("zugNachReady").asString());
     assertThat(gesetzt).isBeforeOrEqualTo(gezogen);
   }
 
@@ -220,7 +220,7 @@ class EntscheidungsketteSzenarienIT extends AbstractIntegrationTest {
 
     JsonNode fachplan = einziges(kette(o.owner(), paket.id()), "FACHPLAN", "HERKUNFT");
 
-    assertThat(fachplan.get("zustand").asText()).isEqualTo("NICHT_VORGESEHEN");
+    assertThat(fachplan.get("zustand").asString()).isEqualTo("NICHT_VORGESEHEN");
   }
 
   @Test
@@ -232,7 +232,7 @@ class EntscheidungsketteSzenarienIT extends AbstractIntegrationTest {
 
     JsonNode glied = einziges(kette(o.owner(), paket.id()), "PAKET", "UEBERTRAGUNG");
 
-    assertThat(glied.get("zustand").asText()).isEqualTo(NICHT_ERFASST);
+    assertThat(glied.get("zustand").asString()).isEqualTo(NICHT_ERFASST);
     assertThat(glied.get("uebertragung").isNull()).isTrue();
     assertThat(glied.get("hinweise")).isEmpty();
   }
@@ -253,9 +253,9 @@ class EntscheidungsketteSzenarienIT extends AbstractIntegrationTest {
 
     JsonNode glied = einziges(kette(o.owner(), paket.id()), "PAKET", "UEBERTRAGUNG");
 
-    assertThat(glied.get("zustand").asText()).isEqualTo(NICHT_ERFASST);
+    assertThat(glied.get("zustand").asString()).isEqualTo(NICHT_ERFASST);
     assertThat(glied.get("hinweise"))
-        .extracting(JsonNode::asText)
+        .extracting(JsonNode::asString)
         .containsExactly("VON_HAND_GEAENDERT");
     assertThat(glied.get("uebertragung").isNull()).isTrue();
     assertThat(glied.get("ausgefuehrtVon").isNull()).isTrue();
@@ -274,7 +274,7 @@ class EntscheidungsketteSzenarienIT extends AbstractIntegrationTest {
 
     assertThat(versuche)
         .extracting(
-            g -> g.get("ergebnis").asText(), g -> g.get("uebertragung").get("commit").asText())
+            g -> g.get("ergebnis").asString(), g -> g.get("uebertragung").get("commit").asString())
         .containsExactly(tuple("nicht übertragen", "c-1"), tuple("übertragen", "c-2"));
   }
 
@@ -297,14 +297,14 @@ class EntscheidungsketteSzenarienIT extends AbstractIntegrationTest {
     JsonNode kette = kette(o.owner(), paket.id());
 
     for (JsonNode g : glieder(kette, "FACHPLAN", null)) {
-      assertThat(g.get("zustand").asText()).isEqualTo(ERFASST);
+      assertThat(g.get("zustand").asString()).isEqualTo(ERFASST);
       assertThat(name(g.get("ausgefuehrtVon"))).isNotNull();
       assertThat(g.get("zeitpunkt").isNull()).isFalse();
       assertThat(g.get("quelle").get("oeffenbar").asBoolean()).isFalse();
     }
     JsonNode verweis = einziges(kette, "FACHPLAN", "HERKUNFT").get("quelle");
     assertThat(verweis.get("nummer").asInt()).isEqualTo(fachplan.number());
-    assertThat(verweis.get("titel").asText()).isEqualTo("[Fachlich] Archiviert");
+    assertThat(verweis.get("titel").asString()).isEqualTo("[Fachlich] Archiviert");
     assertThat(gliedarten(kette, "FACHPLAN")).containsExactly("HERKUNFT", "PRUEFRUNDE");
   }
 
@@ -333,11 +333,12 @@ class EntscheidungsketteSzenarienIT extends AbstractIntegrationTest {
     JsonNode kette = kette(o.owner(), paket.id());
 
     JsonNode planGlied = einziges(kette, "PLAN", "HERKUNFT");
-    assertThat(planGlied.get("zustand").asText()).isEqualTo(NICHT_ERFASST);
+    assertThat(planGlied.get("zustand").asString()).isEqualTo(NICHT_ERFASST);
     assertThat(planGlied.get("quelle").get("nummer").asInt()).isEqualTo(plan.number());
     assertThat(planGlied.get("quelle").get("titel").isNull()).isTrue();
-    assertThat(einziges(kette, "FACHPLAN", "HERKUNFT").get("zustand").asText()).isEqualTo(ERFASST);
-    assertThat(einziges(kette, "PAKET", "HERKUNFT").get("zustand").asText()).isEqualTo(ERFASST);
+    assertThat(einziges(kette, "FACHPLAN", "HERKUNFT").get("zustand").asString())
+        .isEqualTo(ERFASST);
+    assertThat(einziges(kette, "PAKET", "HERKUNFT").get("zustand").asString()).isEqualTo(ERFASST);
   }
 
   @Test
@@ -377,9 +378,9 @@ class EntscheidungsketteSzenarienIT extends AbstractIntegrationTest {
     String antwort = roh(o.owner(), paket.id());
     JsonNode glied = einziges(json.readTree(antwort), "PLAN", "HERKUNFT");
 
-    assertThat(glied.get("zustand").asText()).isEqualTo(NICHT_ERFASST);
+    assertThat(glied.get("zustand").asString()).isEqualTo(NICHT_ERFASST);
     assertThat(glied.get("hinweise"))
-        .extracting(JsonNode::asText)
+        .extracting(JsonNode::asString)
         .containsExactly("ANDERES_PROJEKT");
     assertThat(glied.get("quelle").get("nummer").isNull()).isTrue();
     assertThat(glied.get("quelle").get("titel").isNull()).isTrue();
@@ -402,7 +403,7 @@ class EntscheidungsketteSzenarienIT extends AbstractIntegrationTest {
     String antwort = roh(o.owner(), paket.id());
     JsonNode glied = einziges(json.readTree(antwort), "PLAN", "HERKUNFT");
 
-    assertThat(glied.get("zustand").asText()).isEqualTo(NICHT_ERFASST);
+    assertThat(glied.get("zustand").asString()).isEqualTo(NICHT_ERFASST);
     assertThat(glied.get("quelle").get("nummer").asInt()).isEqualTo(plan.number());
     assertThat(antwort).doesNotContain("Im Papierkorb");
     mvc.perform(get(pfad(plan.id())).cookie(o.owner())).andExpect(status().isNotFound());
@@ -560,7 +561,7 @@ class EntscheidungsketteSzenarienIT extends AbstractIntegrationTest {
                     "{\"name\":\"%s\",\"projectId\":%d,\"boardId\":%d}"
                         .formatted(ZUGANG, projekt, board)))
             .get("plaintext")
-            .asText();
+            .asString();
     Map<String, Long> spalten = new HashMap<>();
     for (JsonNode s :
         json.readTree(
@@ -570,7 +571,7 @@ class EntscheidungsketteSzenarienIT extends AbstractIntegrationTest {
                     .getResponse()
                     .getContentAsString())
             .get("columns")) {
-      spalten.put(s.get("name").asText(), s.get("id").asLong());
+      spalten.put(s.get("name").asString(), s.get("id").asLong());
     }
     return new Ort(owner, board, token, spalten, new LinkedHashMap<>());
   }
@@ -717,21 +718,21 @@ class EntscheidungsketteSzenarienIT extends AbstractIntegrationTest {
 
   private static List<String> abschnittsarten(JsonNode kette) {
     List<String> arten = new ArrayList<>();
-    kette.get("abschnitte").forEach(a -> arten.add(a.get("art").asText()));
+    kette.get("abschnitte").forEach(a -> arten.add(a.get("art").asString()));
     return arten;
   }
 
   private static List<String> gliedarten(JsonNode kette, String abschnitt) {
-    return glieder(kette, abschnitt, null).stream().map(g -> g.get("art").asText()).toList();
+    return glieder(kette, abschnitt, null).stream().map(g -> g.get("art").asString()).toList();
   }
 
   /** Die Glieder des Abschnitts, mit {@code art} nur die dieser Art. */
   private static List<JsonNode> glieder(JsonNode kette, String abschnitt, @Nullable String art) {
     List<JsonNode> glieder = new ArrayList<>();
     for (JsonNode a : kette.get("abschnitte")) {
-      if (a.get("art").asText().equals(abschnitt)) {
+      if (a.get("art").asString().equals(abschnitt)) {
         for (JsonNode g : a.get("glieder")) {
-          if (art == null || g.get("art").asText().equals(art)) {
+          if (art == null || g.get("art").asString().equals(art)) {
             glieder.add(g);
           }
         }
@@ -766,7 +767,7 @@ class EntscheidungsketteSzenarienIT extends AbstractIntegrationTest {
       return null;
     }
     JsonNode name = akteur.get("name");
-    return name == null || name.isNull() ? null : name.asText();
+    return name == null || name.isNull() ? null : name.asString();
   }
 
   private record Ort(

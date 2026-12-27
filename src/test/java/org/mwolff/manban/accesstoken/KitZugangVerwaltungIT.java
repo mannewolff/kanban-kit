@@ -7,8 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.Map;
@@ -30,6 +28,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Verwaltung der Zugänge des Kits über die echten Filter (Issue #2313, Plan #2310 E1, E13, E16):
@@ -170,7 +170,7 @@ class KitZugangVerwaltungIT extends AbstractIntegrationTest {
                         .content(rumpf))
                 .andExpect(status().isCreated()))
         .get(PLAINTEXT)
-        .asText();
+        .asString();
   }
 
   private String appZugang(Projekt projekt) throws Exception {
@@ -184,7 +184,7 @@ class KitZugangVerwaltungIT extends AbstractIntegrationTest {
                                 .formatted(projekt.id(), projekt.board())))
                 .andExpect(status().isCreated()))
         .get(PLAINTEXT)
-        .asText();
+        .asString();
   }
 
   // --- Szenarien ------------------------------------------------------------
@@ -199,9 +199,9 @@ class KitZugangVerwaltungIT extends AbstractIntegrationTest {
     JsonNode zugang = angelegt(projekt.owner(), projekt, "Rechner im Keller");
 
     // Then
-    String klartext = zugang.get(PLAINTEXT).asText();
+    String klartext = zugang.get(PLAINTEXT).asString();
     assertThat(klartext).isNotBlank();
-    assertThat(zugang.get("name").asText()).isEqualTo("Rechner im Keller");
+    assertThat(zugang.get("name").asString()).isEqualTo("Rechner im Keller");
     String liste =
         auflisten(projekt.owner(), projekt)
             .andExpect(status().isOk())
@@ -233,7 +233,7 @@ class KitZugangVerwaltungIT extends AbstractIntegrationTest {
     widerrufen(projekt.admin(), zugang.get("id").asLong()).andExpect(status().isNoContent());
 
     // Then
-    auskunft(zugang.get(PLAINTEXT).asText()).andExpect(status().isUnauthorized());
+    auskunft(zugang.get(PLAINTEXT).asString()).andExpect(status().isUnauthorized());
   }
 
   @Test
@@ -326,8 +326,8 @@ class KitZugangVerwaltungIT extends AbstractIntegrationTest {
     Projekt projekt = projekt();
 
     // When
-    String erster = angelegt(projekt.owner(), projekt, "Rechner A").get(PLAINTEXT).asText();
-    String zweiter = angelegt(projekt.admin(), projekt, "Rechner B").get(PLAINTEXT).asText();
+    String erster = angelegt(projekt.owner(), projekt, "Rechner A").get(PLAINTEXT).asString();
+    String zweiter = angelegt(projekt.admin(), projekt, "Rechner B").get(PLAINTEXT).asString();
 
     // Then
     assertThat(kitZugaenge(projekt.board())).isEqualTo(2);
@@ -341,7 +341,7 @@ class KitZugangVerwaltungIT extends AbstractIntegrationTest {
   void nachDemAustrittBleibtDerZugangWirksam() throws Exception {
     // Given
     Projekt projekt = projekt();
-    String klartext = angelegt(projekt.admin(), projekt, "Rechner").get(PLAINTEXT).asText();
+    String klartext = angelegt(projekt.admin(), projekt, "Rechner").get(PLAINTEXT).asString();
 
     // When
     mvc.perform(

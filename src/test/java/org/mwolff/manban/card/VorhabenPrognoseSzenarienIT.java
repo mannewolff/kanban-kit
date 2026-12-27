@@ -5,8 +5,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -36,6 +34,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Die fünf Szenarien der fachlichen Quelle #1782 gegen die Datenbank (Issue #1827, Plan #1819 A1,
@@ -91,7 +91,7 @@ class VorhabenPrognoseSzenarienIT extends AbstractIntegrationTest {
     JsonNode epic = epic(prognose, vorhaben);
 
     assertThat(prognose.get("throughputDays").asInt()).isEqualTo(20);
-    assertThat(epic.get("state").asText()).isEqualTo("FORECAST");
+    assertThat(epic.get("state").asString()).isEqualTo("FORECAST");
     assertThat(epic.get("open").asInt()).isEqualTo(12);
     assertThat(epic.get("finished").asInt()).isZero();
     LocalDate p50 = datum(epic, "p50");
@@ -116,7 +116,7 @@ class VorhabenPrognoseSzenarienIT extends AbstractIntegrationTest {
     weiter(Duration.ofMinutes(5));
 
     JsonNode nachher = epic(prognose(), vorhaben);
-    assertThat(nachher.get("state").asText()).isEqualTo("FORECAST");
+    assertThat(nachher.get("state").asString()).isEqualTo("FORECAST");
     assertThat(nachher.get("open").asInt()).isEqualTo(9);
     assertThat(nachher.get("finished").asInt()).isEqualTo(3);
     assertThat(datum(nachher, "p50")).isBeforeOrEqualTo(datum(vorher, "p50"));
@@ -137,7 +137,7 @@ class VorhabenPrognoseSzenarienIT extends AbstractIntegrationTest {
     assertThat(prognose.get("throughputDays").asInt()).isEqualTo(3);
     for (CardView v : List.of(erstes, zweites)) {
       JsonNode epic = epic(prognose, v);
-      assertThat(epic.get("state").asText()).isEqualTo("INSUFFICIENT_THROUGHPUT");
+      assertThat(epic.get("state").asString()).isEqualTo("INSUFFICIENT_THROUGHPUT");
       assertThat(epic.get("open").asInt()).isPositive();
       assertThat(epic.get("p50").isNull()).isTrue();
       assertThat(epic.get("p85").isNull()).isTrue();
@@ -158,14 +158,14 @@ class VorhabenPrognoseSzenarienIT extends AbstractIntegrationTest {
 
     JsonNode epic = epic(prognose(), vorhaben);
 
-    assertThat(epic.get("state").asText()).isEqualTo("FORECAST");
+    assertThat(epic.get("state").asString()).isEqualTo("FORECAST");
     assertThat(epic.get("open").asInt()).isEqualTo(5);
     assertThat(epic.get("earliest").asBoolean()).isTrue();
     assertThat(datum(epic, "p50")).isNotNull();
     JsonNode dokumente = epic.get("pendingDocuments");
     assertThat(dokumente).hasSize(1);
     assertThat(dokumente.get(0).get("number").asInt()).isEqualTo(offen.number());
-    assertThat(dokumente.get(0).get("title").asText()).isEqualTo("[Plan] Zweiter Schnitt");
+    assertThat(dokumente.get(0).get("title").asString()).isEqualTo("[Plan] Zweiter Schnitt");
   }
 
   @Test
@@ -186,10 +186,10 @@ class VorhabenPrognoseSzenarienIT extends AbstractIntegrationTest {
 
     for (CardView v : laufende) {
       JsonNode epic = epic(prognose, v);
-      assertThat(epic.get("state").asText()).isEqualTo("FORECAST");
+      assertThat(epic.get("state").asString()).isEqualTo("FORECAST");
       assertThat(epic.get("otherEpicsSharing").asInt()).isEqualTo(2);
     }
-    assertThat(epic(prognose, umgesetzt).get("state").asText()).isEqualTo("ALL_DONE");
+    assertThat(epic(prognose, umgesetzt).get("state").asString()).isEqualTo("ALL_DONE");
   }
 
   // --- Hilfen --------------------------------------------------------------------------------
@@ -236,7 +236,7 @@ class VorhabenPrognoseSzenarienIT extends AbstractIntegrationTest {
 
   private static @Nullable LocalDate datum(JsonNode epic, String feld) {
     JsonNode wert = epic.get(feld);
-    return wert.isNull() ? null : LocalDate.parse(wert.asText());
+    return wert.isNull() ? null : LocalDate.parse(wert.asString());
   }
 
   private CardView vorhaben(String titel) {

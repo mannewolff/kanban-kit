@@ -1,7 +1,5 @@
 package org.mwolff.manban;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.sql.Connection;
@@ -22,6 +20,8 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Gemeinsame Basis aller {@code *IT}: eine geteilte Postgres- und SeaweedFS-Instanz für die gesamte
@@ -196,8 +196,8 @@ public abstract class AbstractIntegrationTest {
         () ->
             "http://%s:%d"
                 .formatted(OBJEKTSPEICHER.getHost(), OBJEKTSPEICHER.getMappedPort(S3_PORT)));
-    registry.add("manban.storage.access-key", () -> ZUGANGSDATEN.get("accessKey").asText());
-    registry.add("manban.storage.secret-key", () -> ZUGANGSDATEN.get("secretKey").asText());
+    registry.add("manban.storage.access-key", () -> ZUGANGSDATEN.get("accessKey").asString());
+    registry.add("manban.storage.secret-key", () -> ZUGANGSDATEN.get("secretKey").asString());
   }
 
   /**

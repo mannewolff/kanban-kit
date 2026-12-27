@@ -6,8 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.time.Duration;
 import java.time.Instant;
@@ -30,6 +28,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Der Kettenstand einer Karte Ende zu Ende (Issue #1452, Plan #1447): {@code GET
@@ -87,7 +87,7 @@ class NightRunKettenstandIT extends AbstractIntegrationTest {
 
       JsonNode antwort = kettenstand(wer, anforderung.id(), 200);
 
-      assertThat(antwort.get("ziel").asText()).isEqualTo("UMSETZUNG");
+      assertThat(antwort.get("ziel").asString()).isEqualTo("UMSETZUNG");
       assertThat(antwort.get("pruefer").asInt()).isEqualTo(2);
       assertThat(antwort.get("zielErreicht").asBoolean()).isFalse();
       assertThat(antwort.get("grenze").isNull()).isTrue();
@@ -101,7 +101,7 @@ class NightRunKettenstandIT extends AbstractIntegrationTest {
               "VORBEREITUNG:NICHT_VORGESEHEN");
       assertThat(antwort.get("uebernommen").asBoolean()).isTrue();
       assertThat(antwort.get("planReviewVorhanden").asBoolean()).isTrue();
-      assertThat(Instant.parse(antwort.get("lauf").asText())).isEqualTo(lauf);
+      assertThat(Instant.parse(antwort.get("lauf").asString())).isEqualTo(lauf);
     }
   }
 
@@ -180,7 +180,7 @@ class NightRunKettenstandIT extends AbstractIntegrationTest {
                             .formatted(kennung + "-Token", projectId, boardId)),
                 201)
             .get("plaintext")
-            .asText();
+            .asString();
     return new Aufbau(session, projectId, boardId, token);
   }
 
@@ -223,7 +223,8 @@ class NightRunKettenstandIT extends AbstractIntegrationTest {
     List<String> ergebnis = new ArrayList<>();
     antwort
         .get("stationen")
-        .forEach(s -> ergebnis.add(s.get("station").asText() + ":" + s.get("zustand").asText()));
+        .forEach(
+            s -> ergebnis.add(s.get("station").asString() + ":" + s.get("zustand").asString()));
     return ergebnis;
   }
 

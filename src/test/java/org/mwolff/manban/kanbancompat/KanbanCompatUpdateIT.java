@@ -8,8 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -21,6 +19,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * End-to-End des Body-Updates über kanbancompat (#571): {@code PUT /api/kanban/items/{id}} ersetzt
@@ -92,8 +92,8 @@ class KanbanCompatUpdateIT extends AbstractIntegrationTest {
 
     // Zeichengleich zurückgelesen — inklusive Umlauten, Umbrüchen und Codeblock.
     JsonNode item = itemByNumber(f.token, number);
-    assertThat(item.get("title").asText()).isEqualTo("Neuer Titel");
-    assertThat(item.get("body").asText()).isEqualTo(RICH_BODY);
+    assertThat(item.get("title").asString()).isEqualTo("Neuer Titel");
+    assertThat(item.get("body").asString()).isEqualTo(RICH_BODY);
 
     // Alles andere unverändert.
     assertThat(numberOf(cardId)).isEqualTo(number);
@@ -172,7 +172,7 @@ class KanbanCompatUpdateIT extends AbstractIntegrationTest {
                     .getResponse()
                     .getContentAsString())
             .get("plaintext")
-            .asText();
+            .asString();
     mvc.perform(updateRequest(unbound, cardId, "Neu", "Neu")).andExpect(status().isConflict());
 
     assertThat(titleOf(cardId)).isEqualTo("Unberührt");
@@ -407,7 +407,7 @@ class KanbanCompatUpdateIT extends AbstractIntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsString();
-    return json.readTree(body).get("plaintext").asText();
+    return json.readTree(body).get("plaintext").asString();
   }
 
   private long createProject(Cookie admin, String name, String ownerEmail) throws Exception {

@@ -6,7 +6,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -25,6 +24,8 @@ import org.mwolff.manban.card.application.VorhabenPrognoseService;
 import org.mwolff.manban.card.domain.VorhabenLage.Lage;
 import org.mwolff.manban.common.web.KeineRegionszoneException;
 import org.mwolff.manban.project.application.ProjectNotFoundException;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Unit-Test des Dashboard-Controllers (Service gemockt). */
 class DashboardControllerTest {
@@ -59,7 +60,10 @@ class DashboardControllerTest {
         new BoardDashboardKpis(List.of(), List.of(), List.of(), 100L, 4, 7200L, 3, List.of());
     when(service.dashboard(3L, 7L)).thenReturn(kpis);
 
-    String json = new ObjectMapper().writeValueAsString(controller.dashboard(3L, 7L));
+    String json =
+        JsonMapper.builderWithJackson2Defaults()
+            .build()
+            .writeValueAsString(controller.dashboard(3L, 7L));
 
     // Das Frontend liest genau diese Namen; die abgelöste Zykluszeit darf nicht zurückbleiben.
     assertThat(json)
@@ -84,8 +88,8 @@ class DashboardControllerTest {
     when(service.dashboard(3L, 7L)).thenReturn(kpis);
 
     String json =
-        new ObjectMapper()
-            .findAndRegisterModules()
+        JsonMapper.builderWithJackson2Defaults()
+            .build()
             .writeValueAsString(controller.dashboard(3L, 7L));
 
     assertThat(json)
@@ -120,7 +124,9 @@ class DashboardControllerTest {
         .thenReturn(new ImplementationTimeView(900L, 2));
 
     String json =
-        new ObjectMapper().writeValueAsString(controller.implementationTime(3L, 7L, null, null));
+        JsonMapper.builderWithJackson2Defaults()
+            .build()
+            .writeValueAsString(controller.implementationTime(3L, 7L, null, null));
 
     assertThat(json)
         .isEqualTo("{\"avgImplementationSeconds\":900,\"implementationSampleCount\":2}");
@@ -205,9 +211,9 @@ class DashboardControllerTest {
     when(prognose.epicForecast(3L, 7L, berlin)).thenReturn(view);
 
     String json =
-        new ObjectMapper()
-            .findAndRegisterModules()
-            .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        JsonMapper.builderWithJackson2Defaults()
+            .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .build()
             .writeValueAsString(controller.epicForecast(3L, 7L, berlin));
 
     assertThat(json)

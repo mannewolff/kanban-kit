@@ -1,6 +1,5 @@
 package org.mwolff.manban.fremdboard.infrastructure;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -17,6 +16,7 @@ import org.mwolff.manban.fremdboard.domain.FremdNotizen;
 import org.mwolff.manban.fremdboard.domain.FremdNummern;
 import org.mwolff.manban.fremdboard.domain.Verbindung;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Liest das Board eines Projekts aus GitLab über die REST-API v4 (Issue #2160, Plan #2152 A5, A15),

@@ -7,8 +7,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -31,6 +29,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Die Melde-Schnittstelle der Auslieferungen über die echte Strecke (Issue #1834, Plan #1831 E2,
@@ -391,7 +391,7 @@ class DeploymentIngestIT extends AbstractIntegrationTest {
                 .getResponse()
                 .getContentAsString())
         .get("plaintext")
-        .asText();
+        .asString();
   }
 
   private long createProject(Cookie admin, String name, String ownerEmail) throws Exception {

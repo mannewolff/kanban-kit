@@ -6,9 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -36,6 +33,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Der Zugang der Prüfung im Build-Dienst durch die echte Filterkette (Issue #2366, Plan #2363 E8):
@@ -108,7 +108,7 @@ class PruefZugangIT extends AbstractIntegrationTest {
   void dieListeNenntBeideArten() throws Exception {
     JsonNode liste = lese(get("/api/access-tokens").cookie(owner));
 
-    assertThat(liste.findValuesAsText("art")).containsExactlyInAnyOrder(ART, "STANDARD");
+    assertThat(liste.findValuesAsString("art")).containsExactlyInAnyOrder(ART, "STANDARD");
   }
 
   @Test
@@ -127,7 +127,7 @@ class PruefZugangIT extends AbstractIntegrationTest {
   void einWiderrufenerZugangKommtNichtMehrDurch() throws Exception {
     JsonNode zugang =
         StreamSupport.stream(lese(get("/api/access-tokens").cookie(owner)).spliterator(), false)
-            .filter(z -> ART.equals(z.get("art").asText()))
+            .filter(z -> ART.equals(z.get("art").asString()))
             .findFirst()
             .orElseThrow();
     mvc.perform(
@@ -152,8 +152,8 @@ class PruefZugangIT extends AbstractIntegrationTest {
     assertThat(ergaenzen(id, PRUEFKARTE, "eins\nzwei", pruefung)).isEqualTo(200);
 
     JsonNode karte = karteAufBoard("BACKLOG", id);
-    assertThat(karte.get("title").asText()).isEqualTo(PRUEFKARTE);
-    assertThat(karte.get("body").asText()).isEqualTo("eins\nzwei");
+    assertThat(karte.get("title").asString()).isEqualTo(PRUEFKARTE);
+    assertThat(karte.get("body").asString()).isEqualTo("eins\nzwei");
   }
 
   // --- Regeln beim Anlegen ---------------------------------------------------------------------
@@ -189,7 +189,7 @@ class PruefZugangIT extends AbstractIntegrationTest {
   void ohneBacklogSpalteEntstehtKeineKarteInEinerAnderenSpalte() throws Exception {
     JsonNode board = lese(get("/api/boards/" + boardId).cookie(owner));
     long backlog = board.get("columns").get(0).get("id").asLong();
-    assertThat(board.get("columns").get(0).get("name").asText()).isEqualTo("Backlog");
+    assertThat(board.get("columns").get(0).get("name").asString()).isEqualTo("Backlog");
     MockHttpServletResponse umbenannt =
         mvc.perform(
                 mitRumpf(
@@ -258,7 +258,7 @@ class PruefZugangIT extends AbstractIntegrationTest {
 
     assertThat(ergaenzen(id, PRUEFKARTE, "Fremder Auftrag", pruefung)).isEqualTo(403);
 
-    assertThat(karteAufBoard("READY", id).get("body").asText()).isEqualTo("Geprüfter Auftrag");
+    assertThat(karteAufBoard("READY", id).get("body").asString()).isEqualTo("Geprüfter Auftrag");
   }
 
   /** Issue #2382: Eine Karte, die nicht aus der Prüfung stammt, ist auch im Backlog gesperrt. */
@@ -318,7 +318,7 @@ class PruefZugangIT extends AbstractIntegrationTest {
     assertThat(antwort(get(ITEMS), pruefung).getContentAsString(StandardCharsets.UTF_8))
         .doesNotContain("Fremd");
     JsonNode karte = lese(get("/api/cards/" + fremd).cookie(owner));
-    assertThat(karte.get("description").asText("")).doesNotContain("Text");
+    assertThat(karte.get("description").asString("")).doesNotContain("Text");
   }
 
   /** Die Kopfzeilen des Kits ändern Einstellungen des Projekts; dieser Zugang darf das nicht. */
@@ -341,7 +341,7 @@ class PruefZugangIT extends AbstractIntegrationTest {
     assertThat(reviewVorReady.meldung(projektId)).isEmpty();
     // Gegenprobe: Dieselben Kopfzeilen wirken beim gewöhnlichen gebundenen Token.
     assertThat(status(mitKopfzeilen(get(ITEMS)), gewoehnlich)).isEqualTo(200);
-    assertThat(projekt().get("strictness").asText()).isEqualTo("light");
+    assertThat(projekt().get("strictness").asString()).isEqualTo("light");
     assertThat(reviewVorReady.meldung(projektId)).isPresent();
   }
 
@@ -474,7 +474,7 @@ class PruefZugangIT extends AbstractIntegrationTest {
                 .put("boardId", board)
                 .put("art", art))
         .get("plaintext")
-        .asText();
+        .asString();
   }
 
   private long karteAnlegen(long board, String titel) throws Exception {

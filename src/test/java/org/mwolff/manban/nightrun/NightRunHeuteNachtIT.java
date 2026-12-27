@@ -5,8 +5,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -30,6 +28,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Die Übersicht „Heute Nacht“ Ende zu Ende (Issue #1454, Plan #1447 E4): {@code GET
@@ -236,12 +236,12 @@ class NightRunHeuteNachtIT extends AbstractIntegrationTest {
             ergebnis.add(
                 String.join(
                     " ",
-                    k.get("number").asText(),
-                    k.get("title").asText(),
-                    k.get("boardName").asText(),
-                    k.get("start").asText(),
-                    k.get("ziel").asText(),
-                    k.get("pruefer").isNull() ? "null" : k.get("pruefer").asText())));
+                    k.get("number").asString(),
+                    k.get("title").asString(),
+                    k.get("boardName").asString(),
+                    k.get("start").asString(),
+                    k.get("ziel").asString(),
+                    k.get("pruefer").isNull() ? "null" : k.get("pruefer").asString())));
     return ergebnis;
   }
 

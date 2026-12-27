@@ -7,8 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.AbstractIntegrationTest;
@@ -20,6 +18,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** End-to-End-Test der PAT-Funktionalität (Erstellen, Nutzen, Widerrufen, Least Privilege). */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
@@ -55,7 +55,7 @@ class AccessTokenIT extends AbstractIntegrationTest {
             .getResponse()
             .getContentAsString();
     JsonNode created = json.readTree(body);
-    String plaintext = created.get("plaintext").asText();
+    String plaintext = created.get("plaintext").asString();
     long tokenId = created.get("id").asLong();
     assertThat(plaintext).startsWith("tk_");
 
@@ -96,7 +96,7 @@ class AccessTokenIT extends AbstractIntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsString();
-    String plaintext = json.readTree(body).get("plaintext").asText();
+    String plaintext = json.readTree(body).get("plaintext").asString();
 
     // Verwaltung per PAT (ohne Cookie) muss verweigert werden (Least Privilege).
     mvc.perform(
@@ -165,7 +165,7 @@ class AccessTokenIT extends AbstractIntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsString();
-    String plaintext = json.readTree(body).get("plaintext").asText();
+    String plaintext = json.readTree(body).get("plaintext").asString();
 
     // PAT authentifiziert weiterhin (Filter löst über resolveBinding auf) — seit #877 aber
     // ausschließlich auf der Kanban-Compat-API des gebundenen Boards, nicht mehr auf /api/me.
@@ -235,7 +235,7 @@ class AccessTokenIT extends AbstractIntegrationTest {
     long boardId = createBoard(session, projectId, "Board N");
     JsonNode old = createBoundToken(session, "Doppelname", projectId, boardId);
     long oldId = old.get("id").asLong();
-    String oldPlaintext = old.get("plaintext").asText();
+    String oldPlaintext = old.get("plaintext").asString();
     mvc.perform(delete("/api/access-tokens/" + oldId).cookie(session))
         .andExpect(status().isNoContent());
 
@@ -245,7 +245,8 @@ class AccessTokenIT extends AbstractIntegrationTest {
 
     // Then: eigene Zeile, und das neue Token arbeitet auf seinem Board.
     assertThat(freshId).isNotEqualTo(oldId);
-    mvc.perform(get("/api/kanban/items").header("X-Kanban-Token", fresh.get("plaintext").asText()))
+    mvc.perform(
+            get("/api/kanban/items").header("X-Kanban-Token", fresh.get("plaintext").asString()))
         .andExpect(status().isOk());
     // Das alte bleibt widerrufen und wird weiterhin abgewiesen.
     mvc.perform(get("/api/kanban/items").header("X-Kanban-Token", oldPlaintext))

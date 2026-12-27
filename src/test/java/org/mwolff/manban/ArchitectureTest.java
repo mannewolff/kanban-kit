@@ -1,5 +1,7 @@
 package org.mwolff.manban;
 
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideOutsideOfPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
@@ -117,6 +119,17 @@ class ArchitectureTest {
           .dependOnClassesThat()
           .resideInAnyPackage("..web..", "..application..", "..infrastructure..")
           .as("domain darf application/web/infrastructure nicht kennen");
+
+  // --- Jackson 3 statt Jackson 2 (Issue #2499) ------------------------------------------------
+  // MinIO bringt Jackson 2 weiter auf den Klassenpfad, ein versehentlicher Import kompilierte also.
+  // Die Annotationen (JsonProperty, JsonInclude, …) nutzt auch Jackson 3 unter dem alten Namen.
+  static final ArchRule KEIN_JACKSON_2_AUSSER_ANNOTATIONEN =
+      noClasses()
+          .should()
+          .dependOnClassesThat(
+              resideInAPackage("com.fasterxml.jackson..")
+                  .and(resideOutsideOfPackage("com.fasterxml.jackson.annotation..")))
+          .as("eigener Code nutzt Jackson 3 (tools.jackson), von Jackson 2 nur die Annotationen");
 
   // --- Modul-Grenze: auth ist unabhaengig vom project-Modul (Port-Inversion, Issue #0099) ------
   // Die Auto-Freigabe eingeladener Nutzer haengt an einem im auth-Modul definierten Port
@@ -707,6 +720,11 @@ class ArchitectureTest {
   @Test
   void domainIstFrameworkFrei() {
     DOMAIN_IST_FRAMEWORK_FREI.check(PRODUKTIONSKLASSEN);
+  }
+
+  @Test
+  void keinJackson2AusserAnnotationen() {
+    KEIN_JACKSON_2_AUSSER_ANNOTATIONEN.check(PRODUKTIONSKLASSEN);
   }
 
   @Test

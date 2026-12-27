@@ -10,8 +10,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -33,6 +31,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * {@code POST /api/kanban/fremdboard/anstoss} (Issue #2167, Plan #2152 A6, A16): Das Kit stößt nach
@@ -89,7 +89,7 @@ class FremdBoardAnstossIT extends AbstractIntegrationTest {
                                 .formatted(projekt, board)))
                 .andExpect(status().isCreated()))
             .get("plaintext")
-            .asText();
+            .asString();
   }
 
   private void anbinden() {
@@ -192,7 +192,7 @@ class FremdBoardAnstossIT extends AbstractIntegrationTest {
                         .content("{\"name\":\"Ungebunden\"}"))
                 .andExpect(status().isCreated()))
             .get("plaintext")
-            .asText();
+            .asString();
 
     // When / Then
     mvc.perform(

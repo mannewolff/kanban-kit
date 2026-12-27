@@ -8,8 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
@@ -25,6 +23,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** End-to-End-Test für Karten-CRUD, projektweite Nummern, Abhängigkeiten und Archiv-Flow. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
@@ -1283,7 +1283,8 @@ class CardIT extends AbstractIntegrationTest {
       throws Exception {
     long count = 0;
     for (JsonNode entry : activityOf(session, cardId)) {
-      if (type.equals(entry.get("type").asText()) && detail.equals(entry.get("detail").asText())) {
+      if (type.equals(entry.get("type").asString())
+          && detail.equals(entry.get("detail").asString())) {
         count++;
       }
     }

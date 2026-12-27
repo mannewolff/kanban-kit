@@ -6,8 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.List;
@@ -24,6 +22,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Board-Grenze board-gebundener Tokens (#836/#877): Ein an ein Board gebundenes Token bedient
@@ -268,7 +268,7 @@ class BoundTokenScopeIT extends AbstractIntegrationTest {
                 .getResponse()
                 .getContentAsString())
         .get("plaintext")
-        .asText();
+        .asString();
   }
 
   private long createProject(Cookie admin, String name, String ownerEmail) throws Exception {

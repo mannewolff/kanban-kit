@@ -7,8 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -27,6 +25,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Einträge eines Zugangs des Kits stehen unter dem Namen „Kit“ (Issue #2316, Plan #2310 E3, E4,
@@ -72,13 +72,13 @@ class KitZugangIT extends AbstractIntegrationTest {
 
     // Then: der Kommentar steht unter dem Namen des Kits, nicht unter dem der Person
     JsonNode kommentar = letzter(lesen(sitzung(o.owner(), get(CARDS + karte + "/comments"))));
-    assertThat(kommentar.get(AUTHOR_NAME).asText()).isEqualTo("Kit");
-    assertThat(kommentar.get(AUTHOR_NAME).asText()).isNotEqualTo(o.ownerName());
+    assertThat(kommentar.get(AUTHOR_NAME).asString()).isEqualTo("Kit");
+    assertThat(kommentar.get(AUTHOR_NAME).asString()).isNotEqualTo(o.ownerName());
     assertThat(kommentar.toString()).doesNotContain(o.ownerName());
     assertThat(kommentar.get(KIT_ZUGANG).asBoolean()).isTrue();
-    assertThat(kommentar.get(TOKEN_NAME).asText()).isEqualTo(ZUGANG);
+    assertThat(kommentar.get(TOKEN_NAME).asString()).isEqualTo(ZUGANG);
     assertThat(kommentar.get("vonKi").asBoolean()).isTrue();
-    assertThat(kommentar.get("zugangArt").asText()).isEqualTo("STANDARD");
+    assertThat(kommentar.get("zugangArt").asString()).isEqualTo("STANDARD");
   }
 
   @Test
@@ -99,9 +99,9 @@ class KitZugangIT extends AbstractIntegrationTest {
     // Then
     JsonNode verlauf = lesen(sitzung(o.owner(), get(CARDS + karte + "/activity")));
     JsonNode zug = letzter(verlauf);
-    assertThat(zug.get("type").asText()).isEqualTo("MOVED");
+    assertThat(zug.get("type").asString()).isEqualTo("MOVED");
     assertThat(zug.get(KIT_ZUGANG).asBoolean()).isTrue();
-    assertThat(zug.get(TOKEN_NAME).asText()).isEqualTo(ZUGANG);
+    assertThat(zug.get(TOKEN_NAME).asString()).isEqualTo(ZUGANG);
     assertThat(verlauf.get(0).get(KIT_ZUGANG).asBoolean())
         .as("Die Anlage durch den Owner ist kein Eintrag des Kits")
         .isFalse();
@@ -123,7 +123,7 @@ class KitZugangIT extends AbstractIntegrationTest {
 
     // Then
     JsonNode kommentar = letzter(lesen(sitzung(o.owner(), get(CARDS + karte + "/comments"))));
-    assertThat(kommentar.get(AUTHOR_NAME).asText()).isEqualTo("Kit");
+    assertThat(kommentar.get(AUTHOR_NAME).asString()).isEqualTo("Kit");
     assertThat(kommentar.get(KIT_ZUGANG).asBoolean()).isFalse();
     assertThat(kommentar.get("vonKi").asBoolean()).isFalse();
     JsonNode verlauf = lesen(sitzung(o.owner(), get(CARDS + karte + "/activity")));
@@ -153,13 +153,13 @@ class KitZugangIT extends AbstractIntegrationTest {
     // Then: Umsetzung und Herkunft des Pakets führte der Zugang des Kits aus
     List<String> namen = new ArrayList<>();
     for (JsonNode abschnitt : kette.get("abschnitte")) {
-      if (!"PAKET".equals(abschnitt.get("art").asText())) {
+      if (!"PAKET".equals(abschnitt.get("art").asString())) {
         continue;
       }
       for (JsonNode glied : abschnitt.get("glieder")) {
-        String art = glied.get("art").asText();
+        String art = glied.get("art").asString();
         if ("UMSETZUNG".equals(art) || "HERKUNFT".equals(art)) {
-          namen.add(glied.get("ausgefuehrtVon").get("name").asText());
+          namen.add(glied.get("ausgefuehrtVon").get("name").asString());
         }
       }
     }
@@ -209,7 +209,7 @@ class KitZugangIT extends AbstractIntegrationTest {
                             "{\"projectId\":%d,\"boardId\":%d,\"name\":\"%s\"}"
                                 .formatted(projekt, board, ZUGANG))))
             .get("plaintext")
-            .asText();
+            .asString();
     String ownerName =
         jdbc.queryForObject(
             "SELECT display_name FROM app_user WHERE email = ?", String.class, ownerEmail);

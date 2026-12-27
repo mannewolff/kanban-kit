@@ -2,11 +2,15 @@ spring:
   application:
     name: manban
 
-  # Vorerst weiter Jackson 2 (Issue #2498): Spring Boot 4 nähme sonst Jackson 3 für das JSON der
-  # API. Der Wechsel ist eine eigene Karte, weil er das JSON nach außen betrifft.
-  http:
-    converters:
-      preferred-json-mapper: jackson2
+  # Das JSON nach außen bleibt, wie es mit Jackson 2 war (Issue #2499): Oberfläche, tbx und das Kit
+  # lesen es. `use-jackson2-defaults` stellt Datumswerte, Feldreihenfolge und das Lesen von Anfragen
+  # zurück, nicht aber die Schreibweise von Emojis in der Ausgabe; sie steht darum einzeln.
+  # JsonFormatIT hält beides fest.
+  jackson:
+    use-jackson2-defaults: true
+    json:
+      write:
+        combine-unicode-surrogates-in-utf8: false
 
   # Server-Meldungen in der Sprache der Anfrage (Issue #1640, Plan #1638 A5). Ohne Rückfall auf die
   # Locale des Systems: Ein fehlender englischer Text fiele sonst still auf die Sprache des Hosts.

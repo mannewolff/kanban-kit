@@ -8,10 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -45,6 +41,10 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Die Schreibsperre bei fremdem Board über alle schreibenden Endpunkte (Issue #2164, Plan #2152
@@ -218,13 +218,13 @@ class SchreibsperreIT extends AbstractIntegrationTest {
                 post("/api/access-tokens"),
                 "{\"name\":\"Kit\",\"projectId\":%d,\"boardId\":%d}".formatted(projekt, board)))
             .get("plaintext")
-            .asText();
+            .asString();
     appToken =
         lies(schreibe(
                 post("/api/access-tokens/app"),
                 "{\"projectId\":%d,\"boardId\":%d}".formatted(projekt, board)))
             .get("plaintext")
-            .asText();
+            .asString();
     long auftrag =
         id(
             mvc.perform(
@@ -381,7 +381,7 @@ class SchreibsperreIT extends AbstractIntegrationTest {
       return null;
     }
     JsonNode typ = json.readTree(text).get("type");
-    return typ == null ? null : typ.asText();
+    return typ == null ? null : typ.asString();
   }
 
   private RequestBuilder aufruf(Operation op) {
@@ -420,7 +420,7 @@ class SchreibsperreIT extends AbstractIntegrationTest {
     for (Map.Entry<String, JsonNode> art : inhalt.properties()) {
       for (Map.Entry<String, JsonNode> feld :
           aufgeloest(art.getValue().path("schema")).path("properties").properties()) {
-        if (BINAER.equals(feld.getValue().path("format").asText())) {
+        if (BINAER.equals(feld.getValue().path("format").asString())) {
           return feld.getKey();
         }
       }
@@ -432,10 +432,11 @@ class SchreibsperreIT extends AbstractIntegrationTest {
   private MultiValueMap<String, String> abfrageParameter(Operation op) {
     MultiValueMap<String, String> werte = new LinkedMultiValueMap<>();
     for (JsonNode parameter : op.spec().path("parameters")) {
-      if ("query".equals(parameter.path("in").asText()) && parameter.path("required").asBoolean()) {
-        String name = parameter.get("name").asText();
+      if ("query".equals(parameter.path("in").asString())
+          && parameter.path("required").asBoolean()) {
+        String name = parameter.get("name").asString();
         JsonNode wert = beispiel(parameter.path("schema"), name);
-        werte.add(name, wert.isTextual() ? wert.asText() : wert.toString());
+        werte.add(name, wert.isString() ? wert.asString() : wert.toString());
       }
     }
     return werte;
@@ -492,7 +493,7 @@ class SchreibsperreIT extends AbstractIntegrationTest {
     if (s.has("enum")) {
       return s.get("enum").get(0);
     }
-    String typ = s.path("type").asText(s.has("properties") ? "object" : "string");
+    String typ = s.path("type").asString(s.has("properties") ? "object" : "string");
     return switch (typ) {
       case "object" -> objekt(s);
       case "array" -> {
@@ -503,7 +504,7 @@ class SchreibsperreIT extends AbstractIntegrationTest {
       case "integer", "number" ->
           json.getNodeFactory().numberNode(istKennung(name) ? kennungFuerName(name) : 1L);
       case "boolean" -> json.getNodeFactory().booleanNode(false);
-      default -> json.getNodeFactory().textNode(text(s));
+      default -> json.getNodeFactory().stringNode(text(s));
     };
   }
 
@@ -514,11 +515,11 @@ class SchreibsperreIT extends AbstractIntegrationTest {
   private ObjectNode objekt(JsonNode s) {
     ObjectNode objekt = json.createObjectNode();
     Set<String> pflicht = new HashSet<>();
-    s.path("required").forEach(r -> pflicht.add(r.asText()));
+    s.path("required").forEach(r -> pflicht.add(r.asString()));
     boolean alle = pflicht.isEmpty();
     for (Map.Entry<String, JsonNode> feld : s.path("properties").properties()) {
       boolean kennung =
-          istKennung(feld.getKey()) && "integer".equals(feld.getValue().path("type").asText());
+          istKennung(feld.getKey()) && "integer".equals(feld.getValue().path("type").asString());
       if (alle || kennung || pflicht.contains(feld.getKey())) {
         objekt.set(feld.getKey(), beispiel(feld.getValue(), feld.getKey()));
       }
@@ -527,7 +528,7 @@ class SchreibsperreIT extends AbstractIntegrationTest {
   }
 
   private static String text(JsonNode s) {
-    String format = s.path("format").asText();
+    String format = s.path("format").asString();
     return switch (format) {
       case "date-time" -> "2026-11-15T10:00:00Z";
       case "date" -> "2026-11-15";
@@ -543,7 +544,7 @@ class SchreibsperreIT extends AbstractIntegrationTest {
   private JsonNode aufgeloest(JsonNode schema) {
     JsonNode s = schema;
     while (s.has("$ref")) {
-      String ref = s.get("$ref").asText();
+      String ref = s.get("$ref").asString();
       s = beschreibung.at("/components/schemas/" + ref.substring(ref.lastIndexOf('/') + 1));
     }
     if (s.has("allOf") && s.get("allOf").size() == 1) {

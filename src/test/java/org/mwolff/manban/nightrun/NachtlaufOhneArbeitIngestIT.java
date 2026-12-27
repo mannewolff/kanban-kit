@@ -7,8 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.AbstractIntegrationTest;
@@ -19,6 +17,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Der Grund, warum ein Nachtlauf nichts abgearbeitet hat, ueber den ganzen Weg (Issue #1068, Plan
@@ -85,19 +85,19 @@ class NachtlaufOhneArbeitIngestIT extends AbstractIntegrationTest {
 
     melde(aufbau, ohneArbeit("")).andExpect(jsonPath("$.outcome").value("CREATED"));
     JsonNode rueckfall = ersterLauf(aufbau);
-    assertThat(rueckfall.get("noWorkReason").asText())
+    assertThat(rueckfall.get("noWorkReason").asString())
         .as("ohne gemeldetes Feld setzt der Server den Rueckfalltext (AK 2)")
         .isEqualTo(RUECKFALL);
-    assertThat(rueckfall.get("outcome").get("verdict").asText())
+    assertThat(rueckfall.get("outcome").get("verdict").asString())
         .as("und die Sicht liest ihn als ruhigen Lauf, nicht als Stoerung (Issue #1185)")
         .isEqualTo("NO_WORK");
 
     melde(aufbau, ohneArbeit(GEMELDET)).andExpect(jsonPath("$.outcome").value("REPLACED"));
     JsonNode gemeldet = ersterLauf(aufbau);
-    assertThat(gemeldet.get("noWorkReason").asText())
+    assertThat(gemeldet.get("noWorkReason").asString())
         .as("der gemeldete Grund steht woertlich am ersetzten Lauf")
         .isEqualTo(GEMELDET);
-    assertThat(gemeldet.get("outcome").get("verdict").asText())
+    assertThat(gemeldet.get("outcome").get("verdict").asString())
         .as("derselbe Ausgang wie beim Rueckfall — der Wortlaut entscheidet nicht mehr")
         .isEqualTo("NO_WORK");
 
@@ -129,7 +129,7 @@ class NachtlaufOhneArbeitIngestIT extends AbstractIntegrationTest {
   }
 
   private String grundInDerLaufliste(Aufbau aufbau) throws Exception {
-    return ersterLauf(aufbau).get("noWorkReason").asText();
+    return ersterLauf(aufbau).get("noWorkReason").asString();
   }
 
   /** Der erste — hier einzige — Lauf der Laufliste, mit Grund und Befund in einer Antwort. */
@@ -165,7 +165,7 @@ class NachtlaufOhneArbeitIngestIT extends AbstractIntegrationTest {
                 .andReturn()
                 .getResponse()
                 .getContentAsString());
-    return new Aufbau(session, projectId, angelegt.get("plaintext").asText());
+    return new Aufbau(session, projectId, angelegt.get("plaintext").asString());
   }
 
   private long createProject(Cookie admin, String name, String ownerEmail) throws Exception {

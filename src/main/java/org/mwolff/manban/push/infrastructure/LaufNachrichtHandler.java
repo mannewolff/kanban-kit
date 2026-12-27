@@ -1,6 +1,5 @@
 package org.mwolff.manban.push.infrastructure;
 
-import com.fasterxml.jackson.core.io.JsonStringEncoder;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -28,6 +27,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.io.JsonStringEncoder;
 
 /**
  * Stellt eine vom {@code LaufMeldeService} geplante Nachricht zu einem Lauf zu (Issue #1998, Plan
@@ -221,6 +221,6 @@ class LaufNachrichtHandler implements OutboxHandler {
 
   /** Maskiert einen Wert für eine JSON-Zeichenkette, ohne die Anführungszeichen. */
   private static String zeichenkette(String wert) {
-    return new String(JsonStringEncoder.getInstance().quoteAsString(wert));
+    return new String(JsonStringEncoder.getInstance().quoteAsCharArray(wert));
   }
 }

@@ -11,9 +11,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.servlet.http.Cookie;
 import java.time.DayOfWeek;
 import java.time.Duration;
@@ -38,6 +35,9 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Die Platte „Codeanalyse“ von der Meldung bis zur gelesenen Woche (Issue #2279, Plan #2272 E3, E5,
@@ -519,7 +519,7 @@ class CodeanalyseSzenarienIT extends AbstractIntegrationTest {
                             .contentType("application/json")
                             .content(anfrage))
                     .andExpect(status().isCreated())));
-    return token.get("plaintext").asText();
+    return token.get("plaintext").asString();
   }
 
   private long id(ResultActions angelegt) throws Exception {

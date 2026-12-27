@@ -1,15 +1,15 @@
 package org.mwolff.manban.comment.domain;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.mwolff.manban.common.KitMeldungen;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Eine Antwort auf eine Rückfrage (Issue #2210, Plan #2206 E8, E9; Vertrag V1): ein Kommentar mit
@@ -109,7 +109,7 @@ public record Antwort(
 
   private static Optional<Antwort> ausJson(JsonNode block) {
     JsonNode vorlage = block.path("vorlage");
-    String alsText = vorlage.textValue();
+    String alsText = vorlage.stringValue(null);
     Long kennung = null;
     if (vorlage.isIntegralNumber() && vorlage.canConvertToLong()) {
       kennung = vorlage.longValue();
@@ -128,10 +128,10 @@ public record Antwort(
     return Optional.of(
         new Antwort(
             kennung,
-            block.path("ja").booleanValue(),
+            block.path("ja").booleanValue(false),
             antworten,
             weg.isInt() ? weg.intValue() : null,
-            commit.isTextual() && !commit.asText().isBlank() ? commit.asText() : null));
+            commit.isString() && !commit.asString().isBlank() ? commit.asString() : null));
   }
 
   private static Optional<Einzelantwort> einzelantwort(JsonNode knoten) {
@@ -139,7 +139,7 @@ public record Antwort(
     if (!nr.isInt()) {
       return Optional.empty();
     }
-    if (knoten.path(ZURUECKSTELLEN).booleanValue()) {
+    if (knoten.path(ZURUECKSTELLEN).booleanValue(false)) {
       return Optional.of(Einzelantwort.zurueckgestellt(nr.intValue()));
     }
     JsonNode wahl = knoten.path(WAHL);
@@ -147,8 +147,8 @@ public record Antwort(
       return Optional.of(Einzelantwort.gewaehlt(nr.intValue(), wahl.intValue()));
     }
     JsonNode text = knoten.path(TEXT);
-    if (text.isTextual() && !text.asText().isBlank()) {
-      return Optional.of(Einzelantwort.eigene(nr.intValue(), text.asText()));
+    if (text.isString() && !text.asString().isBlank()) {
+      return Optional.of(Einzelantwort.eigene(nr.intValue(), text.asString()));
     }
     return Optional.empty();
   }

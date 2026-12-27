@@ -84,17 +84,11 @@
     </dependencyManagement>
 
     <dependencies>
-        <!-- Übergangsbausteine für Spring Boot 4 (Issue #2498): `classic` bringt die
-             Auto-Konfiguration aller Module auf einmal mit, so wie bis Spring Boot 3;
-             `spring-boot-jackson2` hält die Anwendung vorerst bei Jackson 2
-             (spring.http.converters.preferred-json-mapper in application.yml). -->
+        <!-- Übergangsbaustein für Spring Boot 4 (Issue #2498): bringt die Auto-Konfiguration aller
+             Module auf einmal mit, so wie bis Spring Boot 3. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-classic</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-jackson2</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

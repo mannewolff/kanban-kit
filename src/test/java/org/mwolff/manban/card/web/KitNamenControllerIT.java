@@ -6,8 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.AbstractIntegrationTest;
@@ -18,6 +16,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** Zugang zum Lese-Endpunkt der Kit-Namen: Session, ungebundenes Token, ohne Anmeldung. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
@@ -53,7 +53,7 @@ class KitNamenControllerIT extends AbstractIntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsString();
-    String token = json.readTree(body).get("plaintext").asText();
+    String token = json.readTree(body).get("plaintext").asString();
 
     mvc.perform(get("/api/kit-namen").header("X-Kanban-Token", token))
         .andExpect(status().isOk())
@@ -77,9 +77,9 @@ class KitNamenControllerIT extends AbstractIntegrationTest {
     JsonNode sachen = json.readTree(body).get("sachen");
     assertThat(sachen).hasSize(Sache.values().length);
     for (JsonNode sache : sachen) {
-      assertThat(sache.get("schutz").asText())
-          .as(sache.get("sache").asText())
-          .isEqualTo(Sache.valueOf(sache.get("sache").asText()).schutz().name());
+      assertThat(sache.get("schutz").asString())
+          .as(sache.get("sache").asString())
+          .isEqualTo(Sache.valueOf(sache.get("sache").asString()).schutz().name());
     }
   }
 }

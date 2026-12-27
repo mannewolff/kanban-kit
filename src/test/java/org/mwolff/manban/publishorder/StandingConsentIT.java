@@ -8,8 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.List;
@@ -29,6 +27,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Die dauerhafte Zustimmung über den Browser (Issue #2481, Plan #2477 E5 bis E7, E10, E13, E16;
@@ -141,9 +141,9 @@ class StandingConsentIT extends AbstractIntegrationTest {
     assertThat(nachZustimmen.get(HISTORY)).hasSize(1);
     JsonNode imViewer = lesen(welt.board(), welt.viewer());
     JsonNode consent = imViewer.get(CONSENT);
-    assertThat(consent.get("name").asText()).isNotBlank();
-    assertThat(Instant.parse(consent.get("at").asText())).isBeforeOrEqualTo(Instant.now());
-    assertThat(consent.get("access").asText()).isEqualTo("SESSION");
+    assertThat(consent.get("name").asString()).isNotBlank();
+    assertThat(Instant.parse(consent.get("at").asString())).isBeforeOrEqualTo(Instant.now());
+    assertThat(consent.get("access").asString()).isEqualTo("SESSION");
     assertThat(imViewer.get("mayConsent").asBoolean()).isFalse();
     assertThat(imViewer.get("mayRevoke").asBoolean()).isFalse();
     assertThat(imViewer.get("approversDefined").asBoolean()).isTrue();
@@ -157,8 +157,8 @@ class StandingConsentIT extends AbstractIntegrationTest {
     assertThat(nachWiderruf.get(CONSENT).isNull()).isTrue();
     JsonNode ende = nachWiderruf.get(HISTORY).get(0).get("end");
     assertThat(ende.get(USER_ID).asLong()).isEqualTo(welt.memberId());
-    assertThat(ende.get("access").asText()).isEqualTo("SESSION");
-    assertThat(ende.get("reason").asText()).isEqualTo("revoked");
+    assertThat(ende.get("access").asString()).isEqualTo("SESSION");
+    assertThat(ende.get("reason").asString()).isEqualTo("revoked");
     assertThat(ende.get("at").isNull()).isFalse();
   }
 
@@ -297,7 +297,7 @@ class StandingConsentIT extends AbstractIntegrationTest {
     JsonNode verlauf = antwort.get(HISTORY);
     assertThat(verlauf).hasSize(2);
     assertThat(verlauf.get(0).get("end").isNull()).isTrue();
-    assertThat(verlauf.get(1).get("end").get("reason").asText()).isEqualTo("board-archived");
+    assertThat(verlauf.get(1).get("end").get("reason").asString()).isEqualTo("board-archived");
   }
 
   @Test
@@ -352,14 +352,14 @@ class StandingConsentIT extends AbstractIntegrationTest {
     // Dann zeigt die Tafel jedem im Projekt seinen Namen, den Zeitpunkt und den Weg
     JsonNode imViewer = lesen(welt.board(), welt.viewer()).get(CONSENT);
     assertThat(imViewer.get(USER_ID).asLong()).isEqualTo(welt.ownerId());
-    assertThat(imViewer.get("name").asText()).isNotBlank();
-    assertThat(Instant.parse(imViewer.get("at").asText())).isBetween(vorher, Instant.now());
-    assertThat(imViewer.get(ACCESS).asText()).isEqualTo("APP");
+    assertThat(imViewer.get("name").asString()).isNotBlank();
+    assertThat(Instant.parse(imViewer.get("at").asString())).isBetween(vorher, Instant.now());
+    assertThat(imViewer.get(ACCESS).asString()).isEqualTo("APP");
     // Und das Kit erfährt bei der nächsten Abfrage, dass eine Zustimmung besteht und zählt
     JsonNode furKit = furKit(kit);
     assertThat(furKit.get("approversDefined").asBoolean()).isTrue();
     assertThat(furKit.get(CONSENT).get(USER_ID).asLong()).isEqualTo(welt.ownerId());
-    assertThat(furKit.get(CONSENT).get(ACCESS).asText()).isEqualTo("APP");
+    assertThat(furKit.get(CONSENT).get(ACCESS).asString()).isEqualTo("APP");
     assertThat(furKit.get(CONSENT).get(ELIGIBLE).asBoolean()).isTrue();
 
     // Dasselbe im Browser: Die Desktop-App widerruft, Manne stimmt nach Anmeldung neu zu.
@@ -367,9 +367,9 @@ class StandingConsentIT extends AbstractIntegrationTest {
     assertThat(furKit(kit).get(CONSENT).isNull()).isTrue();
     erfolgreich(zustimmen(welt.board()).cookie(welt.owner()));
     JsonNode imBrowser = furKit(kit).get(CONSENT);
-    assertThat(imBrowser.get(ACCESS).asText()).isEqualTo("SESSION");
+    assertThat(imBrowser.get(ACCESS).asString()).isEqualTo("SESSION");
     assertThat(imBrowser.get(ELIGIBLE).asBoolean()).isTrue();
-    assertThat(lesen(welt.board(), welt.viewer()).get(CONSENT).get(ACCESS).asText())
+    assertThat(lesen(welt.board(), welt.viewer()).get(CONSENT).get(ACCESS).asString())
         .isEqualTo("SESSION");
     // Auch die Desktop-App liest den Stand.
     assertThat(furKit(app).get(CONSENT).get(ELIGIBLE).asBoolean()).isTrue();
@@ -396,13 +396,13 @@ class StandingConsentIT extends AbstractIntegrationTest {
     // Und die Tafel zeigt weiter, wer wann zugestimmt und wer wann widerrufen hat
     JsonNode eintrag = lesen(welt.board(), welt.viewer()).get(HISTORY).get(0);
     assertThat(eintrag.get(USER_ID).asLong()).isEqualTo(welt.ownerId());
-    assertThat(eintrag.get(ACCESS).asText()).isEqualTo("APP");
+    assertThat(eintrag.get(ACCESS).asString()).isEqualTo("APP");
     assertThat(eintrag.get("at").isNull()).isFalse();
     JsonNode ende = eintrag.get("end");
     assertThat(ende.get(USER_ID).asLong()).isEqualTo(welt.adminId());
-    assertThat(ende.get("name").asText()).isNotBlank();
+    assertThat(ende.get("name").asString()).isNotBlank();
     assertThat(ende.get("at").isNull()).isFalse();
-    assertThat(ende.get("reason").asText()).isEqualTo("revoked");
+    assertThat(ende.get("reason").asString()).isEqualTo("revoked");
   }
 
   @Test
@@ -503,7 +503,7 @@ class StandingConsentIT extends AbstractIntegrationTest {
               mvc.perform(zustimmen(welt.board()).cookie(welt.admin())).andExpect(status().isOk()));
       assertThat(neu.get(CONSENT).get(ELIGIBLE).asBoolean()).as(weg.name()).isTrue();
       assertThat(furKit(kit).get(CONSENT).get(ELIGIBLE).asBoolean()).as(weg.name()).isTrue();
-      assertThat(neu.get(HISTORY).get(1).get("end").get("reason").asText())
+      assertThat(neu.get(HISTORY).get(1).get("end").get("reason").asString())
           .as(weg.name())
           .isEqualTo("eligibility-lost");
       leer(mvc.perform(widerrufen(welt.board()).cookie(welt.owner())));
@@ -675,7 +675,7 @@ class StandingConsentIT extends AbstractIntegrationTest {
   private String token(Cookie owner, String pfad, String rumpf) throws Exception {
     return inhalt(erfolgreich(post(pfad).cookie(owner).contentType(JSON).content(rumpf)))
         .get("plaintext")
-        .asText();
+        .asString();
   }
 
   private void verbindeMitFremdemBoard(long projekt, long board) {

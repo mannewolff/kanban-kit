@@ -8,8 +8,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -36,6 +34,9 @@ import org.mwolff.manban.push.application.LaufNachricht;
 import org.mwolff.manban.push.application.PushAboRepository;
 import org.mwolff.manban.push.application.PushProperties;
 import org.mwolff.manban.push.domain.PushAbo;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Der Versand einer geplanten Nachricht (Issue #1998, Plan #1989 E17, E21): Vor dem Senden prüft
@@ -128,8 +129,8 @@ class LaufNachrichtHandlerTest {
 
   private String feld(Aufruf aufruf, String name) {
     try {
-      return json.readTree(aufruf.klartext()).get(name).asText();
-    } catch (IOException e) {
+      return json.readTree(aufruf.klartext()).get(name).asString();
+    } catch (JacksonException e) {
       throw new AssertionError("Keine JSON-Nachricht: " + aufruf.klartext(), e);
     }
   }
@@ -153,10 +154,10 @@ class LaufNachrichtHandlerTest {
     handler().handle(gescheitert());
 
     JsonNode nachricht = gesendet();
-    assertThat(nachricht.get("title").asText()).isEqualTo("Alpha · Produkt");
-    assertThat(nachricht.get("body").asText())
+    assertThat(nachricht.get("title").asString()).isEqualTo("Alpha · Produkt");
+    assertThat(nachricht.get("body").asString())
         .isEqualTo("Lauf gescheitert: Paket #1975 ist gescheitert");
-    assertThat(nachricht.get("url").asText()).isEqualTo("/mobil/laeufe/300");
+    assertThat(nachricht.get("url").asString()).isEqualTo("/mobil/laeufe/300");
     Aufruf aufruf = aufrufe.getFirst();
     assertThat(aufruf.endpunkt()).isEqualTo(URI.create(ENDPUNKT));
     assertThat(aufruf.p256dh()).isEqualTo(P256DH);
@@ -189,7 +190,7 @@ class LaufNachrichtHandlerTest {
 
     handler().handle(nachricht(Grund.GESCHEITERT, 1, "Al\"pha · \\Pro\ndukt"));
 
-    assertThat(gesendet().get("title").asText()).isEqualTo("Al\"pha · \\Pro\ndukt");
+    assertThat(gesendet().get("title").asString()).isEqualTo("Al\"pha · \\Pro\ndukt");
   }
 
   // --- Versandfehler (E21) -------------------------------------------------------------------

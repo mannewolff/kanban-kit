@@ -9,8 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
@@ -40,6 +38,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * End-to-End-Test der Kanban-Compat-API (tbx.mjs/board.mjs-Kontrakt) über ein board-gebundenes PAT.
@@ -130,7 +130,7 @@ class KanbanCompatIT extends AbstractIntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsString();
-    return json.readTree(body).get("plaintext").asText();
+    return json.readTree(body).get("plaintext").asString();
   }
 
   /** Gültiges Token ohne Board-Bindung — für die 409-Gegenprobe der Compat-Endpunkte. */
@@ -145,7 +145,7 @@ class KanbanCompatIT extends AbstractIntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsString();
-    return json.readTree(body).get("plaintext").asText();
+    return json.readTree(body).get("plaintext").asString();
   }
 
   private JsonNode kanbanItems(String token) throws Exception {
@@ -194,11 +194,11 @@ class KanbanCompatIT extends AbstractIntegrationTest {
     assertThat(items.has("IN_REVIEW")).isTrue();
     assertThat(items.has("DONE")).isTrue();
     JsonNode item = items.get("BACKLOG").get(0);
-    assertThat(item.get("title").asText()).isEqualTo("Erste Aufgabe");
-    assertThat(item.get("body").asText()).isEqualTo("Beschreibung");
+    assertThat(item.get("title").asString()).isEqualTo("Erste Aufgabe");
+    assertThat(item.get("body").asString()).isEqualTo("Beschreibung");
     assertThat(item.get("id").asLong()).isEqualTo(cardId);
-    assertThat(item.get("column").asText()).isEqualTo("BACKLOG");
-    assertThat(item.get("type").asText()).isEqualTo("card");
+    assertThat(item.get("column").asString()).isEqualTo("BACKLOG");
+    assertThat(item.get("type").asString()).isEqualTo("card");
 
     // move -> IN_PROGRESS
     mvc.perform(
@@ -390,7 +390,7 @@ class KanbanCompatIT extends AbstractIntegrationTest {
     JsonNode after = kanbanComments(token, cardId);
     assertThat(after.size()).isEqualTo(1);
     assertThat(after.get(0).get("id").asLong()).isEqualTo(commentId);
-    assertThat(after.get(0).get("body").asText()).isEqualTo("Laufstand neu");
+    assertThat(after.get(0).get("body").asString()).isEqualTo("Laufstand neu");
 
     // Leer oder über der Grenze des Anlegens: 400, der Text bleibt.
     kanbanCommentUpdate(token, cardId, commentId, " ").andExpect(status().isBadRequest());
@@ -429,13 +429,14 @@ class KanbanCompatIT extends AbstractIntegrationTest {
 
     kanbanCommentUpdate(token, cardId, foreignComment, "gekapert")
         .andExpect(status().isForbidden());
-    assertThat(kanbanComments(token, cardId).get(0).get("body").asText()).isEqualTo("Fremder Text");
+    assertThat(kanbanComments(token, cardId).get(0).get("body").asString())
+        .isEqualTo("Fremder Text");
 
     // Eigener Kommentar, aber über eine andere Karte adressiert: 404, der Text bleibt.
     kanbanComment(token, otherCard, "Eigener Text");
     long ownComment = kanbanComments(token, otherCard).get(0).get("id").asLong();
     kanbanCommentUpdate(token, cardId, ownComment, "verrutscht").andExpect(status().isNotFound());
-    assertThat(kanbanComments(token, otherCard).get(0).get("body").asText())
+    assertThat(kanbanComments(token, otherCard).get(0).get("body").asString())
         .isEqualTo("Eigener Text");
 
     // Karte eines anderen Boards desselben Projekts: 404 wie bei den übrigen Routen.
@@ -446,7 +447,7 @@ class KanbanCompatIT extends AbstractIntegrationTest {
     long board2Comment = kanbanComments(token2, foreignCard).get(0).get("id").asLong();
     kanbanCommentUpdate(token, foreignCard, board2Comment, "verrutscht")
         .andExpect(status().isNotFound());
-    assertThat(kanbanComments(token2, foreignCard).get(0).get("body").asText())
+    assertThat(kanbanComments(token2, foreignCard).get(0).get("body").asString())
         .isEqualTo("Board-2-Text");
   }
 
@@ -576,7 +577,7 @@ class KanbanCompatIT extends AbstractIntegrationTest {
     // Then: dieselben Karten wie /items unter BACKLOG, in derselben Reihenfolge und Form
     JsonNode backlogItems = kanbanItems(token).get("BACKLOG");
     JsonNode items = antwort.get("items");
-    assertThat(antwort.get("access").asText()).isEqualTo("STANDARD");
+    assertThat(antwort.get("access").asString()).isEqualTo("STANDARD");
     assertThat(items.valueStream().map(i -> i.get("number").asInt()).toList())
         .isEqualTo(backlogItems.valueStream().map(i -> i.get("number").asInt()).toList())
         .hasSize(3);
@@ -586,29 +587,29 @@ class KanbanCompatIT extends AbstractIntegrationTest {
       assertThat(karte.get("title")).isEqualTo(erwartet.get("title"));
       assertThat(karte.get("body")).isEqualTo(erwartet.get("body"));
       assertThat(karte.get("labels")).isEqualTo(erwartet.get("labels"));
-      assertThat(karte.get("column").asText()).isEqualTo("BACKLOG");
-      assertThat(Instant.parse(karte.get("createdAt").asText())).isBefore(Instant.now());
+      assertThat(karte.get("column").asString()).isEqualTo("BACKLOG");
+      assertThat(Instant.parse(karte.get("createdAt").asString())).isBefore(Instant.now());
       long cardId = erwartet.get("id").asLong();
       // Kommentare wie GET /items/{id}/comments: dieselben Kennungen, Texte, Zeiten und vonKi.
       assertThat(karte.get("comments")).isEqualTo(kanbanComments(token, cardId));
     }
-    assertThat(items.valueStream().map(i -> i.get("title").asText()))
+    assertThat(items.valueStream().map(i -> i.get("title").asString()))
         .containsExactlyInAnyOrder("Mit Kommentaren", "Ohne Kommentar", "Mit Label")
         .doesNotContain("In Ready", "Archiviert", "Fremd");
     JsonNode kommentare =
         items
             .valueStream()
-            .filter(i -> "Mit Kommentaren".equals(i.get("title").asText()))
+            .filter(i -> "Mit Kommentaren".equals(i.get("title").asString()))
             .findFirst()
             .orElseThrow()
             .get("comments");
-    assertThat(kommentare.valueStream().map(c -> c.get("body").asText()))
+    assertThat(kommentare.valueStream().map(c -> c.get("body").asString()))
         .containsExactly("Von Hand", "Vom Token");
     assertThat(kommentare.get(0).has("vonKi")).isTrue();
     assertThat(
             items
                 .valueStream()
-                .filter(i -> "Ohne Kommentar".equals(i.get("title").asText()))
+                .filter(i -> "Ohne Kommentar".equals(i.get("title").asString()))
                 .findFirst()
                 .orElseThrow()
                 .get("comments")
@@ -817,9 +818,9 @@ class KanbanCompatIT extends AbstractIntegrationTest {
     String standard = boundToken(session, projectId, boardId);
 
     // When / Then
-    assertThat(dialogItems(kit).get("access").asText()).isEqualTo("KIT");
-    assertThat(dialogItems(standard).get("access").asText()).isEqualTo("STANDARD");
-    assertThat(dialogItems(app).get("access").asText()).isEqualTo("APP");
+    assertThat(dialogItems(kit).get("access").asString()).isEqualTo("KIT");
+    assertThat(dialogItems(standard).get("access").asString()).isEqualTo("STANDARD");
+    assertThat(dialogItems(app).get("access").asString()).isEqualTo("APP");
   }
 
   @Test
@@ -851,7 +852,7 @@ class KanbanCompatIT extends AbstractIntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsString();
-    return json.readTree(body).get("plaintext").asText();
+    return json.readTree(body).get("plaintext").asString();
   }
 
   @Test
@@ -914,7 +915,7 @@ class KanbanCompatIT extends AbstractIntegrationTest {
             .getContentAsString();
     JsonNode liste = json.readTree(cards);
     assertThat(liste).hasSize(1);
-    String titel = liste.get(0).get("title").asText();
+    String titel = liste.get(0).get("title").asString();
     assertThat(titel).isEqualTo("[Idea] Karten nach Fälligkeit sortieren");
     assertThat(liste.get(0).get("columnId").asLong())
         .isEqualTo(columnIdByName(session, boardId, "Backlog"));
@@ -981,8 +982,8 @@ class KanbanCompatIT extends AbstractIntegrationTest {
     JsonNode withLabels = itemById(backlog, cardId);
     assertThat(withLabels.get("labels").isArray()).isTrue();
     assertThat(withLabels.get("labels")).hasSize(2);
-    assertThat(withLabels.get("labels").get(0).asText()).isEqualTo("Alpha");
-    assertThat(withLabels.get("labels").get(1).asText()).isEqualTo("Beta");
+    assertThat(withLabels.get("labels").get(0).asString()).isEqualTo("Alpha");
+    assertThat(withLabels.get("labels").get(1).asString()).isEqualTo("Beta");
 
     JsonNode withoutLabels =
         backlog.valueStream().filter(n -> n.get("id").asLong() != cardId).findFirst().orElseThrow();
@@ -1040,7 +1041,7 @@ class KanbanCompatIT extends AbstractIntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsString();
-    String token = json.readTree(body).get("plaintext").asText();
+    String token = json.readTree(body).get("plaintext").asString();
 
     mvc.perform(get("/api/kanban/items").header("X-Kanban-Token", token))
         .andExpect(status().isConflict());
@@ -1091,7 +1092,7 @@ class KanbanCompatIT extends AbstractIntegrationTest {
     assertThat(items.get("BACKLOG")).isNotEmpty();
     for (String col : new String[] {"BACKLOG", "READY", "IN_PROGRESS", "IN_REVIEW", "DONE"}) {
       assertThat(items.get(col))
-          .allSatisfy(n -> assertThat(n.get("title").asText()).isNotEqualTo("Fremd"));
+          .allSatisfy(n -> assertThat(n.get("title").asString()).isNotEqualTo("Fremd"));
     }
   }
 
@@ -1281,7 +1282,7 @@ class KanbanCompatIT extends AbstractIntegrationTest {
         .satisfies(
             n -> {
               assertThat(n.get("id").asLong()).isEqualTo(cardId);
-              assertThat(n.get("column").asText()).isEqualTo("READY");
+              assertThat(n.get("column").asString()).isEqualTo("READY");
             });
   }
 
@@ -1345,7 +1346,7 @@ class KanbanCompatIT extends AbstractIntegrationTest {
     return json.readTree(body)
         .get("columns")
         .valueStream()
-        .filter(c -> name.equals(c.get("name").asText()))
+        .filter(c -> name.equals(c.get("name").asString()))
         .findFirst()
         .orElseThrow()
         .get("id")

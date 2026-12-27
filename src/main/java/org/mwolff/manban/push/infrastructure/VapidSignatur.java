@@ -1,6 +1,5 @@
 package org.mwolff.manban.push.infrastructure;
 
-import com.fasterxml.jackson.core.io.JsonStringEncoder;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
@@ -11,6 +10,7 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.Locale;
 import org.mwolff.manban.common.ExcludeFromJacocoGeneratedReport;
+import tools.jackson.core.io.JsonStringEncoder;
 
 /**
  * Baut die {@code Authorization}-Kopfzeile nach RFC 8292: ein mit ES256 signiertes JWT, dazu der
@@ -59,7 +59,7 @@ final class VapidSignatur {
 
   /** Maskiert einen Wert für eine JSON-Zeichenkette, ohne die Anführungszeichen. */
   private static String zeichenkette(String wert) {
-    return new String(JsonStringEncoder.getInstance().quoteAsString(wert));
+    return new String(JsonStringEncoder.getInstance().quoteAsCharArray(wert));
   }
 
   /**

@@ -12,8 +12,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariConfigMXBean;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.servlet.http.Cookie;
@@ -53,6 +51,8 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Verwaltung des Zugangs der App über die echten Filter (Issue #2103, Plan #2100 E5 bis E8, E12):
@@ -327,7 +327,7 @@ class AppZugangIT extends AbstractIntegrationTest {
     JsonNode zugangDesKunden = angelegt(kunde, projekt);
 
     // Then
-    kartenAbrufen(zugangDesKunden.get(PLAINTEXT).asText()).andExpect(status().isOk());
+    kartenAbrufen(zugangDesKunden.get(PLAINTEXT).asString()).andExpect(status().isOk());
     anlegen(kunde, projekt)
         .andExpect(status().isConflict())
         .andExpect(jsonPath(DETAIL, containsString(KUNDE_NAME)));
@@ -348,8 +348,8 @@ class AppZugangIT extends AbstractIntegrationTest {
 
     // Then
     widerrufen(kunde, fremd.get("id").asLong()).andExpect(status().isForbidden());
-    kartenAbrufen(fremd.get(PLAINTEXT).asText()).andExpect(status().isOk());
-    kartenAbrufen(eigen.get(PLAINTEXT).asText()).andExpect(status().isUnauthorized());
+    kartenAbrufen(fremd.get(PLAINTEXT).asString()).andExpect(status().isOk());
+    kartenAbrufen(eigen.get(PLAINTEXT).asString()).andExpect(status().isUnauthorized());
   }
 
   @Test
@@ -384,7 +384,7 @@ class AppZugangIT extends AbstractIntegrationTest {
     // Given
     Projekt projekt = projekt();
     Cookie kunde = kunde(projekt);
-    String klartext = angelegt(kunde, projekt).get(PLAINTEXT).asText();
+    String klartext = angelegt(kunde, projekt).get(PLAINTEXT).asString();
 
     // When
     rolleSetzen(projekt, KUNDE_EMAIL, ProjectRole.MEMBER);
@@ -397,7 +397,7 @@ class AppZugangIT extends AbstractIntegrationTest {
   void mitDemZugangEinesKundenLassenSichDieFreigabenNichtAendern() throws Exception {
     // Given
     Projekt projekt = projekt();
-    String app = angelegt(kunde(projekt), projekt).get(PLAINTEXT).asText();
+    String app = angelegt(kunde(projekt), projekt).get(PLAINTEXT).asString();
     label(projekt.inhaber(), projekt.board(), NIGHT);
     long klaeren = label(projekt.inhaber(), projekt.board(), KLAEREN);
     long karte = karte(app, "Frage an den Kunden");
@@ -428,10 +428,10 @@ class AppZugangIT extends AbstractIntegrationTest {
             .getContentAsString();
 
     // Then
-    String neuerKlartext = json.readTree(body).get(PLAINTEXT).asText();
-    assertThat(neuerKlartext).isNotEqualTo(alt.get(PLAINTEXT).asText());
+    String neuerKlartext = json.readTree(body).get(PLAINTEXT).asString();
+    assertThat(neuerKlartext).isNotEqualTo(alt.get(PLAINTEXT).asString());
     kartenAbrufen(neuerKlartext).andExpect(status().isOk());
-    kartenAbrufen(alt.get(PLAINTEXT).asText()).andExpect(status().isUnauthorized());
+    kartenAbrufen(alt.get(PLAINTEXT).asString()).andExpect(status().isUnauthorized());
     assertThat(wirksameZugaenge(projekt.board())).isEqualTo(1);
   }
 
@@ -447,11 +447,11 @@ class AppZugangIT extends AbstractIntegrationTest {
     widerrufen(projekt.admin(), tokenId).andExpect(status().isNoContent());
 
     // Then: unwirksam, nicht wieder zu aktivieren, und das Board ist sofort wieder frei.
-    kartenAbrufen(zugang.get(PLAINTEXT).asText()).andExpect(status().isUnauthorized());
+    kartenAbrufen(zugang.get(PLAINTEXT).asString()).andExpect(status().isUnauthorized());
     erneuern(projekt.inhaber(), tokenId).andExpect(status().isNotFound());
-    kartenAbrufen(zugang.get(PLAINTEXT).asText()).andExpect(status().isUnauthorized());
+    kartenAbrufen(zugang.get(PLAINTEXT).asString()).andExpect(status().isUnauthorized());
     JsonNode neu = angelegt(projekt.admin(), projekt);
-    kartenAbrufen(neu.get(PLAINTEXT).asText()).andExpect(status().isOk());
+    kartenAbrufen(neu.get(PLAINTEXT).asString()).andExpect(status().isOk());
   }
 
   @Test
@@ -459,7 +459,7 @@ class AppZugangIT extends AbstractIntegrationTest {
   void derInhaberVerlaesstDasProjekt() throws Exception {
     // Given
     Projekt projekt = projekt();
-    String klartext = angelegt(projekt.admin(), projekt).get(PLAINTEXT).asText();
+    String klartext = angelegt(projekt.admin(), projekt).get(PLAINTEXT).asString();
 
     // When
     mvc.perform(delete(mitgliedPfad(projekt, ADMIN_EMAIL)).cookie(projekt.inhaber()))
@@ -469,7 +469,7 @@ class AppZugangIT extends AbstractIntegrationTest {
     assertThat(wirksameZugaenge(projekt.board())).isZero();
     kartenAbrufen(klartext).andExpect(status().isUnauthorized());
     JsonNode neu = angelegt(projekt.inhaber(), projekt);
-    kartenAbrufen(neu.get(PLAINTEXT).asText()).andExpect(status().isOk());
+    kartenAbrufen(neu.get(PLAINTEXT).asString()).andExpect(status().isOk());
   }
 
   @Test
@@ -477,7 +477,7 @@ class AppZugangIT extends AbstractIntegrationTest {
   void derInhaberWirdHerabgestuftUndBekommtSeineRolleZurueck() throws Exception {
     // Given
     Projekt projekt = projekt();
-    String klartext = angelegt(projekt.admin(), projekt).get(PLAINTEXT).asText();
+    String klartext = angelegt(projekt.admin(), projekt).get(PLAINTEXT).asString();
 
     // When: zwischen Verlust und Rückgabe der Rolle kommt kein Aufruf.
     rolleSetzen(projekt, ADMIN_EMAIL, ProjectRole.MEMBER);
@@ -487,7 +487,7 @@ class AppZugangIT extends AbstractIntegrationTest {
     assertThat(wirksameZugaenge(projekt.board())).isZero();
     kartenAbrufen(klartext).andExpect(status().isUnauthorized());
     JsonNode neu = angelegt(projekt.admin(), projekt);
-    kartenAbrufen(neu.get(PLAINTEXT).asText()).andExpect(status().isOk());
+    kartenAbrufen(neu.get(PLAINTEXT).asString()).andExpect(status().isOk());
   }
 
   // --- Verlust von Rolle oder Konto -----------------------------------------
@@ -496,7 +496,7 @@ class AppZugangIT extends AbstractIntegrationTest {
   void einGesperrtesUndWiederEntsperrtesKontoBleibtOhneZugang() throws Exception {
     // Given
     Projekt projekt = projekt();
-    String klartext = angelegt(projekt.admin(), projekt).get(PLAINTEXT).asText();
+    String klartext = angelegt(projekt.admin(), projekt).get(PLAINTEXT).asString();
     long admin = userId(ADMIN_EMAIL);
     Cookie plattform = plattformAdmin();
 
@@ -515,7 +515,7 @@ class AppZugangIT extends AbstractIntegrationTest {
   void beimUebergebenDerEigentuemerschaftBleibtDerZugangWirksam() throws Exception {
     // Given
     Projekt projekt = projekt();
-    String klartext = angelegt(projekt.inhaber(), projekt).get(PLAINTEXT).asText();
+    String klartext = angelegt(projekt.inhaber(), projekt).get(PLAINTEXT).asString();
 
     // When: Die bisherige Owner-Person bleibt danach Admin.
     mvc.perform(
@@ -535,9 +535,9 @@ class AppZugangIT extends AbstractIntegrationTest {
     // Given: Dieselbe Person ist Admin in zwei Projekten, ein Zugang je Projekt.
     Projekt projekt = projekt();
     Projekt anderes = zweitesProjektDesInhabers(projekt);
-    String klartext = angelegt(projekt.admin(), projekt).get(PLAINTEXT).asText();
+    String klartext = angelegt(projekt.admin(), projekt).get(PLAINTEXT).asString();
     mitglied(anderes.id(), ADMIN_EMAIL, ProjectRole.ADMIN);
-    String andererKlartext = angelegt(projekt.admin(), anderes).get(PLAINTEXT).asText();
+    String andererKlartext = angelegt(projekt.admin(), anderes).get(PLAINTEXT).asString();
 
     // When
     rolleSetzen(projekt, ADMIN_EMAIL, ProjectRole.VIEWER);
@@ -551,7 +551,7 @@ class AppZugangIT extends AbstractIntegrationTest {
   void einRollenverlustAmDienstVorbeiWirdBeimAufrufEndgueltig() throws Exception {
     // Given: Die Rolle ändert sich ohne Ereignis, wie bei einem künftig vergessenen Schreibweg.
     Projekt projekt = projekt();
-    String klartext = angelegt(projekt.admin(), projekt).get(PLAINTEXT).asText();
+    String klartext = angelegt(projekt.admin(), projekt).get(PLAINTEXT).asString();
     ProjectMembership vorher =
         memberships.findByProjectIdAndUserId(projekt.id(), userId(ADMIN_EMAIL)).orElseThrow();
     memberships.save(vorher.withRole(ProjectRole.MEMBER));
@@ -577,7 +577,8 @@ class AppZugangIT extends AbstractIntegrationTest {
 
     // When
     Optional<KanbanPrincipal> aufgeloest =
-        mitEinerFreienVerbindung(() -> accessTokens.resolveBinding(zugang.get(PLAINTEXT).asText()));
+        mitEinerFreienVerbindung(
+            () -> accessTokens.resolveBinding(zugang.get(PLAINTEXT).asString()));
 
     // Then: Rolle gelesen und Nutzung gestempelt, nacheinander auf derselben Verbindung.
     assertThat(aufgeloest).isPresent();
@@ -594,7 +595,7 @@ class AppZugangIT extends AbstractIntegrationTest {
   void derWiderrufBeimAufrufKommtMitEinerFreienVerbindungAus() throws Exception {
     // Given
     Projekt projekt = projekt();
-    String klartext = angelegt(projekt.admin(), projekt).get(PLAINTEXT).asText();
+    String klartext = angelegt(projekt.admin(), projekt).get(PLAINTEXT).asString();
     long admin = userId(ADMIN_EMAIL);
     memberships.deleteById(
         memberships.findByProjectIdAndUserId(projekt.id(), admin).orElseThrow().requireId());
@@ -665,7 +666,7 @@ class AppZugangIT extends AbstractIntegrationTest {
     JsonNode zugang = angelegt(projekt.inhaber(), projekt);
 
     erneuern(projekt.admin(), zugang.get("id").asLong()).andExpect(status().isForbidden());
-    kartenAbrufen(zugang.get(PLAINTEXT).asText()).andExpect(status().isOk());
+    kartenAbrufen(zugang.get(PLAINTEXT).asString()).andExpect(status().isOk());
   }
 
   @Test
@@ -674,13 +675,13 @@ class AppZugangIT extends AbstractIntegrationTest {
     JsonNode zugang = angelegt(projekt.inhaber(), projekt);
 
     widerrufen(projekt.mitglied(), zugang.get("id").asLong()).andExpect(status().isForbidden());
-    kartenAbrufen(zugang.get(PLAINTEXT).asText()).andExpect(status().isOk());
+    kartenAbrufen(zugang.get(PLAINTEXT).asString()).andExpect(status().isOk());
   }
 
   @Test
   void aufrufMitTokenStattSitzungWirdAbgewiesen() throws Exception {
     Projekt projekt = projekt();
-    String klartext = angelegt(projekt.inhaber(), projekt).get(PLAINTEXT).asText();
+    String klartext = angelegt(projekt.inhaber(), projekt).get(PLAINTEXT).asString();
 
     mvc.perform(get(PFAD).header(TOKEN_HEADER, klartext)).andExpect(status().isForbidden());
     mvc.perform(
@@ -753,7 +754,7 @@ class AppZugangIT extends AbstractIntegrationTest {
             .getContentAsString();
 
     // Then
-    assertThat(body).doesNotContain(zugang.get(PLAINTEXT).asText()).doesNotContain(PLAINTEXT);
+    assertThat(body).doesNotContain(zugang.get(PLAINTEXT).asString()).doesNotContain(PLAINTEXT);
   }
 
   @Test
@@ -792,7 +793,7 @@ class AppZugangIT extends AbstractIntegrationTest {
   // --- Die beiden Freigaben (Issue #2106, Plan #2100 E2, E3, E9) ------------
 
   private String zugang(Projekt projekt) throws Exception {
-    return angelegt(projekt.inhaber(), projekt).get(PLAINTEXT).asText();
+    return angelegt(projekt.inhaber(), projekt).get(PLAINTEXT).asString();
   }
 
   private String gewoehnlicherZugang(Cookie session, long projektId, long boardId)
@@ -809,7 +810,7 @@ class AppZugangIT extends AbstractIntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsString();
-    return json.readTree(body).get(PLAINTEXT).asText();
+    return json.readTree(body).get(PLAINTEXT).asString();
   }
 
   private long label(Cookie session, long boardId, String name) throws Exception {
@@ -885,7 +886,7 @@ class AppZugangIT extends AbstractIntegrationTest {
 
   private static JsonNode eintragMitDetail(JsonNode eintraege, String detail) {
     for (JsonNode eintrag : eintraege) {
-      if (detail.equals(eintrag.get("detail").asText())) {
+      if (detail.equals(eintrag.get("detail").asString())) {
         return eintrag;
       }
     }
@@ -920,9 +921,9 @@ class AppZugangIT extends AbstractIntegrationTest {
   }
 
   private static void pruefeHerkunftDerApp(JsonNode eintrag) {
-    assertThat(eintrag.get("origin").asText()).isEqualTo("TOKEN");
-    assertThat(eintrag.get("tokenName").asText()).isEqualTo(APP_NAME);
-    assertThat(eintrag.get("actorName").asText()).isEqualTo(INHABER_NAME);
+    assertThat(eintrag.get("origin").asString()).isEqualTo("TOKEN");
+    assertThat(eintrag.get("tokenName").asString()).isEqualTo(APP_NAME);
+    assertThat(eintrag.get("actorName").asString()).isEqualTo(INHABER_NAME);
   }
 
   @Test
@@ -941,7 +942,7 @@ class AppZugangIT extends AbstractIntegrationTest {
 
     // Then
     assertThat(labelsDerKarte(karte)).isEmpty();
-    assertThat(kommentare(app, karte).get(0).get("author").asText()).isEqualTo(INHABER_NAME);
+    assertThat(kommentare(app, karte).get(0).get("author").asString()).isEqualTo(INHABER_NAME);
     pruefeHerkunftDerApp(eintragMitDetail(verlauf(app, karte), "Label kit:klaeren abgenommen"));
   }
 
@@ -975,7 +976,7 @@ class AppZugangIT extends AbstractIntegrationTest {
 
     // Then
     JsonNode kommentare = kommentare(app, karte);
-    assertThat(kommentare.get(0).get("author").asText()).isEqualTo(INHABER_NAME);
+    assertThat(kommentare.get(0).get("author").asString()).isEqualTo(INHABER_NAME);
     assertThat(kommentare.toString()).doesNotContain(MITGLIED_NAME);
     assertThat(verlauf(app, karte).toString()).doesNotContain(MITGLIED_NAME);
   }

@@ -1,6 +1,5 @@
 package org.mwolff.manban.fremdboard.infrastructure;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
@@ -11,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 import org.mwolff.manban.fremdboard.domain.FremdEreignis;
 import org.mwolff.manban.fremdboard.domain.FremdKarte;
 import org.mwolff.manban.fremdboard.domain.FremdNotiz;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Liest die JSON-Einträge der GitLab-API in die Werte des Ports (Issue #2160). Fehlt ein
@@ -43,15 +43,15 @@ final class GitLabAntwort {
       return Optional.empty();
     }
     List<String> labels = new ArrayList<>();
-    eintrag.path("labels").forEach(label -> labels.add(label.asText()));
+    eintrag.path("labels").forEach(label -> labels.add(label.asString("")));
     JsonNode beschreibung = eintrag.path("description");
     return Optional.of(
         new FremdKarte(
             zahl(eintrag, "iid"),
             text(eintrag, "title"),
-            beschreibung.isTextual() ? beschreibung.asText() : "",
+            beschreibung.isString() ? beschreibung.asString() : "",
             labels,
-            "closed".equals(eintrag.path("state").asText()),
+            "closed".equals(eintrag.path("state").asString("")),
             zeit(eintrag, ANGELEGT),
             zeit(eintrag, "updated_at")));
   }
@@ -59,24 +59,24 @@ final class GitLabAntwort {
   /** Ein Label-Ereignis; leer, wenn GitLab das Label gelöscht hat oder die Aktion unbekannt ist. */
   static Optional<FremdEreignis> labelEreignis(JsonNode eintrag, long nummer) {
     JsonNode label = eintrag.path("label").path("name");
-    if (!label.isTextual()) {
+    if (!label.isString()) {
       return Optional.empty();
     }
-    return labelArt(eintrag.path("action").asText())
+    return labelArt(eintrag.path("action").asString(""))
         .map(
             art ->
                 new FremdEreignis(
                     "label-" + zahl(eintrag, "id"),
                     nummer,
                     art,
-                    label.asText(),
+                    label.asString(),
                     zeit(eintrag, ANGELEGT),
                     akteur(eintrag)));
   }
 
   /** Ein Statuswechsel; leer bei einem Zustand, den Issues nicht kennen (etwa {@code merged}). */
   static Optional<FremdEreignis> statusEreignis(JsonNode eintrag, long nummer) {
-    return statusArt(eintrag.path("state").asText())
+    return statusArt(eintrag.path("state").asString(""))
         .map(
             art ->
                 new FremdEreignis(
@@ -123,7 +123,7 @@ final class GitLabAntwort {
   /** Eine ganze Zahl aus {@code feld}. */
   static long zahl(JsonNode eintrag, String feld) {
     JsonNode wert = eintrag.path(feld);
-    if (!wert.isIntegralNumber()) {
+    if (!wert.isIntegralNumber() || !wert.canConvertToLong()) {
       throw GitLabAbruf.fehler(GitLabAbruf.NICHT_LESBAR, null);
     }
     return wert.asLong();
@@ -147,15 +147,15 @@ final class GitLabAntwort {
 
   private static @Nullable String akteur(JsonNode eintrag) {
     JsonNode name = eintrag.path("user").path("username");
-    return name.isTextual() ? name.asText() : null;
+    return name.isString() ? name.asString() : null;
   }
 
   private static String text(JsonNode eintrag, String feld) {
     JsonNode wert = eintrag.path(feld);
-    if (!wert.isTextual()) {
+    if (!wert.isString()) {
       throw GitLabAbruf.fehler(GitLabAbruf.NICHT_LESBAR, null);
     }
-    return wert.asText();
+    return wert.asString();
   }
 
   private static Instant zeit(JsonNode eintrag, String feld) {

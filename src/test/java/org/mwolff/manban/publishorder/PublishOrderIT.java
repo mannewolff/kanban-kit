@@ -7,9 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -43,6 +40,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Den Veröffentlichungsauftrag anlegen und lesen (Issue #2319, Plan #2310 E8, E9, E10, E12, E14,
@@ -135,7 +135,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
     // Und der Eintrag bleibt, wie er angelegt wurde
     JsonNode eintrag = lesen(welt.kit(), "lauf-1");
     assertThat(eintrag.get(MERGE_PRODUCTION).asBoolean()).isFalse();
-    assertThat(eintrag.get("state").asText()).isEqualTo("open");
+    assertThat(eintrag.get("state").asString()).isEqualTo("open");
   }
 
   @Test
@@ -153,15 +153,15 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
     // Dann zeigt der Eintrag Manne als bestätigende Person mit Zeit und Weg
     JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-klick");
-    assertThat(amBoard.get(STATE).asText()).isEqualTo(CONFIRMED);
+    assertThat(amBoard.get(STATE).asString()).isEqualTo(CONFIRMED);
     JsonNode bestaetigung = amBoard.get(CONFIRMATION);
     assertThat(bestaetigung.get(USER_ID).asLong()).isEqualTo(welt.ownerId());
-    assertThat(bestaetigung.get("name").asText()).isNotBlank();
-    assertThat(Instant.parse(bestaetigung.get("at").asText())).isBetween(vorher, Instant.now());
-    assertThat(bestaetigung.get("access").asText()).isEqualTo("SESSION");
+    assertThat(bestaetigung.get("name").asString()).isNotBlank();
+    assertThat(Instant.parse(bestaetigung.get("at").asString())).isBetween(vorher, Instant.now());
+    assertThat(bestaetigung.get("access").asString()).isEqualTo("SESSION");
     // Und das Kit liest, dass die Bestätigung von einer berechtigten Person kommt
     JsonNode furKit = lesen(welt.kit(), "lauf-klick");
-    assertThat(furKit.get(STATE).asText()).isEqualTo(CONFIRMED);
+    assertThat(furKit.get(STATE).asString()).isEqualTo(CONFIRMED);
     assertThat(furKit.get(CONFIRMATION).get(USER_ID).asLong()).isEqualTo(welt.ownerId());
     assertThat(furKit.get(CONFIRMATION).get(ELIGIBLE).asBoolean()).isTrue();
   }
@@ -180,7 +180,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
     // Dann hält das Board ihre Bestätigung fest
     JsonNode amBoard = eintragAmBoard(welt.kunde(), welt.board(), "lauf-ohne");
-    assertThat(amBoard.get(STATE).asText()).isEqualTo(CONFIRMED);
+    assertThat(amBoard.get(STATE).asString()).isEqualTo(CONFIRMED);
     assertThat(amBoard.get(CONFIRMATION).get(USER_ID).asLong()).isEqualTo(welt.kundeId());
     // Und der Eintrag zeigt sofort, dass diese Bestätigung nicht zählt
     assertThat(amBoard.get(CONFIRMATION).get(ELIGIBLE).asBoolean()).isFalse();
@@ -189,7 +189,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
     // Und nach der Meldung des Kits steht am Eintrag, dass die Bestätigung von einer Person ohne
     // Freigaberecht kommt
     leer(melden(welt.kit(), id, meldung("open", "confirmer-not-eligible", "Nicht berechtigt")));
-    assertThat(eintragAmBoard(welt.kunde(), welt.board(), "lauf-ohne").get(REASON).asText())
+    assertThat(eintragAmBoard(welt.kunde(), welt.board(), "lauf-ohne").get(REASON).asString())
         .isEqualTo("confirmer-not-eligible");
   }
 
@@ -234,8 +234,8 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
     // Dann zeigt der Eintrag, dass der Auftrag verfallen ist
     JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-verfallen");
-    assertThat(amBoard.get(STATE).asText()).isEqualTo(EXPIRED);
-    assertThat(amBoard.get(REASON).asText()).isEqualTo(EXPIRED);
+    assertThat(amBoard.get(STATE).asString()).isEqualTo(EXPIRED);
+    assertThat(amBoard.get(REASON).asString()).isEqualTo(EXPIRED);
     // Und er lässt sich nicht mehr bestätigen
     klick(welt.owner(), id).andExpect(status().isConflict());
     assertThat(eintragAmBoard(welt.owner(), welt.board(), "lauf-verfallen")).isEqualTo(amBoard);
@@ -258,7 +258,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
     antwort.andExpect(status().isConflict());
     // Und der Eintrag bleibt ohne Bestätigung
     JsonNode furKit = lesen(welt.kit(), "lauf-vorbei");
-    assertThat(furKit.get(STATE).asText()).isEqualTo("open");
+    assertThat(furKit.get(STATE).asString()).isEqualTo("open");
     assertThat(furKit.get(CONFIRMATION).isNull()).isTrue();
   }
 
@@ -277,11 +277,11 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
     // Dann zeigt der Eintrag Manne als bestätigende Person und die Desktop-App als Weg
     JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-app-klick");
-    assertThat(amBoard.get(STATE).asText()).isEqualTo(CONFIRMED);
+    assertThat(amBoard.get(STATE).asString()).isEqualTo(CONFIRMED);
     JsonNode bestaetigung = amBoard.get(CONFIRMATION);
     assertThat(bestaetigung.get(USER_ID).asLong()).isEqualTo(welt.ownerId());
-    assertThat(bestaetigung.get("access").asText()).isEqualTo("APP");
-    assertThat(Instant.parse(bestaetigung.get("at").asText())).isBetween(vorher, Instant.now());
+    assertThat(bestaetigung.get("access").asString()).isEqualTo("APP");
+    assertThat(Instant.parse(bestaetigung.get("at").asString())).isBetween(vorher, Instant.now());
     assertThat(bestaetigungFurKit(welt, "lauf-app-klick").get(ELIGIBLE).asBoolean()).isTrue();
   }
 
@@ -336,14 +336,14 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
     // Dann liest das Kit eine Bestätigung, die zählt, mit der Person und dem Anlass
     JsonNode furKit = lesen(welt.kit(), LAUF_GETIPPT);
-    assertThat(furKit.get(STATE).asText()).isEqualTo(CONFIRMED);
+    assertThat(furKit.get(STATE).asString()).isEqualTo(CONFIRMED);
     assertThat(furKit.get(CONFIRMATION).get(USER_ID).asLong()).isEqualTo(welt.ownerId());
     assertThat(furKit.get(CONFIRMATION).get(ELIGIBLE).asBoolean()).isTrue();
     getipptFurAlle(welt, "APP", true);
     // Und es startet; den Lauf und die Kommentare an den Karten prüft die Abnahme (E12)
     leer(melden(welt.kit(), id, meldung("started", null, "Der Lauf ist gestartet.")));
     JsonNode danach = eintragAmBoard(welt.owner(), welt.board(), LAUF_GETIPPT);
-    assertThat(danach.get(STATE).asText()).isEqualTo("started");
+    assertThat(danach.get(STATE).asString()).isEqualTo("started");
     assertThat(danach.get(CONFIRMATION).get(USER_ID).asLong()).isEqualTo(welt.ownerId());
   }
 
@@ -363,7 +363,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
     // Dann zeigt der Auftrag am Board, dass er verfallen ist
     JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), LAUF_GETIPPT);
-    assertThat(amBoard.get(STATE).asText()).isEqualTo(EXPIRED);
+    assertThat(amBoard.get(STATE).asString()).isEqualTo(EXPIRED);
     assertThat(amBoard.get(CONFIRMATION).isNull()).isTrue();
     // Und auch eine berechtigte Person bestätigt ihn nicht mehr durch Tippen
     aufListe(welt.projekt(), welt.ownerId());
@@ -387,7 +387,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
     // Dann steht dieser Auftrag offen auf der Tafel und wartet als Ganzes auf seine Bestätigung
     ohneBestaetigung(welt, "lauf-produktion");
     JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-produktion");
-    assertThat(amBoard.get(STATE).asText()).isEqualTo("open");
+    assertThat(amBoard.get(STATE).asString()).isEqualTo("open");
     assertThat(amBoard.get(CONFIRMATION).isNull()).isTrue();
     assertThat(lesen(welt.kit(), "lauf-produktion").get(MERGE_PRODUCTION).asBoolean()).isTrue();
     // Und das Kit meldet ihn ohne diese Bestätigung nicht als gestartet — im Kit abzunehmen.
@@ -408,10 +408,10 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
     // Dann steht der Auftrag auf „gestartet“, ohne dass ihn jemand bestätigt hat
     JsonNode furKit = lesen(welt.kit(), "lauf-zustimmung");
-    assertThat(furKit.get(STATE).asText()).isEqualTo("started");
+    assertThat(furKit.get(STATE).asString()).isEqualTo("started");
     assertThat(furKit.get(CONFIRMATION).isNull()).isTrue();
     JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-zustimmung");
-    assertThat(amBoard.get(STATE).asText()).isEqualTo("started");
+    assertThat(amBoard.get(STATE).asString()).isEqualTo("started");
     assertThat(amBoard.get(CONFIRMATION).isNull()).isTrue();
   }
 
@@ -427,11 +427,12 @@ class PublishOrderIT extends AbstractIntegrationTest {
     JsonNode zweites =
         antwort(anlegen(welt.kit(), auftrag("lauf-2")).andExpect(status().isCreated()));
 
-    assertThat(erstes.get("id").isTextual()).isTrue();
-    assertThat(erstes.get("id").asText()).matches("[0-9]+");
-    assertThat(zweites.get("id").asText()).isEqualTo(erstes.get("id").asText());
-    assertThat(lesen(welt.kit(), "lauf-2").get("id").isTextual()).isTrue();
-    assertThat(lesen(welt.kit(), "lauf-2").get("id").asText()).isEqualTo(erstes.get("id").asText());
+    assertThat(erstes.get("id").isString()).isTrue();
+    assertThat(erstes.get("id").asString()).matches("[0-9]+");
+    assertThat(zweites.get("id").asString()).isEqualTo(erstes.get("id").asString());
+    assertThat(lesen(welt.kit(), "lauf-2").get("id").isString()).isTrue();
+    assertThat(lesen(welt.kit(), "lauf-2").get("id").asString())
+        .isEqualTo(erstes.get("id").asString());
   }
 
   @Test
@@ -448,7 +449,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
             auftrag("lauf-3").put(EXPIRES_AT, "2026-12-11T11:00:00+00:00"))) {
       assertThat(antwortcode(anlage(welt.kit(), abweichend))).isEqualTo(409);
     }
-    assertThat(lesen(welt.kit(), "lauf-3").get(COMMIT).asText()).isEqualTo("3f2c1a9e");
+    assertThat(lesen(welt.kit(), "lauf-3").get(COMMIT).asString()).isEqualTo("3f2c1a9e");
   }
 
   @Test
@@ -465,13 +466,13 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
     JsonNode eintrag = lesen(welt.kit(), "2026-12-11T20-30-00Z-rechner");
 
-    assertThat(eintrag.get(RUN_ID).asText()).isEqualTo("2026-12-11T20-30-00Z-rechner");
-    assertThat(eintrag.get(COMMIT).asText()).isEqualTo("AbC123def");
+    assertThat(eintrag.get(RUN_ID).asString()).isEqualTo("2026-12-11T20-30-00Z-rechner");
+    assertThat(eintrag.get(COMMIT).asString()).isEqualTo("AbC123def");
     assertThat(eintrag.get(MERGE_PRODUCTION).asBoolean()).isFalse();
-    assertThat(eintrag.get(REQUESTED_ON).asText()).isEqualTo("Rechner von Müller ");
-    assertThat(eintrag.get(REQUESTED_AT).asText()).isEqualTo("2026-12-11T21:30:00+01:00");
-    assertThat(eintrag.get(EXPIRES_AT).asText()).isEqualTo("2026-12-11T20:45:00.500Z");
-    assertThat(eintrag.get("state").asText()).isEqualTo("open");
+    assertThat(eintrag.get(REQUESTED_ON).asString()).isEqualTo("Rechner von Müller ");
+    assertThat(eintrag.get(REQUESTED_AT).asString()).isEqualTo("2026-12-11T21:30:00+01:00");
+    assertThat(eintrag.get(EXPIRES_AT).asString()).isEqualTo("2026-12-11T20:45:00.500Z");
+    assertThat(eintrag.get("state").asString()).isEqualTo("open");
     assertThat(eintrag.get(CONFIRMATION).isNull()).isTrue();
   }
 
@@ -525,7 +526,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
     anlegen(welt.kit(), auftrag("lauf-alt").put(EXPIRES_AT, "2020-01-01T00:00:00Z"))
         .andExpect(status().isCreated());
 
-    assertThat(lesen(welt.kit(), "lauf-alt").get(EXPIRES_AT).asText())
+    assertThat(lesen(welt.kit(), "lauf-alt").get(EXPIRES_AT).asString())
         .isEqualTo("2020-01-01T00:00:00Z");
   }
 
@@ -538,13 +539,13 @@ class PublishOrderIT extends AbstractIntegrationTest {
     String erste =
         antwort(anlegen(welt.kit(), auftrag("lauf-x")).andExpect(status().isCreated()))
             .get("id")
-            .asText();
+            .asString();
     String zweite =
         antwort(
                 anlegen(zweiterKit, auftrag("lauf-x").put(MERGE_PRODUCTION, true))
                     .andExpect(status().isCreated()))
             .get("id")
-            .asText();
+            .asString();
 
     assertThat(zweite).isNotEqualTo(erste);
     assertThat(lesen(welt.kit(), "lauf-x").get(MERGE_PRODUCTION).asBoolean()).isFalse();
@@ -561,7 +562,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
     assertThat(anleger(welt.board(), "lauf-kit")).containsExactly("KIT", "Rechner");
     assertThat(anleger(welt.board(), "lauf-std")).containsExactly("STANDARD", "CI");
-    assertThat(lesen(welt.gewoehnlich(), "lauf-kit").get(RUN_ID).asText()).isEqualTo("lauf-kit");
+    assertThat(lesen(welt.gewoehnlich(), "lauf-kit").get(RUN_ID).asString()).isEqualTo("lauf-kit");
   }
 
   @Test
@@ -571,7 +572,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
     anlegen(welt.kit(), auftrag("lauf-app")).andExpect(status().isCreated());
 
     assertThat(antwortcode(anlage(welt.app(), auftrag("lauf-neu")))).isEqualTo(403);
-    assertThat(lesen(welt.app(), "lauf-app").get(REQUESTED_ON).asText()).isEqualTo("rechner-1");
+    assertThat(lesen(welt.app(), "lauf-app").get(REQUESTED_ON).asString()).isEqualTo("rechner-1");
     assertThat(anzahlAuftraege(welt.board())).isEqualTo(1);
   }
 
@@ -629,7 +630,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
                         .getResponse()
                         .getContentAsString())
                 .get("id")
-                .asText();
+                .asString();
 
     List<String> ids;
     try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
@@ -659,11 +660,11 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
     for (String zugang : List.of(gewoehnlich, app)) {
       JsonNode eintrag = lesen(zugang, "lauf-k");
-      assertThat(eintrag.get(REQUESTED_ON).isTextual()).isTrue();
-      assertThat(eintrag.get(REQUESTED_ON).asText()).isEmpty();
-      assertThat(eintrag.get(COMMIT).asText()).isEqualTo("3f2c1a9e");
+      assertThat(eintrag.get(REQUESTED_ON).isString()).isTrue();
+      assertThat(eintrag.get(REQUESTED_ON).asString()).isEmpty();
+      assertThat(eintrag.get(COMMIT).asString()).isEqualTo("3f2c1a9e");
     }
-    assertThat(lesen(welt.gewoehnlich(), "lauf-k").get(REQUESTED_ON).asText())
+    assertThat(lesen(welt.gewoehnlich(), "lauf-k").get(REQUESTED_ON).asString())
         .isEqualTo("rechner-1");
   }
 
@@ -680,13 +681,13 @@ class PublishOrderIT extends AbstractIntegrationTest {
     JsonNode eintrag = lesen(welt.kit(), "lauf-b");
 
     // Then
-    assertThat(eintrag.get("state").asText()).isEqualTo("confirmed");
+    assertThat(eintrag.get("state").asString()).isEqualTo("confirmed");
     JsonNode bestaetigung = eintrag.get(CONFIRMATION);
     assertThat(bestaetigung.get(USER_ID).isNumber()).isTrue();
     assertThat(bestaetigung.get(USER_ID).asLong()).isEqualTo(welt.ownerId());
-    assertThat(bestaetigung.get("name").asText()).isNotBlank();
-    assertThat(bestaetigung.get("at").asText()).isEqualTo("2026-12-11T19:30:00Z");
-    assertThat(bestaetigung.get("access").asText()).isEqualTo("SESSION");
+    assertThat(bestaetigung.get("name").asString()).isNotBlank();
+    assertThat(bestaetigung.get("at").asString()).isEqualTo("2026-12-11T19:30:00Z");
+    assertThat(bestaetigung.get("access").asString()).isEqualTo("SESSION");
     assertThat(bestaetigung.get(ELIGIBLE).asBoolean()).isTrue();
     assertThat(eintrag.get("approversDefined").asBoolean()).isTrue();
   }
@@ -701,7 +702,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
     // Nicht auf der Liste
     assertThat(lesen(welt.kit(), "lauf-e").get(CONFIRMATION).get(ELIGIBLE).asBoolean()).isFalse();
-    assertThat(lesen(welt.kit(), "lauf-e").get(CONFIRMATION).get("access").asText())
+    assertThat(lesen(welt.kit(), "lauf-e").get(CONFIRMATION).get("access").asString())
         .isEqualTo("APP");
 
     // Auf der Liste: zählt
@@ -758,11 +759,11 @@ class PublishOrderIT extends AbstractIntegrationTest {
     leer(melden(welt.kit(), id, meldung("open", "confirmation-mismatch", "Neu bestätigen")));
 
     JsonNode eintrag = lesen(welt.kit(), "lauf-m1");
-    assertThat(eintrag.get(STATE).asText()).isEqualTo("open");
+    assertThat(eintrag.get(STATE).asString()).isEqualTo("open");
     assertThat(eintrag.get(CONFIRMATION).isNull()).isTrue();
     JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-m1");
-    assertThat(amBoard.get(REASON).asText()).isEqualTo("confirmation-mismatch");
-    assertThat(amBoard.get(TEXT).asText()).isEqualTo("Neu bestätigen");
+    assertThat(amBoard.get(REASON).asString()).isEqualTo("confirmation-mismatch");
+    assertThat(amBoard.get(TEXT).asString()).isEqualTo("Neu bestätigen");
     assertThat(amBoard.get(CONFIRMATION).isNull()).isTrue();
   }
 
@@ -777,11 +778,11 @@ class PublishOrderIT extends AbstractIntegrationTest {
     leer(melden(welt.kit(), id, meldung("open", null, "Wartet auf den Start")));
 
     JsonNode eintrag = lesen(welt.kit(), "lauf-m2");
-    assertThat(eintrag.get(STATE).asText()).isEqualTo(CONFIRMED);
+    assertThat(eintrag.get(STATE).asString()).isEqualTo(CONFIRMED);
     assertThat(eintrag.get(CONFIRMATION).get(USER_ID).asLong()).isEqualTo(welt.ownerId());
     JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-m2");
     assertThat(amBoard.get(REASON).isNull()).isTrue();
-    assertThat(amBoard.get(TEXT).asText()).isEqualTo("Wartet auf den Start");
+    assertThat(amBoard.get(TEXT).asString()).isEqualTo("Wartet auf den Start");
   }
 
   @Test
@@ -792,7 +793,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
     leer(melden(welt.kit(), id, meldung("open", null, "Wartet")));
 
-    assertThat(lesen(welt.kit(), "lauf-m3").get(STATE).asText()).isEqualTo("open");
+    assertThat(lesen(welt.kit(), "lauf-m3").get(STATE).asString()).isEqualTo("open");
   }
 
   @Test
@@ -807,8 +808,8 @@ class PublishOrderIT extends AbstractIntegrationTest {
       leer(melden(welt.kit(), id, meldung(zustand, null, "Ende " + zustand)));
 
       JsonNode eintrag = lesen(welt.kit(), runId);
-      assertThat(eintrag.get(STATE).asText()).isEqualTo(zustand);
-      assertThat(eintrag.get(CONFIRMATION).get("access").asText()).isEqualTo("APP");
+      assertThat(eintrag.get(STATE).asString()).isEqualTo(zustand);
+      assertThat(eintrag.get(CONFIRMATION).get("access").asString()).isEqualTo("APP");
     }
   }
 
@@ -822,7 +823,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
     leer(melden(welt.kit(), id, verfallen));
     leer(melden(welt.kit(), id, verfallen));
 
-    assertThat(lesen(welt.kit(), "lauf-w").get(STATE).asText()).isEqualTo(EXPIRED);
+    assertThat(lesen(welt.kit(), "lauf-w").get(STATE).asString()).isEqualTo(EXPIRED);
   }
 
   @Test
@@ -842,8 +843,8 @@ class PublishOrderIT extends AbstractIntegrationTest {
       melden(welt.kit(), id, abweichend).andExpect(status().isConflict());
     }
     JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-b");
-    assertThat(amBoard.get(STATE).asText()).isEqualTo("started");
-    assertThat(amBoard.get(TEXT).asText()).isEqualTo("Gestartet");
+    assertThat(amBoard.get(STATE).asString()).isEqualTo("started");
+    assertThat(amBoard.get(TEXT).asString()).isEqualTo("Gestartet");
   }
 
   @Test
@@ -856,7 +857,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
     melden(welt.kit(), id, meldung("open", null, "b".repeat(501)))
         .andExpect(status().isBadRequest());
 
-    assertThat(eintragAmBoard(welt.owner(), welt.board(), "lauf-s").get(TEXT).asText())
+    assertThat(eintragAmBoard(welt.owner(), welt.board(), "lauf-s").get(TEXT).asString())
         .isEqualTo("a".repeat(500));
   }
 
@@ -869,7 +870,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
     leer(melden(welt.kit(), id, meldung("open", "no-approvers", satz)));
 
-    assertThat(eintragAmBoard(welt.kunde(), welt.board(), "lauf-h").get(TEXT).asText())
+    assertThat(eintragAmBoard(welt.kunde(), welt.board(), "lauf-h").get(TEXT).asString())
         .isEqualTo(satz);
   }
 
@@ -889,7 +890,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
       melden(welt.kit(), id, ungueltig).andExpect(status().isBadRequest());
     }
     JsonNode amBoard = eintragAmBoard(welt.owner(), welt.board(), "lauf-u");
-    assertThat(amBoard.get(STATE).asText()).isEqualTo("open");
+    assertThat(amBoard.get(STATE).asString()).isEqualTo("open");
     assertThat(amBoard.get(TEXT).isNull()).isTrue();
   }
 
@@ -901,7 +902,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
     melden(welt.app(), id, meldung("started", null, "x")).andExpect(status().isForbidden());
 
-    assertThat(lesen(welt.kit(), "lauf-a").get(STATE).asText()).isEqualTo("open");
+    assertThat(lesen(welt.kit(), "lauf-a").get(STATE).asString()).isEqualTo("open");
   }
 
   @Test
@@ -916,7 +917,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
             id,
             meldung("open", "shared-login", "Kit und Mensch unter derselben Anmeldung")));
 
-    assertThat(eintragAmBoard(welt.owner(), welt.board(), "lauf-g").get(REASON).asText())
+    assertThat(eintragAmBoard(welt.owner(), welt.board(), "lauf-g").get(REASON).asString())
         .isEqualTo("shared-login");
   }
 
@@ -932,7 +933,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
     melden(welt.kit(), id, meldung("started", null, "x")).andExpect(status().isNotFound());
     melden(zweitesBoard, eigenesId, meldung("started", null, "x")).andExpect(status().isNotFound());
     melden(welt.kit(), "999999999", meldung("started", null, "x")).andExpect(status().isNotFound());
-    assertThat(lesen(fremd.kit(), "lauf-f").get(STATE).asText()).isEqualTo("open");
+    assertThat(lesen(fremd.kit(), "lauf-f").get(STATE).asString()).isEqualTo("open");
   }
 
   // --- Schreibsperre bei fremdverwaltetem Board --------------------------------
@@ -1008,12 +1009,12 @@ class PublishOrderIT extends AbstractIntegrationTest {
     String id = anlegenGueltig(welt.kit(), "lauf-neu");
     leer(klick(welt.owner(), id));
     leer(melden(welt.kit(), id, meldung("open", "confirmation-mismatch", "Bitte neu")));
-    assertThat(lesen(welt.kit(), "lauf-neu").get(STATE).asText()).isEqualTo("open");
+    assertThat(lesen(welt.kit(), "lauf-neu").get(STATE).asString()).isEqualTo("open");
 
     leer(klick(welt.kunde(), id));
 
     JsonNode danach = lesen(welt.kit(), "lauf-neu");
-    assertThat(danach.get(STATE).asText()).isEqualTo(CONFIRMED);
+    assertThat(danach.get(STATE).asString()).isEqualTo(CONFIRMED);
     assertThat(danach.get(CONFIRMATION).get(USER_ID).asLong()).isEqualTo(welt.kundeId());
   }
 
@@ -1046,7 +1047,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
     klick(plattformAdmin(), id).andExpect(status().isNotFound());
     klick(welt.owner(), "999999999").andExpect(status().isNotFound());
 
-    assertThat(lesen(welt.kit(), "lauf-fremd").get(STATE).asText()).isEqualTo("open");
+    assertThat(lesen(welt.kit(), "lauf-fremd").get(STATE).asString()).isEqualTo("open");
   }
 
   @Test
@@ -1075,7 +1076,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
           .andExpect(status().isForbidden());
     }
 
-    assertThat(lesen(welt.kit(), "lauf-zugang").get(STATE).asText()).isEqualTo("open");
+    assertThat(lesen(welt.kit(), "lauf-zugang").get(STATE).asString()).isEqualTo("open");
   }
 
   @Test
@@ -1198,7 +1199,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
     leer(klickMitZugang(welt.app(), id));
     JsonNode ersetzt = lesen(welt.kit(), "lauf-app-steht");
     assertThat(ersetzt.get(CONFIRMATION).get(USER_ID).asLong()).isEqualTo(welt.ownerId());
-    assertThat(ersetzt.get(CONFIRMATION).get("access").asText()).isEqualTo("APP");
+    assertThat(ersetzt.get(CONFIRMATION).get("access").asString()).isEqualTo("APP");
 
     // Jetzt zählt sie: Weder die App noch die Anmeldung ändern sie.
     leer(klickMitZugang(welt.app(), id));
@@ -1319,7 +1320,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
     sperreKonto(gesperrt.ownerId());
 
     for (Welt welt : List.of(viewer, gesperrt)) {
-      String id = lesen(welt.kit(), LAUF_GETIPPT).get("id").asText();
+      String id = lesen(welt.kit(), LAUF_GETIPPT).get("id").asString();
       // Der Zugang dieser Person gilt schon nicht mehr; die Regel am Auftrag hält auch ohne ihn.
       tippenAbgewiesen(welt, id, false, 401);
       assertThatThrownBy(() -> tippenImDienst(welt, welt.ownerId(), id))
@@ -1516,13 +1517,13 @@ class PublishOrderIT extends AbstractIntegrationTest {
     JsonNode furViewer = eintragAmBoard(welt.viewer(), welt.board(), "lauf-l");
     JsonNode furKunde = eintragAmBoard(welt.kunde(), welt.board(), "lauf-l");
 
-    assertThat(furViewer.get(REQUESTED_ON).asText()).isEqualTo("rechner-1");
-    assertThat(furViewer.get("creatorAccess").asText()).isEqualTo("KIT");
+    assertThat(furViewer.get(REQUESTED_ON).asString()).isEqualTo("rechner-1");
+    assertThat(furViewer.get("creatorAccess").asString()).isEqualTo("KIT");
     assertThat(furKunde.has(REQUESTED_ON)).isFalse();
-    assertThat(furKunde.get(COMMIT).asText()).isEqualTo("3f2c1a9e");
-    assertThat(furKunde.get(RUN_ID).asText()).isEqualTo("lauf-l");
+    assertThat(furKunde.get(COMMIT).asString()).isEqualTo("3f2c1a9e");
+    assertThat(furKunde.get(RUN_ID).asString()).isEqualTo("lauf-l");
     assertThat(furKunde.get(MERGE_PRODUCTION).asBoolean()).isFalse();
-    assertThat(furKunde.get(STATE).asText()).isEqualTo("open");
+    assertThat(furKunde.get(STATE).asString()).isEqualTo("open");
   }
 
   @Test
@@ -1538,8 +1539,8 @@ class PublishOrderIT extends AbstractIntegrationTest {
     JsonNode liste = boardListe(welt.owner(), welt.board());
 
     assertThat(liste).hasSize(10);
-    assertThat(liste.get(0).get(RUN_ID).asText()).isEqualTo("lauf-11");
-    assertThat(liste.get(9).get(RUN_ID).asText()).isEqualTo("lauf-2");
+    assertThat(liste.get(0).get(RUN_ID).asString()).isEqualTo("lauf-11");
+    assertThat(liste.get(9).get(RUN_ID).asString()).isEqualTo("lauf-2");
   }
 
   @Test
@@ -1579,8 +1580,8 @@ class PublishOrderIT extends AbstractIntegrationTest {
     JsonNode furKunde = mobilListe(welt.kunde());
 
     assertThat(runIds(furOwner)).containsExactlyInAnyOrder("lauf-eigen", "lauf-zweites");
-    assertThat(furOwner.get(0).get("projectName").asText()).isEqualTo("Auftrag mobil-eigen");
-    assertThat(furOwner.get(0).get(REQUESTED_ON).asText()).isEqualTo("rechner-1");
+    assertThat(furOwner.get(0).get("projectName").asString()).isEqualTo("Auftrag mobil-eigen");
+    assertThat(furOwner.get(0).get(REQUESTED_ON).asString()).isEqualTo("rechner-1");
     assertThat(runIds(furKunde)).containsExactlyInAnyOrder("lauf-eigen", "lauf-zweites");
     assertThat(furKunde.get(0).has(REQUESTED_ON)).isFalse();
     assertThat(runIds(mobilListe(fremd.viewer()))).containsExactly("lauf-fremd");
@@ -1674,7 +1675,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
   private String token(Cookie owner, String pfad, String rumpf) throws Exception {
     return antwort(erfolgreich(post(pfad).cookie(owner).contentType(JSON).content(rumpf)))
         .get(PLAINTEXT)
-        .asText();
+        .asString();
   }
 
   private void aufListe(long projekt, long userId) {
@@ -1784,7 +1785,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
   }
 
   private String anlegenId(String zugang, ObjectNode angaben) throws Exception {
-    return antwort(anlegen(zugang, angaben).andExpect(status().isCreated())).get("id").asText();
+    return antwort(anlegen(zugang, angaben).andExpect(status().isCreated())).get("id").asString();
   }
 
   /** Ein Auftrag, der erst in einer Stunde verfällt und sich deshalb bestätigen lässt. */
@@ -1841,7 +1842,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
   private void ohneBestaetigung(Welt welt, String runId) throws Exception {
     JsonNode eintrag = lesen(welt.kit(), runId);
-    assertThat(eintrag.get(STATE).asText()).isEqualTo("open");
+    assertThat(eintrag.get(STATE).asString()).isEqualTo("open");
     assertThat(eintrag.get(CONFIRMATION).isNull()).isTrue();
   }
 
@@ -1856,7 +1857,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
             bestaetigungFurKit(welt, LAUF_GETIPPT),
             eintragAmBoard(welt.owner(), welt.board(), LAUF_GETIPPT).get(CONFIRMATION),
             mobilListe(welt.owner()).get(0).get(CONFIRMATION))) {
-      assertThat(bestaetigung.get("access").asText()).isEqualTo(weg);
+      assertThat(bestaetigung.get("access").asString()).isEqualTo(weg);
       assertThat(bestaetigung.get("typed").isBoolean()).isTrue();
       assertThat(bestaetigung.get("typed").asBoolean()).isEqualTo(getippt);
     }
@@ -1896,7 +1897,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
   private JsonNode eintragAmBoard(Cookie wer, long board, String runId) throws Exception {
     for (JsonNode eintrag : boardListe(wer, board)) {
-      if (eintrag.get(RUN_ID).asText().equals(runId)) {
+      if (eintrag.get(RUN_ID).asString().equals(runId)) {
         return eintrag;
       }
     }
@@ -1909,7 +1910,7 @@ class PublishOrderIT extends AbstractIntegrationTest {
 
   private static List<String> runIds(JsonNode liste) {
     List<String> ids = new ArrayList<>();
-    liste.forEach(eintrag -> ids.add(eintrag.get(RUN_ID).asText()));
+    liste.forEach(eintrag -> ids.add(eintrag.get(RUN_ID).asString()));
     return ids;
   }
 

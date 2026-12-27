@@ -5,8 +5,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +23,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Nachricht an neu Zuständige über die echten Schreibwege (Issue #1916): Session und Token reihen
@@ -99,10 +99,10 @@ class ZuweisungsMailIT extends AbstractIntegrationTest {
     assertThat(eintraege).extracting(f -> f.get(0)).containsExactlyInAnyOrder(BO, CARLA);
     assertThat(eintraege.get(0))
         .containsSequence(
-            karte.get("number").asText(), "Session-Karte", "Zweierprojekt", "Board B", "Manne")
+            karte.get("number").asString(), "Session-Karte", "Zweierprojekt", "Board B", "Manne")
         .last()
         .asString()
-        .endsWith("/projects/" + projectId + "/karten/" + karte.get("number").asText());
+        .endsWith("/projects/" + projectId + "/karten/" + karte.get("number").asString());
 
     // Dieselbe Liste noch einmal: niemand kommt hinzu, keine weitere Nachricht.
     zuweisen(karte, status().isOk(), boId, carlaId);
@@ -124,7 +124,7 @@ class ZuweisungsMailIT extends AbstractIntegrationTest {
                 .contentType("application/json")
                 .content("{\"name\":\"Skript\"}"))
             .get("plaintext")
-            .asText();
+            .asString();
 
     senden(
         put("/api/cards/" + karte.get("id").asLong() + "/assignees")

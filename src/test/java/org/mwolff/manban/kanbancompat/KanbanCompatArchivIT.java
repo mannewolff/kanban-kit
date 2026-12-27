@@ -5,8 +5,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -23,6 +21,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultMatcher;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Lesender Archivzugang der Kanban-Strecke über ein board-gebundenes Token (Plan #1574):
@@ -65,19 +65,19 @@ class KanbanCompatArchivIT extends AbstractIntegrationTest {
     JsonNode item = detail.get("item");
     assertThat(item.get("id").asLong()).isEqualTo(id);
     assertThat(item.get("number").asInt()).isEqualTo(numberOf(id));
-    assertThat(item.get("title").asText()).isEqualTo("[Plan] Archivierter Plan");
-    assertThat(item.get("type").asText()).isEqualTo("card");
+    assertThat(item.get("title").asString()).isEqualTo("[Plan] Archivierter Plan");
+    assertThat(item.get("type").asString()).isEqualTo("card");
     assertThat(item.get("derivedFrom").asInt()).isEqualTo(numberOf(vorfahr));
     List<String> bodies = new ArrayList<>();
-    detail.get("comments").forEach(c -> bodies.add(c.get("body").asText()));
+    detail.get("comments").forEach(c -> bodies.add(c.get("body").asString()));
     assertThat(bodies).containsExactly("## Review\nerster", "## Abschluss\nzweiter");
     // Herkunft der Kommentare (Issue #1623): beide über den Token, ohne gemeldetes Modell
     detail
         .get("comments")
         .forEach(
             c -> {
-              assertThat(c.get("origin").asText()).isEqualTo("TOKEN");
-              assertThat(c.get("tokenName").asText()).isEqualTo("archiv-token");
+              assertThat(c.get("origin").asString()).isEqualTo("TOKEN");
+              assertThat(c.get("tokenName").asString()).isEqualTo("archiv-token");
               assertThat(c.get("agent").isNull()).isTrue();
             });
   }
@@ -109,7 +109,7 @@ class KanbanCompatArchivIT extends AbstractIntegrationTest {
     JsonNode detail = byNumber(f.token, numberOf(id), status().isOk());
 
     assertThat(detail.get("archived").asBoolean()).isFalse();
-    assertThat(detail.get("item").get("column").asText()).isEqualTo("BACKLOG");
+    assertThat(detail.get("item").get("column").asString()).isEqualTo("BACKLOG");
     assertThat(detail.get("comments")).isEmpty();
   }
 
@@ -170,14 +170,14 @@ class KanbanCompatArchivIT extends AbstractIntegrationTest {
     assertThat(page.get("nextCursor").isNull()).isTrue();
     JsonNode hit = page.get("hits").get(1);
     assertThat(hit.get("number").asInt()).isEqualTo(numberOf(fachlich));
-    assertThat(hit.get("title").asText()).isEqualTo("[Fachlich] Alter Fachplan");
-    assertThat(hit.get("kind").asText()).isEqualTo("FACHLICH");
-    assertThat(hit.get("column").asText()).isEqualTo("BACKLOG");
+    assertThat(hit.get("title").asString()).isEqualTo("[Fachlich] Alter Fachplan");
+    assertThat(hit.get("kind").asString()).isEqualTo("FACHLICH");
+    assertThat(hit.get("column").asString()).isEqualTo("BACKLOG");
     assertThat(hit.get("archived").asBoolean()).isTrue();
     assertThat(hit.get("createdAt").isNull()).isFalse();
     assertThat(hit.get("movedToDoneAt").isNull()).isFalse();
-    assertThat(hit.get("excerpt").get("text").asText()).isEqualTo("## Ziel Früher entschieden");
-    assertThat(hit.get("excerpt").get("source").asText()).isEqualTo("BODY");
+    assertThat(hit.get("excerpt").get("text").asString()).isEqualTo("## Ziel Früher entschieden");
+    assertThat(hit.get("excerpt").get("source").asString()).isEqualTo("BODY");
     assertThat(hit.get("excerpt").get("commentId").isNull()).isTrue();
   }
 
@@ -267,7 +267,7 @@ class KanbanCompatArchivIT extends AbstractIntegrationTest {
               f.token, "?limit=50" + (cursor == null ? "" : "&cursor=" + cursor), status().isOk());
       assertThat(page.get("hits").size()).isLessThanOrEqualTo(50);
       page.get("hits").forEach(h -> gesammelt.add(h.get("id").asLong()));
-      cursor = page.get("nextCursor").isNull() ? null : page.get("nextCursor").asText();
+      cursor = page.get("nextCursor").isNull() ? null : page.get("nextCursor").asString();
       teile++;
     } while (cursor != null);
 
@@ -305,16 +305,16 @@ class KanbanCompatArchivIT extends AbstractIntegrationTest {
     page.get("hits").forEach(h -> ids.add(h.get("id").asLong()));
     assertThat(ids).containsExactly(imKommentar, imText, imTitel);
     JsonNode kommentar = page.get("hits").get(0).get("excerpt");
-    assertThat(kommentar.get("source").asText()).isEqualTo("COMMENT");
+    assertThat(kommentar.get("source").asString()).isEqualTo("COMMENT");
     assertThat(kommentar.get("commentId").asLong()).isEqualTo(ersterTreffer);
-    assertThat(kommentar.get("text").asText()).isEqualTo("## Review Die Archivsuche passt");
+    assertThat(kommentar.get("text").asString()).isEqualTo("## Review Die Archivsuche passt");
     JsonNode text = page.get("hits").get(1).get("excerpt");
-    assertThat(text.get("source").asText()).isEqualTo("BODY");
-    assertThat(text.get("text").asText()).isEqualTo("## Ziel Wir bauen die ARCHIVSUCHE aus");
+    assertThat(text.get("source").asString()).isEqualTo("BODY");
+    assertThat(text.get("text").asString()).isEqualTo("## Ziel Wir bauen die ARCHIVSUCHE aus");
     assertThat(text.get("commentId").isNull()).isTrue();
     JsonNode titel = page.get("hits").get(2).get("excerpt");
-    assertThat(titel.get("source").asText()).isEqualTo("TITLE");
-    assertThat(titel.get("text").asText()).isEqualTo("[Fachlich] Archivsuche im Titel");
+    assertThat(titel.get("source").asString()).isEqualTo("TITLE");
+    assertThat(titel.get("text").asString()).isEqualTo("[Fachlich] Archivsuche im Titel");
   }
 
   @Test
@@ -383,19 +383,19 @@ class KanbanCompatArchivIT extends AbstractIntegrationTest {
     JsonNode kette = lineage(f.token, numberOf(paket), status().isOk());
 
     assertThat(kette.get("card").get("number").asInt()).isEqualTo(numberOf(paket));
-    assertThat(kette.get("card").get("kind").asText()).isEqualTo("ARBEITSPAKET");
+    assertThat(kette.get("card").get("kind").asString()).isEqualTo("ARBEITSPAKET");
     assertThat(kette.get("card").get("depth").asInt()).isZero();
     JsonNode vorfahren = kette.get("ancestors");
     assertThat(vorfahren).hasSize(2);
     assertThat(vorfahren.get(0).get("number").asInt()).isEqualTo(numberOf(plan));
-    assertThat(vorfahren.get(0).get("title").asText()).isEqualTo("[Plan] Weg");
-    assertThat(vorfahren.get(0).get("kind").asText()).isEqualTo("PLAN");
-    assertThat(vorfahren.get(0).get("column").asText()).isEqualTo("BACKLOG");
+    assertThat(vorfahren.get(0).get("title").asString()).isEqualTo("[Plan] Weg");
+    assertThat(vorfahren.get(0).get("kind").asString()).isEqualTo("PLAN");
+    assertThat(vorfahren.get(0).get("column").asString()).isEqualTo("BACKLOG");
     assertThat(vorfahren.get(0).get("archived").asBoolean()).isTrue();
     assertThat(vorfahren.get(0).get("depth").asInt()).isEqualTo(1);
     assertThat(vorfahren.get(0).get("gap").asBoolean()).isFalse();
     assertThat(vorfahren.get(1).get("number").asInt()).isEqualTo(numberOf(fachlich));
-    assertThat(vorfahren.get(1).get("kind").asText()).isEqualTo("FACHLICH");
+    assertThat(vorfahren.get(1).get("kind").asString()).isEqualTo("FACHLICH");
     assertThat(vorfahren.get(1).get("depth").asInt()).isEqualTo(2);
     assertThat(kette.get("descendants")).isEmpty();
 
@@ -589,7 +589,7 @@ class KanbanCompatArchivIT extends AbstractIntegrationTest {
                 .getResponse()
                 .getContentAsString())
         .get("plaintext")
-        .asText();
+        .asString();
   }
 
   private long createProject(Cookie admin, String name, String ownerEmail) throws Exception {

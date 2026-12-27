@@ -6,8 +6,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.AbstractIntegrationTest;
@@ -19,6 +17,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Die Durchsatzbremse in der echten Filterkette (Issue #1002, Plan #995 E1): Sie greift auf dem
@@ -118,11 +118,11 @@ class ThroughputFilterIT extends AbstractIntegrationTest {
             "/api/access-tokens/kit",
             "{\"projectId\":%d,\"boardId\":%d,\"name\":\"Kit %s\"}".formatted(projekt, board, name))
         .get("plaintext")
-        .asText();
+        .asString();
   }
 
   private String unboundToken(Cookie session) throws Exception {
-    return anlegen(session, "/api/access-tokens", "{\"name\":\"cli\"}").get("plaintext").asText();
+    return anlegen(session, "/api/access-tokens", "{\"name\":\"cli\"}").get("plaintext").asString();
   }
 
   private JsonNode anlegen(Cookie session, String pfad, String inhalt) throws Exception {

@@ -9,8 +9,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,6 +23,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.RequestBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * End-to-End der atomaren Label-Operationen über kanbancompat (#574): {@code POST/DELETE
@@ -454,7 +454,7 @@ class KanbanCompatLabelsIT extends AbstractIntegrationTest {
       for (JsonNode item : column) {
         if (item.get("id").asLong() == cardId) {
           List<String> names = new ArrayList<>();
-          item.get("labels").forEach(label -> names.add(label.asText()));
+          item.get("labels").forEach(label -> names.add(label.asString()));
           return names;
         }
       }
@@ -628,7 +628,7 @@ class KanbanCompatLabelsIT extends AbstractIntegrationTest {
                 .getResponse()
                 .getContentAsString())
         .get("plaintext")
-        .asText();
+        .asString();
   }
 
   private String unboundToken(Cookie session) throws Exception {
@@ -643,7 +643,7 @@ class KanbanCompatLabelsIT extends AbstractIntegrationTest {
                 .getResponse()
                 .getContentAsString())
         .get("plaintext")
-        .asText();
+        .asString();
   }
 
   private long createProject(Cookie admin, String name, String ownerEmail) throws Exception {

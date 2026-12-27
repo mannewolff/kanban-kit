@@ -6,9 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
 import org.hamcrest.Matchers;
@@ -20,6 +17,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * End-to-End der Aktivitäts-Herkunft (#517): Session-Aktionen tragen {@code SESSION}, Aktionen über
@@ -116,9 +116,9 @@ class CardActivityOriginIT extends AbstractIntegrationTest {
     // Die Zusatzfelder des Werkzeugzugangs (Issue #1621, #1623) gibt es nur dort.
     JsonNode kanban = json.readTree(viaKanban);
     JsonNode created = kanban.get(0);
-    assertThat(created.get("type").asText()).isEqualTo("CREATED");
+    assertThat(created.get("type").asString()).isEqualTo("CREATED");
     assertThat(created.get("columnKey").isNull()).isTrue();
-    assertThat(created.get("actorName").asText()).isEqualTo("Person");
+    assertThat(created.get("actorName").asString()).isEqualTo("Person");
     for (JsonNode eintrag : kanban) {
       ((ObjectNode) eintrag).remove(List.of("columnKey", "actorName"));
     }
@@ -141,7 +141,7 @@ class CardActivityOriginIT extends AbstractIntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsString();
-    return json.readTree(body).get("plaintext").asText();
+    return json.readTree(body).get("plaintext").asString();
   }
 
   private long createProject(Cookie admin, String name, String ownerEmail) throws Exception {

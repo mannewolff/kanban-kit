@@ -7,8 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.AbstractIntegrationTest;
@@ -18,6 +16,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * End-to-End der projektübergreifenden Kartensuche nach Nummer (#489): Treffer samt Ortsangabe über
@@ -115,7 +115,8 @@ class CardSearchByNumberIT extends AbstractIntegrationTest {
         createCard(owner, boardId, board.get("columns").get(0).get("id").asLong(), "Karte");
     mvc.perform(delete("/api/boards/" + boardId).cookie(owner)).andExpect(status().isNoContent());
 
-    mvc.perform(get("/api/cards/search").param("number", card.get("number").asText()).cookie(owner))
+    mvc.perform(
+            get("/api/cards/search").param("number", card.get("number").asString()).cookie(owner))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$", hasSize(1)))
         .andExpect(jsonPath("$[0].boardName").value("Altes Board"))
@@ -126,7 +127,8 @@ class CardSearchByNumberIT extends AbstractIntegrationTest {
     mvc.perform(delete("/api/cards/" + card.get("id").asLong()).cookie(owner))
         .andExpect(status().isNoContent());
 
-    mvc.perform(get("/api/cards/search").param("number", card.get("number").asText()).cookie(owner))
+    mvc.perform(
+            get("/api/cards/search").param("number", card.get("number").asString()).cookie(owner))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$", hasSize(0)));
   }

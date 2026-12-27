@@ -7,8 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -34,6 +32,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Der Fortschritt eines laufenden Laufs Ende zu Ende (Issue #1375, Plan #1372): {@code GET
@@ -124,14 +124,14 @@ class NightRunFortschrittIT extends AbstractIntegrationTest {
 
     JsonNode antwort = fortschritt(a.session(), a.projectId(), runId, 200);
 
-    assertThat(antwort.get("zuordnung").asText()).isEqualTo("OK");
+    assertThat(antwort.get("zuordnung").asString()).isEqualTo("OK");
     assertThat(antwort.get("unbekannt")).isEmpty();
     JsonNode kette = antwort.get("ketten").get(0);
     assertThat(antwort.get("ketten")).hasSize(1);
     assertThat(kette.get("anforderung").get("number").asInt()).isEqualTo(anforderung.number());
     assertThat(kette.get("anforderung").get("boardId").asLong()).isEqualTo(a.boardId());
     assertThat(kette.get("plan").get("number").asInt()).isEqualTo(plan.number());
-    assertThat(kette.get("plan").get("title").asText()).isEqualTo("[Plan] Fortschritt");
+    assertThat(kette.get("plan").get("title").asString()).isEqualTo("[Plan] Fortschritt");
     assertThat(nummernUndZustaende(kette.get("pakete")))
         .containsExactly(paket1.number() + ":FERTIG", paket2.number() + ":IN_UMSETZUNG");
     assertThat(stufen(kette))
@@ -179,7 +179,7 @@ class NightRunFortschrittIT extends AbstractIntegrationTest {
     assertThat(kette.get("plan").get("number").asInt()).isEqualTo(plan.number());
     assertThat(stufen(kette))
         .containsExactly("PLAN:ERREICHT", "REVIEW:ERREICHT", "PAKETE:LAEUFT", "ABDECKUNG:OFFEN");
-    assertThat(kette.get("aktuelleStufe").asText()).isEqualTo("PAKETE");
+    assertThat(kette.get("aktuelleStufe").asString()).isEqualTo("PAKETE");
   }
 
   /**
@@ -373,7 +373,7 @@ class NightRunFortschrittIT extends AbstractIntegrationTest {
                             .formatted(kennung + "-Token", projectId, boardId)),
                 201)
             .get("plaintext")
-            .asText();
+            .asString();
     return new Aufbau(session, projectId, boardId, token);
   }
 
@@ -397,7 +397,7 @@ class NightRunFortschrittIT extends AbstractIntegrationTest {
     Instant gesucht = start.truncatedTo(ChronoUnit.MILLIS);
     for (JsonNode lauf :
         lies(get("/api/projects/" + a.projectId() + "/night-runs").cookie(a.session()), 200)) {
-      if (Instant.parse(lauf.get("startedAt").asText())
+      if (Instant.parse(lauf.get("startedAt").asString())
           .truncatedTo(ChronoUnit.MILLIS)
           .equals(gesucht)) {
         return lauf.get("id").asLong();
@@ -543,7 +543,8 @@ class NightRunFortschrittIT extends AbstractIntegrationTest {
   private static List<String> nummernUndZustaende(JsonNode pakete) {
     List<String> ergebnis = new ArrayList<>();
     pakete.forEach(
-        p -> ergebnis.add(p.get("karte").get("number").asInt() + ":" + p.get("zustand").asText()));
+        p ->
+            ergebnis.add(p.get("karte").get("number").asInt() + ":" + p.get("zustand").asString()));
     return ergebnis;
   }
 
@@ -551,7 +552,7 @@ class NightRunFortschrittIT extends AbstractIntegrationTest {
     List<String> ergebnis = new ArrayList<>();
     kette
         .get("stufen")
-        .forEach(s -> ergebnis.add(s.get("stufe").asText() + ":" + s.get("zustand").asText()));
+        .forEach(s -> ergebnis.add(s.get("stufe").asString() + ":" + s.get("zustand").asString()));
     return ergebnis;
   }
 

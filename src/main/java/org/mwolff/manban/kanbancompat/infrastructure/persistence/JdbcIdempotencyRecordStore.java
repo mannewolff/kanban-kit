@@ -1,7 +1,5 @@
 package org.mwolff.manban.kanbancompat.infrastructure.persistence;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Objects;
@@ -9,6 +7,8 @@ import org.jspecify.annotations.Nullable;
 import org.mwolff.manban.kanbancompat.application.IdempotencyRecordStore;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Ablage der Idempotenz-Schlüssel in {@code idempotency_record} (Issue #1001, Plan #995 E7).
@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
  * Verbindung der laufenden Transaktion mit. Schlüssel und fachliche Wirkung committen oder rollen
  * damit gemeinsam zurück.
  *
- * <p>Der Antwortrumpf wird mit dem {@link ObjectMapper} der Anwendung abgelegt — demselben, der die
+ * <p>Der Antwortrumpf wird mit dem {@link JsonMapper} der Anwendung abgelegt — demselben, der die
  * erste Antwort ausliefert. Zurückgelesen entsteht daraus dasselbe Objekt und bei der Auslieferung
  * dieselbe Bytefolge.
  */
@@ -31,9 +31,9 @@ import org.springframework.stereotype.Component;
 public class JdbcIdempotencyRecordStore implements IdempotencyRecordStore {
 
   private final JdbcTemplate jdbc;
-  private final ObjectMapper json;
+  private final JsonMapper json;
 
-  public JdbcIdempotencyRecordStore(JdbcTemplate jdbc, ObjectMapper json) {
+  public JdbcIdempotencyRecordStore(JdbcTemplate jdbc, JsonMapper json) {
     this.jdbc = jdbc;
     this.json = json;
   }
@@ -82,7 +82,7 @@ public class JdbcIdempotencyRecordStore implements IdempotencyRecordStore {
   public <T> T decode(IdempotencyKey key, String body, Class<T> type) {
     try {
       return json.readValue(body, type);
-    } catch (JsonProcessingException e) {
+    } catch (JacksonException e) {
       throw new IllegalStateException(
           "Abgelegte Antwort zu Idempotency-Key '%s' ist nicht lesbar".formatted(key.value()), e);
     }
@@ -97,7 +97,7 @@ public class JdbcIdempotencyRecordStore implements IdempotencyRecordStore {
   private String encode(Object body) {
     try {
       return json.writeValueAsString(body);
-    } catch (JsonProcessingException e) {
+    } catch (JacksonException e) {
       throw new IllegalStateException("Antwort ist nicht als JSON ablegbar", e);
     }
   }

@@ -9,8 +9,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -30,6 +28,8 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * {@code GET/PUT /api/projects/{id}/fremdboard} (Issue #2166, Plan #2152 A2, A13, A18): Nur der
@@ -208,7 +208,7 @@ class FremdBoardControllerIT extends AbstractIntegrationTest {
                                 .formatted(projekt, board)))
                 .andExpect(status().isCreated()))
             .get("plaintext")
-            .asText();
+            .asString();
 
     // When
     speichern(owner, ZUGANG).andExpect(status().isOk());

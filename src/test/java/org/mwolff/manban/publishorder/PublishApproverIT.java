@@ -7,8 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.List;
@@ -36,6 +34,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Die Liste der Freigabeberechtigten je Projekt (Issue #2317, Plan #2310 E13, E15, E20; fachlich
@@ -128,7 +128,7 @@ class PublishApproverIT extends AbstractIntegrationTest {
 
     // Dann erfährt es, dass niemand festgelegt ist, und wo die Liste steht
     assertThat(eintrag.get("approversDefined").asBoolean()).isFalse();
-    assertThat(eintrag.get("approversUrl").asText())
+    assertThat(eintrag.get("approversUrl").asString())
         .isEqualTo(
             authProperties.baseUrl().replaceAll("/+$", "")
                 + "/projects/"
@@ -206,8 +206,8 @@ class PublishApproverIT extends AbstractIntegrationTest {
     assertThat(userIds(welt.projekt(), welt.owner()))
         .containsExactlyInAnyOrder(welt.memberId(), welt.ownerId());
     JsonNode eintrag = liste(welt.projekt(), welt.owner()).get(0);
-    assertThat(eintrag.get("displayName").asText()).isNotBlank();
-    assertThat(eintrag.get("addedAt").asText()).isNotBlank();
+    assertThat(eintrag.get("displayName").asString()).isNotBlank();
+    assertThat(eintrag.get("addedAt").asString()).isNotBlank();
 
     // When: der Admin nimmt das Mitglied wieder herunter, der Owner sich selbst.
     erfolgreich(entfernen(welt.projekt(), welt.memberId()).cookie(welt.admin()));
@@ -549,7 +549,7 @@ class PublishApproverIT extends AbstractIntegrationTest {
   private String token(Cookie owner, String pfad, String rumpf) throws Exception {
     return lesen(erfolgreich(post(pfad).cookie(owner).contentType(JSON).content(rumpf)))
         .get(PLAINTEXT)
-        .asText();
+        .asString();
   }
 
   // --- Aufrufe ---------------------------------------------------------------

@@ -7,8 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +17,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Lesepfad für den Idempotenz-Schlüssel (Issue #573): {@code GET /api/kanban/items} liefert den
@@ -57,7 +57,7 @@ class KanbanCompatExternalKeyReadIT extends AbstractIntegrationTest {
 
     JsonNode item = itemById(ingested);
     // Normalisiert abgelegt (getrimmt) — geliefert wird genau der gespeicherte Wert.
-    assertThat(item.get("externalKey").asText()).isEqualTo("github#164");
+    assertThat(item.get("externalKey").asString()).isEqualTo("github#164");
   }
 
   @Test
@@ -109,7 +109,7 @@ class KanbanCompatExternalKeyReadIT extends AbstractIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.externalKey").value("github#42"));
 
-    assertThat(itemById(ingested).get("externalKey").asText()).isEqualTo("github#42");
+    assertThat(itemById(ingested).get("externalKey").asString()).isEqualTo("github#42");
   }
 
   // --- Helfer ---------------------------------------------------------------
@@ -163,7 +163,7 @@ class KanbanCompatExternalKeyReadIT extends AbstractIntegrationTest {
                 .getResponse()
                 .getContentAsString())
         .get("plaintext")
-        .asText();
+        .asString();
   }
 
   private long createProject(Cookie admin, String name, String ownerEmail) throws Exception {
