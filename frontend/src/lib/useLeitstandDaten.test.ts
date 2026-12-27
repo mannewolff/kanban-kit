@@ -589,4 +589,39 @@ describe('useLeitstandDaten — dauerhafte Zustimmung (Issue #2485)', () => {
     })
     expect(result.current.zustimmung).toEqual({ art: 'da', wert: zustimmung({ available: false }) })
   })
+
+  /** Beide Fälle ließen Board 8 auf den Stand vor seinem eigenen Neuladen zurückfallen (Issue #2492). */
+  it.each([
+    ['vor dem Wechsel begann und danach antwortet', true],
+    ['erst nach dem Wechsel aus dem alten Board heraus beginnt', false],
+  ])('behält den neu geladenen Stand des neuen Boards, wenn ein Neuladen des alten %s', async (_name, vorDemWechsel) => {
+    const { result, rerender } = renderHook((boardId: string) => useLeitstandDaten(boardId), { initialProps: '7' })
+    await waitFor(() => expect(result.current.zustimmung.art).toBe('da'))
+    const spaet = offen<StandingConsentState>()
+    const neuLadenVonSieben = result.current.zustimmungNeuLaden
+    let fertig: Promise<void> = Promise.resolve()
+    const altesNeuladenBeginnen = () => {
+      m.zustimmung.mockReturnValueOnce(spaet.versprechen)
+      act(() => {
+        fertig = neuLadenVonSieben()
+      })
+      expect(m.zustimmung).toHaveBeenLastCalledWith(7)
+    }
+    if (vorDemWechsel) altesNeuladenBeginnen()
+
+    m.zustimmung.mockResolvedValue(zustimmung({ mayRevoke: true }))
+    rerender('8')
+    await waitFor(() => expect(result.current.zustimmung).toEqual({ art: 'da', wert: zustimmung({ mayRevoke: true }) }))
+    const widerrufen = zustimmung({ mayRevoke: false, mayConsent: false })
+    m.zustimmung.mockResolvedValue(widerrufen)
+    await act(() => result.current.zustimmungNeuLaden())
+    expect(result.current.zustimmung).toEqual({ art: 'da', wert: widerrufen })
+
+    if (!vorDemWechsel) altesNeuladenBeginnen()
+    await act(async () => {
+      spaet.einloesen(zustimmung({ available: false }))
+      await fertig
+    })
+    expect(result.current.zustimmung).toEqual({ art: 'da', wert: widerrufen })
+  })
 })

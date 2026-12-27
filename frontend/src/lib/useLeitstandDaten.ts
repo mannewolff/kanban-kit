@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { boardsApi, type Board } from '../api/boards'
 import { ApiError, istVorschauVerborgen } from '../api/client'
 import { dashboardApi, type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
@@ -72,15 +72,22 @@ function useLadenWenn<S, T>(
  * alte Wert bis zur Antwort stehen bleibt; ein Fehler beim Neuladen geht an den Aufrufer.
  *
  * Das Ergebnis eines Neuladens gilt nur anstelle des Abrufs, zu dem es gehört (`statt`): Ein
- * Wechsel des Boards lädt neu und verwirft es damit, auch wenn es erst danach eintrifft.
+ * Wechsel des Boards lädt neu und verwirft es damit, auch wenn es erst danach eintrifft. Es wird
+ * dann gar nicht erst abgelegt: Sonst verdrängte es ein Neuladen des neuen Boards, und dessen
+ * Zustand fiele auf den ersten Abruf zurück (Issue #2492).
  */
 function useNeuLadbar<T>(boardId: number | null, abruf: (boardId: number) => Promise<T>): [Laden<T>, () => Promise<void>] {
   const geladen = useLadenWenn(boardId, abruf, [boardId])
+  const aktuell = useRef(geladen)
+  useEffect(() => {
+    aktuell.current = geladen
+  }, [geladen])
   const [frisch, setFrisch] = useState<{ statt: Laden<T>; wert: T } | null>(null)
   const zustand: Laden<T> = frisch?.statt === geladen ? { art: 'da', wert: frisch.wert } : geladen
   const neuLaden = async () => {
     if (boardId !== null) {
-      setFrisch({ statt: geladen, wert: await abruf(boardId) })
+      const wert = await abruf(boardId)
+      if (aktuell.current === geladen) setFrisch({ statt: geladen, wert })
     }
   }
   return [zustand, neuLaden]
