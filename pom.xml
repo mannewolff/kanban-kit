@@ -84,15 +84,11 @@
     </dependencyManagement>
 
     <dependencies>
-        <!-- Übergangsbaustein für Spring Boot 4 (Issue #2498): bringt die Auto-Konfiguration aller
-             Module auf einmal mit, so wie bis Spring Boot 3. -->
+        <!-- Gezielte Bausteine je Technik (Issue #2500) statt des Übergangsbausteins aus Issue #2498,
+             der die Auto-Konfiguration aller Module auf einmal mitbrachte. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-classic</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-web</artifactId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -113,10 +109,11 @@
             <artifactId>spring-boot-starter-security</artifactId>
         </dependency>
 
-        <!-- Datenbank: Postgres-Treiber + Flyway (inkl. Postgres-Modul für Flyway 10+) -->
+        <!-- Datenbank: Postgres-Treiber + Flyway (inkl. Postgres-Modul für Flyway 10+). Seit Spring
+             Boot 4 liegt die Auto-Konfiguration von Flyway in einem eigenen Baustein. -->
         <dependency>
-            <groupId>org.flywaydb</groupId>
-            <artifactId>flyway-core</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-flyway</artifactId>
         </dependency>
         <dependency>
             <groupId>org.flywaydb</groupId>
@@ -172,14 +169,15 @@
         </dependency>
 
         <!-- Test -->
+        <!-- Testbausteine je Technik (Issue #2500): MockMvc und Spring-Security-Test. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-test-classic</artifactId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>org.springframework.security</groupId>
-            <artifactId>spring-security-test</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-test</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
