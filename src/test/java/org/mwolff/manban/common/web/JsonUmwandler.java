@@ -10,6 +10,10 @@ import org.springframework.http.converter.json.MappingJackson2HttpMessageConvert
  * #2497). Die Tests bauen ihn nicht mehr selbst: Beim Umstieg auf Spring Boot 4 ändert sich nur
  * diese Stelle, weil die Jackson-2-Klassen dort Nachfolger mit anderem Namen haben.
  */
+// removal: Spring Framework 7 kündigt seine Jackson-2-Klassen zum Entfernen an. Solange die
+// Anwendung selbst mit Jackson 2 schreibt (spring-boot-jackson2, Issue #2498), müssen die Tests
+// denselben Umwandler nehmen; mit dem Wechsel auf Jackson 3 entfällt die Unterdrückung.
+@SuppressWarnings("removal")
 public final class JsonUmwandler {
 
   private JsonUmwandler() {}

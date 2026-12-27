@@ -8,8 +8,11 @@ import org.mwolff.manban.ratelimit.application.RateLimitedOperation;
 import org.mwolff.manban.ratelimit.application.RateLimiter;
 import org.mwolff.manban.ratelimit.web.ClientOriginResolver;
 import org.mwolff.manban.ratelimit.web.RateLimitFilter;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
-import org.springframework.boot.autoconfigure.web.ServerProperties;
+import org.springframework.boot.web.server.ForwardedRequestHeaders;
+import org.springframework.boot.web.server.autoconfigure.ServerProperties;
+import org.springframework.boot.web.server.autoconfigure.servlet.ForwardedHeaderFilterCustomizer;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,12 +30,17 @@ import org.springframework.web.filter.ForwardedHeaderFilter;
  * lieferte den vom Client frei wählbaren ersten Eintrag — die Bremse wäre umgehbar, und zwar
  * stillschweigend: Tests mit {@code MockHttpServletRequest} blieben grün. Deshalb registriert diese
  * Klasse beide selbst; Boots Auto-Konfiguration weicht per {@code @ConditionalOnMissingFilterBean}
- * zurück ({@code ServletWebServerFactoryAutoConfiguration}).
+ * zurück ({@code ServletWebServerConfiguration}).
  *
- * <p>Übernommen werden dabei beide Eigenschaften, die Boots Registrierung setzt: die
- * Dispatcher-Typen {@code REQUEST}/{@code ASYNC}/{@code ERROR} und der Schalter für relative
- * Umleitungen aus {@code server.tomcat.use-relative-redirects}. Ohne sie wäre eine bestehende
- * Konfiguration nach dieser Änderung wirkungslos, ohne dass es jemand bemerkte.
+ * <p>Übernommen wird dabei alles, was Boots Registrierung setzt: die Dispatcher-Typen {@code
+ * REQUEST}/{@code ASYNC}/{@code ERROR}, die Anpassungen des Webservers ({@link
+ * ForwardedHeaderFilterCustomizer}, bei Tomcat der Schalter für relative Umleitungen) und die
+ * Einstellungen unter {@code server.request.header.forwarded}. Ohne sie wäre eine bestehende
+ * Konfiguration wirkungslos, ohne dass es jemand bemerkte — und Boots sichere Vorgabe gälte hier
+ * nicht: Seit Spring Boot 4.2 zählen nur die {@code X-Forwarded-*}-Header ohne {@code
+ * X-Forwarded-Prefix}. {@code new ForwardedHeaderFilter()} dagegen nimmt auch {@code Forwarded} und
+ * das Präfix an, und beide reicht der mitgelieferte Caddy vom Client unverändert durch (Issue
+ * #2498).
  *
  * <p>Die Bremse selbst greift nur an den begrenzten Pfaden ({@code urlPatterns}) und nur beim
  * {@code REQUEST}-Dispatch: Ein Fehler-Dispatch desselben Aufrufs ist kein zweiter Versuch.
@@ -65,9 +73,14 @@ public class RateLimitFilterConfig {
 
   @Bean
   FilterRegistrationBean<ForwardedHeaderFilter> forwardedHeaderFilterRegistration(
-      ServerProperties serverProperties) {
-    ForwardedHeaderFilter filter = new ForwardedHeaderFilter();
-    filter.setRelativeRedirects(serverProperties.getTomcat().isUseRelativeRedirects());
+      ServerProperties serverProperties,
+      ObjectProvider<ForwardedHeaderFilterCustomizer> webserverAnpassung) {
+    ServerProperties.Request.Header.Forwarded forwarded =
+        serverProperties.getRequest().getHeader().getForwarded();
+    ForwardedHeaderFilter filter =
+        new ForwardedHeaderFilter(forwarded.getNaming() == ForwardedRequestHeaders.Naming.RFC_7239);
+    filter.setUseForwardedPrefix(forwarded.isUsePrefix());
+    webserverAnpassung.ifAvailable(anpassung -> anpassung.customize(filter));
     FilterRegistrationBean<ForwardedHeaderFilter> registration =
         new FilterRegistrationBean<>(filter);
     registration.setDispatcherTypes(

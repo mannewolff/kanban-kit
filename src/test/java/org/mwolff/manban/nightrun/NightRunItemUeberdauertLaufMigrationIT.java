@@ -9,7 +9,7 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Verifiziert den Backfill von {@code V33__night_run_item_ueberdauert_lauf.sql} (Issue #964) gegen
@@ -22,8 +22,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
  */
 class NightRunItemUeberdauertLaufMigrationIT {
 
-  private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.16");
+  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16.16");
 
   private static final Instant START_A = Instant.parse("2026-09-01T22:00:00Z");
   private static final Instant START_B = Instant.parse("2026-09-02T22:00:00Z");

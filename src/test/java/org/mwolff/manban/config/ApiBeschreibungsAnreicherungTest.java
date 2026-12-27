@@ -8,12 +8,19 @@ import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.Paths;
+import io.swagger.v3.oas.models.media.JsonSchema;
 import io.swagger.v3.oas.models.media.Schema;
+import io.swagger.v3.oas.models.parameters.Parameter;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.responses.ApiResponses;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import java.lang.reflect.Method;
+import java.math.BigDecimal;
+import java.util.LinkedHashSet;
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mwolff.manban.common.web.api.ApiSchemas;
 import org.mwolff.manban.common.web.api.ApiVertrag;
 import org.mwolff.manban.common.web.api.Stabilitaet;
@@ -284,6 +291,87 @@ class ApiBeschreibungsAnreicherungTest {
     for (Schema<?> feld : felder.values()) {
       assertThat(feld.getDescription()).isNotBlank();
     }
+  }
+
+  // --- Stand der Beschreibung vor Swagger 3 (Issue #2498) ------------------------------------
+
+  private OpenAPI mitParameter(Parameter parameter) {
+    Operation operation = new Operation().addParametersItem(parameter);
+    OpenAPI openApi =
+        new OpenAPI().paths(new Paths().addPathItem("/api/boards", new PathItem().get(operation)));
+    anreicherung.customise(openApi);
+    return openApi;
+  }
+
+  @Test
+  void optionalerParameterNenntKeinNull() {
+    Schema<?> schema = new JsonSchema().types(new LinkedHashSet<>(List.of("string", "null")));
+
+    mitParameter(new Parameter().name("q").schema(schema));
+
+    assertThat(schema.getTypes()).containsExactly("string");
+  }
+
+  @Test
+  void parameterOhneSchemaOderTypBleibtUnberuehrt() {
+    Schema<?> ohneTyp = new JsonSchema();
+
+    mitParameter(new Parameter().name("q").schema(ohneTyp));
+    OpenAPI ohneSchema = mitParameter(new Parameter().name("q"));
+
+    assertThat(ohneTyp.getTypes()).isNull();
+    assertThat(ohneSchema.getPaths().get("/api/boards").getGet().getParameters().get(0).getSchema())
+        .isNull();
+  }
+
+  private void alsFeldAnreichern(String schemaName, Schema<?> feld) {
+    Schema<?> schema = new JsonSchema().addProperty("position", feld);
+    anreicherung.customise(
+        new OpenAPI().components(new Components().addSchemas(schemaName, schema)));
+  }
+
+  @Test
+  void untergrenzeAusPositiveErscheintNicht() {
+    Schema<?> eintrag = new JsonSchema().exclusiveMinimumValue(BigDecimal.ZERO);
+    Schema<?> feld = new JsonSchema().exclusiveMinimumValue(BigDecimal.ZERO);
+    feld.setItems(eintrag);
+
+    alsFeldAnreichern("Beliebig", feld);
+
+    assertThat(feld.getExclusiveMinimumValue()).isNull();
+    assertThat(eintrag.getExclusiveMinimumValue()).isNull();
+  }
+
+  @Test
+  void andereUntergrenzenBleiben() {
+    Schema<?> feld =
+        new JsonSchema().exclusiveMinimumValue(BigDecimal.TEN).minimum(BigDecimal.ZERO);
+
+    alsFeldAnreichern("Beliebig", feld);
+
+    assertThat(feld.getExclusiveMinimumValue()).isEqualTo(BigDecimal.TEN);
+    assertThat(feld.getMinimum()).isZero();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"MoveRequest", "MoveCardRequest"})
+  void positionBeimVerschiebenNenntKeineUntergrenze(String schemaName) {
+    Schema<?> feld = new JsonSchema().minimum(BigDecimal.ZERO);
+
+    alsFeldAnreichern(schemaName, feld);
+
+    assertThat(feld.getMinimum()).isNull();
+  }
+
+  @Test
+  void andereFelderBeimVerschiebenBehaltenIhreUntergrenze() {
+    Schema<?> version = new JsonSchema().minimum(BigDecimal.ZERO);
+    Schema<?> schema = new JsonSchema().addProperty("version", version);
+
+    anreicherung.customise(
+        new OpenAPI().components(new Components().addSchemas("MoveRequest", schema)));
+
+    assertThat(version.getMinimum()).isZero();
   }
 
   @Test

@@ -13,7 +13,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Verifiziert {@code V87__intake_ohne_status.sql} (Issue #2428): Eine vor Issue #2387 gespeicherte
@@ -27,8 +27,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
  */
 class IntakeOhneStatusMigrationIT {
 
-  private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.16");
+  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16.16");
 
   private static final Instant EINTRITT = Instant.parse("2026-11-01T08:00:00Z");
   private static final Instant FERTIG = Instant.parse("2026-11-02T08:00:00Z");

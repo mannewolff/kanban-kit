@@ -8,9 +8,9 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.AbstractIntegrationTest;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.web.ServerProperties;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.tomcat.autoconfigure.TomcatServerProperties;
 import org.springframework.core.env.Environment;
 
 /**
@@ -46,8 +46,9 @@ class PoolAndThreadsOverrideIT extends AbstractIntegrationTest {
 
   @Test
   void serverThreads_followTheManbanVariable() {
-    ServerProperties server = Binder.get(environment).bind("server", ServerProperties.class).get();
+    TomcatServerProperties tomcat =
+        Binder.get(environment).bind("server.tomcat", TomcatServerProperties.class).get();
 
-    assertThat(server.getTomcat().getThreads().getMax()).isEqualTo(42);
+    assertThat(tomcat.getThreads().getMax()).isEqualTo(42);
   }
 }

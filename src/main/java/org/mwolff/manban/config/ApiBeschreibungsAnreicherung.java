@@ -5,9 +5,12 @@ import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.media.JsonSchema;
 import io.swagger.v3.oas.models.media.Schema;
+import io.swagger.v3.oas.models.parameters.Parameter;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.responses.ApiResponses;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
+import java.math.BigDecimal;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -32,6 +35,10 @@ import org.springframework.web.method.HandlerMethod;
  *       öffentlichen Pfaden — die Antworten 401 und 403, sofern die Methode sie nicht selbst
  *       beschreibt.
  *   <li>Das gemeinsame Fehlerschema {@link ApiSchemas#PROBLEM_DETAIL}.
+ *   <li>Angaben, die erst springdoc 3 ableitet, entfallen wieder (Issue #2498): Die veröffentlichte
+ *       Beschreibung soll sich durch einen Bibliothekswechsel nicht ändern. Betroffen sind {@code
+ *       null} als Typ optionaler Parameter sowie die Untergrenze 0 aus {@code @Positive} und — nur
+ *       bei {@link #VERSCHIEBE_SCHEMAS} — aus {@code @PositiveOrZero}. Geprüft wird weiterhin.
  * </ul>
  *
  * <p>{@code @AuthenticationPrincipal}-Parameter blendet springdoc selbst aus ({@code
@@ -60,6 +67,16 @@ class ApiBeschreibungsAnreicherung implements OperationCustomizer, OpenApiCustom
           + " board-gebundenes Token außerhalb von /api/kanban/**) oder das verlangte Recht fehlt.";
 
   private static final String TYP_STRING = "string";
+  private static final String TYP_NULL = "null";
+
+  /**
+   * Anfragen, deren {@link #POSITION} ihre Untergrenze aus {@code @PositiveOrZero} hat. Sie sind
+   * benannt, weil dasselbe {@code minimum: 0} andernorts aus {@code @Min(0)} stammt und dort schon
+   * immer in der Beschreibung steht.
+   */
+  static final Set<String> VERSCHIEBE_SCHEMAS = Set.of("MoveRequest", "MoveCardRequest");
+
+  private static final String POSITION = "position";
   private static final Pattern MAJOR_MINOR = Pattern.compile("(\\d+)\\.(\\d+)");
 
   @Override
@@ -92,11 +109,15 @@ class ApiBeschreibungsAnreicherung implements OperationCustomizer, OpenApiCustom
                 Zugangsart zugang = ApiZugang.zugangFuer(pfad);
                 for (Operation operation : item.readOperations()) {
                   zugangBeschreiben(operation, zugang);
+                  nullTypEntfernen(operation);
                 }
               });
     }
     if (openApi.getComponents() == null) {
       openApi.setComponents(new Components());
+    }
+    if (openApi.getComponents().getSchemas() != null) {
+      openApi.getComponents().getSchemas().forEach(ApiBeschreibungsAnreicherung::grenzenEntfernen);
     }
     openApi.getComponents().addSchemas(ApiSchemas.PROBLEM_DETAIL, problemDetail());
   }
@@ -126,6 +147,45 @@ class ApiBeschreibungsAnreicherung implements OperationCustomizer, OpenApiCustom
     operation
         .getResponses()
         .putIfAbsent(FORBIDDEN, new ApiResponse().description(BESCHREIBUNG_403));
+  }
+
+  private static void nullTypEntfernen(Operation operation) {
+    if (operation.getParameters() == null) {
+      return;
+    }
+    for (Parameter parameter : operation.getParameters()) {
+      @Nullable Schema<?> schema = parameter.getSchema();
+      if (schema != null && schema.getTypes() != null) {
+        Set<String> typen = new LinkedHashSet<>(schema.getTypes());
+        typen.remove(TYP_NULL);
+        schema.setTypes(typen);
+      }
+    }
+  }
+
+  private static void grenzenEntfernen(String name, Schema<?> schema) {
+    if (schema.getProperties() == null) {
+      return;
+    }
+    schema
+        .getProperties()
+        .forEach(
+            (feldname, feld) -> {
+              ohneAusschlussVonNull(feld);
+              if (feld.getItems() != null) {
+                ohneAusschlussVonNull(feld.getItems());
+              }
+              if (POSITION.equals(feldname) && VERSCHIEBE_SCHEMAS.contains(name)) {
+                feld.setMinimum(null);
+              }
+            });
+  }
+
+  private static void ohneAusschlussVonNull(Schema<?> feld) {
+    @Nullable BigDecimal grenze = feld.getExclusiveMinimumValue();
+    if (grenze != null && grenze.signum() == 0) {
+      feld.setExclusiveMinimumValue(null);
+    }
   }
 
   private static String abkuendigung(String seit) {
@@ -172,7 +232,7 @@ class ApiBeschreibungsAnreicherung implements OperationCustomizer, OpenApiCustom
   }
 
   /**
-   * Ein Schema mit Typ und Beschreibung. {@link JsonSchema} mit {@code types}, weil springdoc 2.8
+   * Ein Schema mit Typ und Beschreibung. {@link JsonSchema} mit {@code types}, weil springdoc
    * OpenAPI 3.1 schreibt und dort ein nur über {@code type(…)} gesetzter Typ entfiele.
    */
   private static Schema<?> feld(String typ, String beschreibung) {

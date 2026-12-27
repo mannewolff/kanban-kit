@@ -6,7 +6,7 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Verifiziert den Backfill der Migration {@code V9__card_column_transition.sql}: bestehende Karten
@@ -16,8 +16,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
  */
 class CardColumnTransitionBackfillIT {
 
-  private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.16");
+  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16.16");
 
   static {
     POSTGRES.start();

@@ -19,8 +19,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.containers.Container.ExecResult;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
 
 /**
@@ -104,8 +104,8 @@ public abstract class AbstractIntegrationTest {
   // ganze Klassen mit ERROR statt Failure. Bewusst hier und nicht als kleinerer Pool je Kontext —
   // das aenderte das Verhalten der vier Nebenlaeufigkeits-ITs, die parallele Verbindungen brauchen.
   @ServiceConnection
-  static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.16")
+  static final PostgreSQLContainer POSTGRES =
+      new PostgreSQLContainer("postgres:16.16")
           .withCommand("postgres", "-c", "max_connections=200");
 
   /** S3-Identitäten des Speicher-Containers; zugleich Quelle der Zugangsdaten unten. */

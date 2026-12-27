@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Verifiziert {@code V37__nachtlauf_budgets_und_stufen.sql} (Issue #1112, Plan #1110) gegen einen
@@ -27,8 +27,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
  */
 class NachtlaufBudgetsUndStufenMigrationIT {
 
-  private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.16");
+  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16.16");
 
   /** Der Lauf, den es schon vor {@code V37} gab — er belegt das Ausbleiben des Backfills. */
   private static final Instant BESTAND = Instant.parse("2026-09-01T22:00:00Z");

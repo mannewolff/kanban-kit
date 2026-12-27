@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Verifiziert {@code V68__vorhaben_kosten.sql} (Issue #2004, Plan #1990 E8 bis E10) gegen einen
@@ -22,8 +22,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
  */
 class VorhabenKostenMigrationIT {
 
-  private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.16");
+  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16.16");
 
   private static JdbcTemplate jdbc;
   private static long projectId;

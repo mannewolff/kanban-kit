@@ -31,14 +31,16 @@ import org.mwolff.manban.TestAnmeldung;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.mwolff.manban.project.application.FremdesBoardException;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.util.LinkedMultiValueMap;
@@ -382,10 +384,10 @@ class SchreibsperreIT extends AbstractIntegrationTest {
     return typ == null ? null : typ.asText();
   }
 
-  private MockHttpServletRequestBuilder aufruf(Operation op) {
+  private RequestBuilder aufruf(Operation op) {
     String url = pfadMitKennungen(op.pfad());
     JsonNode rumpf = op.spec().path("requestBody").path("content");
-    MockHttpServletRequestBuilder anfrage;
+    AbstractMockHttpServletRequestBuilder<?> anfrage;
     String dateifeld = dateifeld(rumpf);
     if (dateifeld != null) {
       MockMultipartHttpServletRequestBuilder mehrteilig = multipart(url).file(datei(dateifeld));

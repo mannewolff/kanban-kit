@@ -60,6 +60,9 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 @RestControllerAdvice
 class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
+  /** Problem-Typ einer Ablehnung ohne eigene Art (RFC 9457, Abschnitt 4.2.1). */
+  private static final URI OHNE_EIGENEN_TYP = URI.create("about:blank");
+
   private static final Logger LOG = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
   /** Schlüssel des generischen {@code detail} für unerwartete Fehler — ohne interne Details. */
@@ -97,15 +100,14 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         AnnotatedElementUtils.findMergedAnnotation(ex.getClass(), ResponseStatus.class);
     if (responseStatus == null) {
       LOG.error("Unerwarteter Fehler", ex);
-      return ProblemDetail.forStatusAndDetail(
-          HttpStatus.INTERNAL_SERVER_ERROR, text(INTERNAL_ERROR_DETAIL));
+      return problem(HttpStatus.INTERNAL_SERVER_ERROR, text(INTERNAL_ERROR_DETAIL));
     }
     HttpStatus status = responseStatus.code();
     // Detail einmal berechnen und wiederverwenden: `detailOf` behandelt den Fall einer fehlenden
     // Exception-Meldung bereits (Rueckfall auf die Statusbezeichnung) und liefert garantiert einen
     // Wert. Ein zweiter Null-Guard an der Feldmeldung waere unerreichbar.
     String detail = detailOf(ex, responseStatus, status);
-    ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+    ProblemDetail problem = problem(status, detail);
     // Feldbezogene Domaenenexceptions bekommen dieselbe `fieldErrors`-Form wie Bean-Validation.
     // Ohne sie traegt die Antwort nur `detail`, und ein Client kann zwei Ablehnungen desselben
     // Aufrufs nicht auseinanderhalten (Issue #607).
@@ -144,11 +146,10 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   ProblemDetail handleDataIntegrityViolation(DataIntegrityViolationException ex) {
     if (!isUniqueViolation(ex)) {
       LOG.error("Integritätsverstoß ohne Wiederholungsaussicht", ex);
-      return ProblemDetail.forStatusAndDetail(
-          HttpStatus.INTERNAL_SERVER_ERROR, text(INTERNAL_ERROR_DETAIL));
+      return problem(HttpStatus.INTERNAL_SERVER_ERROR, text(INTERNAL_ERROR_DETAIL));
     }
     LOG.warn("Unique-Kollision — als 409 beantwortet", ex);
-    return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, text(CONFLICT_DETAIL));
+    return problem(HttpStatus.CONFLICT, text(CONFLICT_DETAIL));
   }
 
   /**
@@ -167,25 +168,22 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   /**
    * Bean-Validation-Fehler: 400 plus {@code fieldErrors}-Extension (Feld → Meldung).
    *
-   * <p>Rückgabetyp trägt bewusst Springs eigenes {@code org.springframework.lang.Nullable} (nicht
-   * JSpecify): {@link ResponseEntityExceptionHandler#handleMethodArgumentNotValid} deklariert den
-   * Rückgabewert genau damit als nullable, und Sonar java:S2638 gleicht Overrides gegen exakt diese
-   * Spring-eigene Annotation ab, nicht gegen unsere {@code @NullMarked}/JSpecify-Konvention. Diese
+   * <p>Der Rückgabetyp ist {@code @Nullable}, weil {@link
+   * ResponseEntityExceptionHandler#handleMethodArgumentNotValid} ihn so deklariert — seit Spring
+   * Framework 7 mit JSpecify — und Sonar java:S2638 Overrides dagegen abgleicht. Diese
    * Implementierung gibt trotzdem nie null zurück.
    *
    * <p>Die Feldmeldungen interpoliert Bean Validation schon vorher, in der Locale aus {@code
    * config.SpracheLocaleConfig}; hier wird nur der Rückfall für eine fehlende Meldung übersetzt.
    */
   @Override
-  @org.springframework.lang.Nullable
-  protected ResponseEntity<Object> handleMethodArgumentNotValid(
+  protected @Nullable ResponseEntity<Object> handleMethodArgumentNotValid(
       MethodArgumentNotValidException ex,
       HttpHeaders headers,
       HttpStatusCode status,
       WebRequest request) {
     Sprache sprache = texte.spracheDerAnfrage();
-    ProblemDetail problem =
-        ProblemDetail.forStatusAndDetail(status, texte.text(sprache, VALIDATION_DETAIL));
+    ProblemDetail problem = problem(status, texte.text(sprache, VALIDATION_DETAIL));
     Map<String, String> fieldErrors = new LinkedHashMap<>();
     for (FieldError fieldError : ex.getBindingResult().getFieldErrors()) {
       String message = fieldError.getDefaultMessage();
@@ -195,6 +193,29 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
     problem.setProperty("fieldErrors", fieldErrors);
     return ResponseEntity.status(status).headers(headers).body(problem);
+  }
+
+  /**
+   * Framework-Fehler (405, 406, unlesbarer Body, …) tragen ihren {@code type} ausdrücklich, wie die
+   * eigenen Antworten (siehe {@link #problem}).
+   */
+  @Override
+  protected ResponseEntity<Object> createResponseEntity(
+      @Nullable Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
+    if (body instanceof ProblemDetail problem && problem.getType() == null) {
+      problem.setType(OHNE_EIGENEN_TYP);
+    }
+    return super.createResponseEntity(body, headers, statusCode, request);
+  }
+
+  /**
+   * Problem Details mit ausdrücklichem {@code type}. Seit Spring Framework 7 ist er ohne Angabe
+   * null und fiele aus der Antwort; die API-Beschreibung sagt {@code about:blank} zu (Issue #2498).
+   */
+  private static ProblemDetail problem(HttpStatusCode status, String detail) {
+    ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+    problem.setType(OHNE_EIGENEN_TYP);
+    return problem;
   }
 
   /** Ein eigener Text dieses Handlers in der Sprache der Anfrage. */

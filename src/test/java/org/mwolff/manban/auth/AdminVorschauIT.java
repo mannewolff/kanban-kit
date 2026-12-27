@@ -31,13 +31,14 @@ import org.mwolff.manban.project.domain.ProjectMembership;
 import org.mwolff.manban.project.domain.ProjectRole;
 import org.mwolff.manban.ratelimit.MutableClock;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
@@ -440,7 +441,7 @@ class AdminVorschauIT extends AbstractIntegrationTest {
             .getContentAsString());
   }
 
-  private JsonNode erzeugt(MockHttpServletRequestBuilder anfrage) throws Exception {
+  private JsonNode erzeugt(RequestBuilder anfrage) throws Exception {
     return json.readTree(
         mvc.perform(anfrage)
             .andExpect(status().isCreated())

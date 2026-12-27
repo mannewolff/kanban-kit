@@ -78,13 +78,12 @@ public class ThroughputFilter extends OncePerRequestFilter {
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
       throws ServletException, IOException {
-    Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-    Long person = patPerson(authentication);
-    if (person == null) {
+    PatAufruf aufruf = patAufruf(SecurityContextHolder.getContext().getAuthentication());
+    if (aufruf == null) {
       filterChain.doFilter(request, response);
       return;
     }
-    switch (limiter.tryAcquire(zaehlschluessel(authentication, person))) {
+    switch (limiter.tryAcquire(aufruf.zaehlschluessel())) {
       case Admitted admitted -> {
         Permit permit = admitted.permit();
         try (permit) {
@@ -92,21 +91,24 @@ public class ThroughputFilter extends OncePerRequestFilter {
         }
       }
       case Rejected rejected -> {
-        recorder.recordRejection(person);
+        recorder.recordRejection(aufruf.person());
         rejectAsOverloaded(response, rejected.retryAfter());
       }
     }
   }
 
-  /** Die {@code userId} eines PAT-Aufrufs; {@code null} für alles andere. */
-  private static @Nullable Long patPerson(@Nullable Authentication authentication) {
+  /** Ein Aufruf mit Zugriffstoken: wessen er ist und unter welchem Schlüssel er zählt. */
+  private record PatAufruf(long person, long zaehlschluessel) {}
+
+  /** Die Angaben eines PAT-Aufrufs; {@code null} für alles andere. */
+  private static @Nullable PatAufruf patAufruf(@Nullable Authentication authentication) {
     if (authentication == null
         || !(authentication.getPrincipal() instanceof Long userId)
         || authentication.getAuthorities().stream()
             .noneMatch(a -> PatAuthenticationFilter.AUTHORITY.equals(a.getAuthority()))) {
       return null;
     }
-    return userId;
+    return new PatAufruf(userId, zaehlschluessel(authentication, userId));
   }
 
   /**

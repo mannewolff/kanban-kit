@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Verifiziert {@code V80__app_zugang_je_person.sql} (Issue #2212, Plan #2206 E4): Je Person und
@@ -24,8 +24,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
  */
 class AppZugangJePersonSchemaIT {
 
-  private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.16");
+  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16.16");
 
   private static final String INDEX_APP_PERSON = "uq_kanban_access_token_app_person";
 

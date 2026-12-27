@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Verifiziert {@code V46__card_status.sql} (Issue #1298, Plan #1294 E19): Die Spalte {@code status}
@@ -24,8 +24,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
  */
 class CardStatusMigrationIT {
 
-  private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.16");
+  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16.16");
 
   private static JdbcTemplate jdbc;
   private static final Map<String, Long> KARTEN = new HashMap<>();
