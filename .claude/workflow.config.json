@@ -182,16 +182,12 @@
       "coverageMin": 10,
       "costUsd": 50
     },
-    "model": "claude-opus-5-5",
     "models": [
       "claude-opus-5-5",
       "claude-sonnet-5",
       "claude-fable-5-1"
     ],
     "tiers": {
-      "hard": {
-        "model": "claude-opus-5-5"
-      },
       "medium": {
         "model": "claude-opus-5-5",
         "effort": "medium"

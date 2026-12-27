@@ -113,6 +113,15 @@
             "command": "node .claude/kit/board.mjs hook write-check"
           }
         ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .claude/kit/board.mjs hook agent-check"
+          }
+        ]
       }
     ],
     "SessionStart": [
