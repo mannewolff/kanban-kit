@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { CodeAnalysisState, CodeAnalysisWeek } from '../api/dashboard'
 import { de } from '../i18n/de'
 import { en } from '../i18n/en'
+import { inZeitzone } from '../test/inZeitzone'
 import { codeanalyseKopf, dichteText, grundText, juengsteZaehlendeWoche, rueckgangText, wechselHinweis, wochenHoehen } from './codeanalyse'
 
 /** Kopf, Formate und Texte der Platte „Codeanalyse“ (Issue #2278, Plan #2272 E7, E9, E11). */
@@ -63,26 +64,18 @@ describe('wechselHinweis (Issue #2502)', () => {
   })
 
   it('verschiebt den Tag nicht in einer Zeitzone westlich von UTC', () => {
-    const vorher = process.env.TZ
-    process.env.TZ = 'America/Los_Angeles'
-    try {
+    inZeitzone('America/Los_Angeles', () => {
       // Gegenprobe: Ein Datum in der Zone des Lesers läge hier einen Tag früher.
-      expect(new Date('2026-12-01').getDate()).toBe(30)
+      expect(new Intl.DateTimeFormat('de-DE').format(new Date('2026-12-01'))).toBe('30.11.2026')
       expect(wechselHinweis('2026-12-01', 'de')).toContain('Seit 1.12.2026 ')
       expect(wechselHinweis('2026-12-01', 'en')).toContain('Since Dec 1, 2026,')
-    } finally {
-      process.env.TZ = vorher
-    }
+    })
   })
 
   it('verschiebt den Tag nicht in einer Zeitzone östlich von UTC', () => {
-    const vorher = process.env.TZ
-    process.env.TZ = 'Pacific/Kiritimati'
-    try {
+    inZeitzone('Pacific/Kiritimati', () => {
       expect(wechselHinweis('2026-12-31', 'de')).toContain('Seit 31.12.2026 ')
-    } finally {
-      process.env.TZ = vorher
-    }
+    })
   })
 
   it('steht ohne Wechseltag nicht da', () => {

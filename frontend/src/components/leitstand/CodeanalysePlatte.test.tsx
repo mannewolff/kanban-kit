@@ -3,6 +3,7 @@ import { describe, expect, it, test } from 'vitest'
 import type { CodeAnalysisState, CodeAnalysisView, CodeAnalysisWeek } from '../../api/dashboard'
 import { renderMitSprache } from '../../i18n/renderMitSprache'
 import { cssRegel } from '../../test/cssRegel'
+import { inZeitzone } from '../../test/inZeitzone'
 import { KUPFER, MELDER, TEXT_SCHWACH } from '../../theme'
 import { CodeanalysePlatte } from './CodeanalysePlatte'
 
@@ -363,14 +364,10 @@ describe('CodeanalysePlatte', () => {
     })
 
     it('verschiebt den Tag nicht in einer Zeitzone westlich von UTC', () => {
-      const vorher = process.env.TZ
-      process.env.TZ = 'America/New_York'
-      try {
+      inZeitzone('America/New_York', () => {
         renderMitSprache(<CodeanalysePlatte daten={daten({ analysisSince: '2026-12-01' })} />)
         expect(screen.getByTestId('codeanalyse-wechsel')).toHaveTextContent(HINWEIS)
-      } finally {
-        process.env.TZ = vorher
-      }
+      })
     })
 
     it('zeigt ohne Wechseltag keinen Hinweis', () => {
