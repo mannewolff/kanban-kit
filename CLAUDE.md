@@ -20,7 +20,7 @@ Diese Datei ist der Einstiegspunkt für alle Engineering-Regeln in diesem Projek
 | Guide | Fokus | Wiederverwendbar |
 |---|---|---|
 | **CLAUDE.md** (diese Datei) | Projekt-Übersicht + Pflichtchecks | ❌ Projekt |
-| [CLAUDE-java.md](CLAUDE-java.md) | Java 25, Spring Boot 3, TDD, Coverage, Mutationstests | ✅ Allgemein |
+| [CLAUDE-java.md](CLAUDE-java.md) | Java 25, Spring Boot 4, TDD, Coverage, Mutationstests | ✅ Allgemein |
 | [CLAUDE-react.md](CLAUDE-react.md) | React 18, Vite, TypeScript, MUI, Lazy Loading, ESLint/A11y | ✅ Allgemein |
 | [CLAUDE-design.md](CLAUDE-design.md) | Palette, Font, Radien, Tiefe, Kontrast des Leitstands | ❌ Projekt |
 | [CLAUDE-security.md](CLAUDE-security.md) | Spring Security, JPA, Frontend-XSS, Secrets, Session-/Token-Handling | ✅ Allgemein |
@@ -37,12 +37,12 @@ Diese Datei ist der Einstiegspunkt für alle Engineering-Regeln in diesem Projek
 | Schicht | Technologie |
 |---|---|
 | Backend-Sprache | Java 25 (LTS) |
-| Backend-Framework | Spring Boot 3.5, Spring Data JPA, Spring Web |
+| Backend-Framework | Spring Boot 4.2, Spring Data JPA, Spring Web |
 | Build (Backend) | Maven (inkl. `frontend-maven-plugin` für den Vite-Build) |
 | Datenbank | PostgreSQL 16 |
 | Objektspeicher | SeaweedFS (S3-kompatibel) für Datei-Anhänge |
 | Schema-Migrationen | Flyway (`db/migration/V<n>__…sql`) |
-| Test (Backend) | JUnit 5, AssertJ, Mockito, Testcontainers, ArchUnit, PIT |
+| Test (Backend) | JUnit 6, AssertJ, Mockito, Testcontainers, ArchUnit, PIT |
 | Frontend-Sprache | TypeScript (`strict: true`) |
 | Frontend-Framework | React 18, React Router 7 |
 | Frontend-Build | Vite 5 |
@@ -319,7 +319,7 @@ Keine kurzfristige Bequemlichkeit rechtfertigt unsicheren, untypisierten oder sc
 
 ---
 
-**TL;DR:** Java 25 + Spring Boot 3 (TDD-pflichtig, Ziel 100 % Coverage, Sperrschwelle 99 %) auf PostgreSQL 16 + SeaweedFS. React 18 + TypeScript strict + MUI. Eigenes Session-Auth, rollenbasierte Rechte. Sicherheit > Korrektheit > Komfort. Vor jedem Push: `mvn verify` und `npm run build`/`lint`/`test` grün. Plan-Mode und Board-Issues sind verbindlich (siehe Workflow).
+**TL;DR:** Java 25 + Spring Boot 4 (TDD-pflichtig, Ziel 100 % Coverage, Sperrschwelle 99 %) auf PostgreSQL 16 + SeaweedFS. React 18 + TypeScript strict + MUI. Eigenes Session-Auth, rollenbasierte Rechte. Sicherheit > Korrektheit > Komfort. Vor jedem Push: `mvn verify` und `npm run build`/`lint`/`test` grün. Plan-Mode und Board-Issues sind verbindlich (siehe Workflow).
 
 ## Gedächtnis (Obsidian-Vault)
 
