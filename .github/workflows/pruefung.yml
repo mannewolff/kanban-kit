@@ -32,6 +32,13 @@ name: Volle Prüfung
 #
 # Code des Kits laeuft nur in `entscheidung` und `paket`, und keiner der beiden sieht das Board-Token.
 #
+# Maven-Bestand (Issue #2494): `setup-java` findet seinen Cache nur bei unveraenderter pom.xml, und jeder
+# Release-Commit aendert dort die Version. Ohne Treffer lud der Lauf alles neu, und Maven Central wies ihn
+# mit 429 ab, auch nach den Wiederholungen aus .mvn/maven.config. Darum laden die Maven-Jobs dann den
+# juengsten frueheren Bestand, und Maven holt nur, was sich geaendert hat. Der Schritt liest die Eintraege
+# von `setup-java`; dafuer muss der Pfad woertlich derselbe sein, `~` faende sie nicht. Findet er nichts,
+# bleibt es beim vollen Laden.
+#
 # Die fuenf Pruefschritte starten den Treiber mit `exec` (Issue #2416): Beim Abbruch eines Laufs schickt
 # GitHub das Signal nur an die Shell des Schritts. `exec` setzt den Treiber an ihre Stelle, und er legt
 # noch ab, was gruen zu Ende lief.
@@ -84,11 +91,20 @@ jobs:
         with:
           fetch-depth: 0
       - name: Set up JDK 25
+        id: jdk
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '25'
           cache: maven
+      - name: Früheren Maven-Bestand laden
+        if: steps.jdk.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: /home/runner/.m2/repository
+          key: setup-java-Linux-x64-maven-frueherer-stand
+          restore-keys: setup-java-Linux-x64-maven-
       - name: Set up Node 22
         uses: actions/setup-node@v4
         with:
@@ -177,11 +193,20 @@ jobs:
         with:
           fetch-depth: 0
       - name: Set up JDK 25
+        id: jdk
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '25'
           cache: maven
+      - name: Früheren Maven-Bestand laden
+        if: steps.jdk.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: /home/runner/.m2/repository
+          key: setup-java-Linux-x64-maven-frueherer-stand
+          restore-keys: setup-java-Linux-x64-maven-
       - name: Set up Node 22
         uses: actions/setup-node@v4
         with:
@@ -223,11 +248,20 @@ jobs:
         with:
           fetch-depth: 0
       - name: Set up JDK 25
+        id: jdk
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '25'
           cache: maven
+      - name: Früheren Maven-Bestand laden
+        if: steps.jdk.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: /home/runner/.m2/repository
+          key: setup-java-Linux-x64-maven-frueherer-stand
+          restore-keys: setup-java-Linux-x64-maven-
       - name: Set up Node 22
         uses: actions/setup-node@v4
         with:

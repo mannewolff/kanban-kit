@@ -677,6 +677,28 @@ test('das Board-Token steht nur im Job board, das Token des Laufs nur an den zwe
   for (const [job, inhalt] of Object.entries(WORKFLOW.jobs)) assert.equal(inhalt.permissions, undefined, job);
 });
 
+test('verfehlt der Maven-Cache seinen Schlüssel, lädt jeder Maven-Job den jüngsten früheren Bestand (Issue #2494)', () => {
+  // Jeder Release-Commit ändert pom.xml und damit den Schlüssel von setup-java. Ohne diesen Schritt lädt
+  // der Lauf dann alles neu, und Maven Central weist ihn mit 429 ab.
+  const mitMaven = Object.keys(WORKFLOW.jobs).filter((job) => nutzt(job, 'actions/setup-java').length > 0);
+  assert.deepEqual(mitMaven.sort(), ['backend', 'mutation-backend', 'paket']);
+  for (const job of mitMaven) {
+    const { steps } = WORKFLOW.jobs[job];
+    const [jdk] = nutzt(job, 'actions/setup-java');
+    const laden = nutzt(job, 'actions/cache/restore');
+    assert.equal(laden.length, 1, job);
+    assert.equal(jdk.with.cache, 'maven', job);
+    assert.equal(laden[0].if, `steps.${jdk.id}.outputs.cache-hit != 'true'`, job);
+    // Ein Ausfall des Caches kostet nur Zeit und färbt den Job nicht rot.
+    assert.equal(laden[0]['continue-on-error'], 'true', job);
+    // Der Pfad geht wörtlich in die Kennung des Eintrags ein: `~` fände die Einträge von setup-java nicht.
+    assert.equal(laden[0].with.path, '/home/runner/.m2/repository', job);
+    assert.equal(laden[0].with['restore-keys'], 'setup-java-Linux-x64-maven-', job);
+    assert.ok(steps.indexOf(jdk) < steps.indexOf(laden[0]), job);
+    assert.ok(steps.indexOf(laden[0]) < steps.indexOf(treiberSchritte(job, job)[0]), job);
+  }
+});
+
 test('das Gedächtnis wird vor der Mutationsprüfung geladen', () => {
   const { steps } = WORKFLOW.jobs['mutation-backend'];
   const [laden] = treiberSchritte('mutation-backend', 'gedaechtnis');
