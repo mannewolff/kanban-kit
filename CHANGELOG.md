@@ -17,6 +17,27 @@ Was ein Versionssprung von Hand verlangt, steht an genau einer Stelle: [UPGRADIN
 Die Anmeldung per Einmalcode beendet einmal alle Sitzungen, löscht gespeicherte Passwörter und
 benennt Variablen der Zählbremse um — Einzelheiten dort.
 
+## [3.30.0] – 2026-12-28
+
+- **API-Änderung:** POST /api/kanban/items/{id}/comments — geändert ([#2503](https://github.com/mannewolff/kanban-kit/issues/2503))
+- chore: release (Kartenprüfung)
+- kit 6.7.0
+- Tests: Zeitzone der Codeanalyse-Tests wirkt auch im Mutationslauf ([#2508](https://github.com/mannewolff/kanban-kit/issues/2508))
+- chore: release (Kartenprüfung)
+- Spring Boot 4 (5/5): Sicherheitsausnahmen entfernt, Fassungsangaben nachgezogen ([#2501](https://github.com/mannewolff/kanban-kit/issues/2501))
+- Spring Boot 4 (4/5): Übergangsbausteine durch gezielte ersetzen ([#2500](https://github.com/mannewolff/kanban-kit/issues/2500))
+- Volle Prüfung: Maven-Jobs laden nach einem Release-Commit den früheren Bestand ([#2494](https://github.com/mannewolff/kanban-kit/issues/2494))
+- Leitstand: Platte „Codeanalyse“ zurück, mit Hinweis zum Wechsel und gemischten Wochen ([#2502](https://github.com/mannewolff/kanban-kit/issues/2502))
+- Spring Boot 4 (3/5): Jackson 3 bei unverändertem JSON nach außen ([#2499](https://github.com/mannewolff/kanban-kit/issues/2499))
+- Spring Boot 4 (2/5): Umstieg auf 4.2.1, vorerst weiter mit Jackson 2 ([#2498](https://github.com/mannewolff/kanban-kit/issues/2498))
+- Leitstand: Verspätetes Neuladen des alten Boards verdrängt den neuen Stand nicht mehr ([#2492](https://github.com/mannewolff/kanban-kit/issues/2492))
+- Spring Boot 4 (1/5): JSON-Umwandler der Controller-Tests an eine Stelle ([#2497](https://github.com/mannewolff/kanban-kit/issues/2497))
+- Tests: Mutations-Überlebende in der Platte „Veröffentlichung“ getötet ([#2491](https://github.com/mannewolff/kanban-kit/issues/2491))
+- Tests: Mutations-Überlebende in der dauerhaften Zustimmung getötet ([#2490](https://github.com/mannewolff/kanban-kit/issues/2490))
+- Sicherheit: Neuer Kommentartext einer älteren App-Version verliert die Berechtigung ([#2489](https://github.com/mannewolff/kanban-kit/issues/2489))
+- Neue Version des Kits 6.7.0
+- Neue Version des Kits 6.7.0
+
 ## [3.29.0] – 2026-12-26
 
 - **API-Änderung:** GET /api/kanban/items/{id}/comments, GET /api/kanban/dialog-items, GET /api/kanban/items/by-number/{number} — geändert ([#2487](https://github.com/mannewolff/kanban-kit/issues/2487))
