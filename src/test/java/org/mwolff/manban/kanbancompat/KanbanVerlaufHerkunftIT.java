@@ -6,8 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,11 +16,13 @@ import org.mwolff.manban.TestAnmeldung;
 import org.mwolff.manban.auth.application.AppUserRepository;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultMatcher;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Verlauf und Kommentar-Herkunft am projektgebundenen Zugang (Issue #1623, Plan #1617, fachlich
@@ -66,36 +66,36 @@ class KanbanVerlaufHerkunftIT extends AbstractIntegrationTest {
     List<JsonNode> zuege = new ArrayList<>();
     verlaufVorher.forEach(
         a -> {
-          if (MOVED.equals(a.get("type").asText())) {
+          if (MOVED.equals(a.get("type").asString())) {
             zuege.add(a);
           }
         });
     assertThat(zuege).hasSize(2);
     JsonNode vonHand = zuege.get(0);
-    assertThat(vonHand.get("columnKey").asText()).isEqualTo("READY");
-    assertThat(vonHand.get("origin").asText()).isEqualTo("SESSION");
-    assertThat(vonHand.get("actorName").asText()).isEqualTo("Erika Muster");
+    assertThat(vonHand.get("columnKey").asString()).isEqualTo("READY");
+    assertThat(vonHand.get("origin").asString()).isEqualTo("SESSION");
+    assertThat(vonHand.get("actorName").asString()).isEqualTo("Erika Muster");
     assertThat(vonHand.get("tokenName").isNull()).isTrue();
     assertThat(vonHand.get("agent").isNull()).isTrue();
     assertThat(vonHand.get("createdAt").isNull()).isFalse();
     JsonNode vomWerkzeug = zuege.get(1);
-    assertThat(vomWerkzeug.get("columnKey").asText()).isEqualTo("IN_PROGRESS");
-    assertThat(vomWerkzeug.get("origin").asText()).isEqualTo("TOKEN");
-    assertThat(vomWerkzeug.get("actorName").asText()).isEqualTo("Erika Muster");
-    assertThat(vomWerkzeug.get("tokenName").asText()).isEqualTo(TOKEN_NAME);
-    assertThat(vomWerkzeug.get("agent").asText()).isEqualTo(AGENT);
+    assertThat(vomWerkzeug.get("columnKey").asString()).isEqualTo("IN_PROGRESS");
+    assertThat(vomWerkzeug.get("origin").asString()).isEqualTo("TOKEN");
+    assertThat(vomWerkzeug.get("actorName").asString()).isEqualTo("Erika Muster");
+    assertThat(vomWerkzeug.get("tokenName").asString()).isEqualTo(TOKEN_NAME);
+    assertThat(vomWerkzeug.get("agent").asString()).isEqualTo(AGENT);
 
     assertThat(kommentareVorher).hasSize(2);
     JsonNode handKommentar = kommentareVorher.get(0);
-    assertThat(handKommentar.get("body").asText()).isEqualTo("Von Hand");
-    assertThat(handKommentar.get("origin").asText()).isEqualTo("SESSION");
+    assertThat(handKommentar.get("body").asString()).isEqualTo("Von Hand");
+    assertThat(handKommentar.get("origin").asString()).isEqualTo("SESSION");
     assertThat(handKommentar.get("tokenName").isNull()).isTrue();
     assertThat(handKommentar.get("agent").isNull()).isTrue();
     JsonNode werkzeugKommentar = kommentareVorher.get(1);
-    assertThat(werkzeugKommentar.get("body").asText()).isEqualTo("Vom Werkzeug");
-    assertThat(werkzeugKommentar.get("origin").asText()).isEqualTo("TOKEN");
-    assertThat(werkzeugKommentar.get("tokenName").asText()).isEqualTo(TOKEN_NAME);
-    assertThat(werkzeugKommentar.get("agent").asText()).isEqualTo(AGENT);
+    assertThat(werkzeugKommentar.get("body").asString()).isEqualTo("Vom Werkzeug");
+    assertThat(werkzeugKommentar.get("origin").asString()).isEqualTo("TOKEN");
+    assertThat(werkzeugKommentar.get("tokenName").asString()).isEqualTo(TOKEN_NAME);
+    assertThat(werkzeugKommentar.get("agent").asString()).isEqualTo(AGENT);
 
     archive(f.owner, id);
 
@@ -129,12 +129,12 @@ class KanbanVerlaufHerkunftIT extends AbstractIntegrationTest {
 
     JsonNode alt = null;
     for (JsonNode a : verlauf) {
-      if (MOVED.equals(a.get("type").asText())) {
+      if (MOVED.equals(a.get("type").asString())) {
         alt = a;
       }
     }
     assertThat(alt).isNotNull();
-    assertThat(alt.get("detail").asText()).isEqualTo("Verschoben nach Warteschlange");
+    assertThat(alt.get("detail").asString()).isEqualTo("Verschoben nach Warteschlange");
     assertThat(alt.get("columnKey").isNull()).isTrue();
     assertThat(alt.get("origin").isNull()).isTrue();
     assertThat(alt.get("actorName").isNull()).isTrue();
@@ -155,7 +155,7 @@ class KanbanVerlaufHerkunftIT extends AbstractIntegrationTest {
 
     assertThat(kommentare).hasSize(1);
     JsonNode alt = kommentare.get(0);
-    assertThat(alt.get("author").asText()).isEqualTo("Früher");
+    assertThat(alt.get("author").asString()).isEqualTo("Früher");
     assertThat(alt.get("origin").isNull()).isTrue();
     assertThat(alt.get("tokenName").isNull()).isTrue();
     assertThat(alt.get("agent").isNull()).isTrue();
@@ -297,7 +297,7 @@ class KanbanVerlaufHerkunftIT extends AbstractIntegrationTest {
     return read(body)
         .get("columns")
         .valueStream()
-        .filter(c -> name.equals(c.get("name").asText()))
+        .filter(c -> name.equals(c.get("name").asString()))
         .findFirst()
         .orElseThrow()
         .get("id")
@@ -315,7 +315,7 @@ class KanbanVerlaufHerkunftIT extends AbstractIntegrationTest {
             .getResponse()
             .getContentAsString())
         .get("plaintext")
-        .asText();
+        .asString();
   }
 
   private long createProject(Cookie admin, String name, String ownerEmail) throws Exception {

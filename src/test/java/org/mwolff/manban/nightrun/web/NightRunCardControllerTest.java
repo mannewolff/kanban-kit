@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.SerializationFeature;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -16,6 +15,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.card.application.CardNotFoundException;
+import org.mwolff.manban.common.web.JsonUmwandler;
 import org.mwolff.manban.nightrun.application.KettenstandDerKarte;
 import org.mwolff.manban.nightrun.application.NightRunProgressService;
 import org.mwolff.manban.nightrun.application.NightRunService;
@@ -30,8 +30,6 @@ import org.mwolff.manban.nightrun.domain.ProgressStage;
 import org.mwolff.manban.nightrun.domain.StationStand;
 import org.mwolff.manban.nightrun.domain.StationsZustand;
 import org.mwolff.manban.project.application.ProjectAccessDeniedException;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
@@ -64,11 +62,7 @@ class NightRunCardControllerTest {
     service = mock(NightRunService.class);
     fortschritt = mock(NightRunProgressService.class);
     // Wie in NightRunControllerTest: Instants als ISO-Text, so wie in der laufenden Anwendung.
-    MappingJackson2HttpMessageConverter jackson =
-        new MappingJackson2HttpMessageConverter(
-            Jackson2ObjectMapperBuilder.json()
-                .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-                .build());
+    var jackson = JsonUmwandler.mitIsoDaten();
     mvc =
         MockMvcBuilders.standaloneSetup(new NightRunCardController(service, fortschritt))
             .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())

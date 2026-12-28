@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.SerializationFeature;
 import java.lang.reflect.RecordComponent;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -28,6 +27,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mwolff.manban.common.web.JsonUmwandler;
 import org.mwolff.manban.nightrun.application.NightRunNotFoundException;
 import org.mwolff.manban.nightrun.application.NightRunProgressService;
 import org.mwolff.manban.nightrun.application.NightRunService;
@@ -67,8 +67,6 @@ import org.mwolff.manban.nightrun.domain.StageProgress;
 import org.mwolff.manban.nightrun.domain.StageState;
 import org.mwolff.manban.project.application.ProjectAccessDeniedException;
 import org.mwolff.manban.project.application.ProjectNotFoundException;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
@@ -111,11 +109,7 @@ class NightRunControllerTest {
     // Einstellungen schriebe er Instants als Zeitstempel-Zahlen statt als ISO-Text. Nachgezogen
     // wird genau das, was `JacksonAutoConfiguration` in der laufenden Anwendung tut — die dortige
     // Form belegt zusätzlich `NightRunIT` gegen den vollen Kontext.
-    MappingJackson2HttpMessageConverter jackson =
-        new MappingJackson2HttpMessageConverter(
-            Jackson2ObjectMapperBuilder.json()
-                .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-                .build());
+    var jackson = JsonUmwandler.mitIsoDaten();
     mvc =
         MockMvcBuilders.standaloneSetup(new NightRunController(service, progress))
             .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())

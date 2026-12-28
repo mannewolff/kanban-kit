@@ -180,4 +180,23 @@ class RueckfrageTest {
     // Then
     assertThat(rueckfrage.eintraege()).extracting(Eintrag::frage).containsExactly("F");
   }
+
+  @Test
+  void eintraegeMitUnlesbarerArtFallenWeg() {
+    // Given
+    String text =
+        """
+        ## Rückfrage
+        ```json kit-vorlage
+        [{"nr": 1, "art": {}}, {"nr": 2, "art": [1]}, {"nr": 3, "art": null}, {"nr": 4, "art": 5},
+         {"nr": 5, "art": "Weg"}]
+        ```
+        """;
+
+    // When
+    Rueckfrage rueckfrage = Rueckfrage.lies(1L, AM, text).orElseThrow();
+
+    // Then
+    assertThat(rueckfrage.eintraege()).extracting(Eintrag::nr).containsExactly(5);
+  }
 }

@@ -14,7 +14,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Verifiziert {@code V44__ideen_pool_rueckbau.sql} (Issue #1205): Der board-lose Kartenzustand wird
@@ -39,8 +39,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
  */
 class IdeenPoolRueckbauMigrationIT {
 
-  private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.16");
+  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16.16");
 
   /** Der Kern der Abbruchmeldung aus E5 — kurz genug, um Formulierungen offen zu lassen. */
   private static final String RIEGEL_MELDUNG = "board-los oder als Idee gekennzeichnet";

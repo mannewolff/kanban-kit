@@ -2,14 +2,14 @@ package org.mwolff.manban.nightrun.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.NullNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mwolff.manban.nightrun.domain.NightRunConcurrency;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.NullNode;
 
 /**
  * Die Deutung der drei Angaben zur gleichzeitigen Umsetzung (Issue #1877, Plan #1876 E2–E4): Ein
@@ -23,7 +23,7 @@ class IngestConcurrencyTest {
   private static JsonNode knoten(String json) {
     try {
       return JSON.readTree(json);
-    } catch (JsonProcessingException e) {
+    } catch (JacksonException e) {
       throw new IllegalArgumentException(json, e);
     }
   }

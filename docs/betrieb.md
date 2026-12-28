@@ -512,6 +512,12 @@ nur außerhalb von `scripts/` liegt.
 kann ein Lauf Ergebnisse aus dem Lauf des anderen behalten. Das Kit nimmt sie nicht an, weil es nur Läufe
 kennt, die es selbst gestartet hat. Der nächste Durchgang prüft dann alles.
 
+**Weist Maven Central den Lauf ab.** Steht im Protokoll `status code: 429, reason phrase: Too Many Requests`,
+hat Maven Central die Downloads gedrosselt; der geprüfte Stand ist nicht beanstandet. Damit das selten bleibt,
+laden die Maven-Jobs in `pruefung.yml` nach einer Änderung an `pom.xml`, also auch nach jedem Release-Commit,
+den jüngsten früheren Maven-Bestand und holen nur das Fehlende neu. Bleibt der Lauf trotzdem rot, später
+erneut `push main` tippen.
+
 **Den vollen Lauf verlangen.** Dieser Befehl prüft den jüngsten Stand noch einmal, ohne etwas zu behalten:
 
 ```bash

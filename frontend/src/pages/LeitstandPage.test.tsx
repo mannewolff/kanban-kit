@@ -19,7 +19,7 @@ import { renderMitSprache } from '../i18n/renderMitSprache'
 
 vi.mock('../api/boards', () => ({ boardsApi: { get: vi.fn() } }))
 vi.mock('../api/cards', () => ({ cardsApi: { byNumber: vi.fn() } }))
-vi.mock('../api/dashboard', () => ({ dashboardApi: { get: vi.fn(), implementationTime: vi.fn(), flow: vi.fn(), delivery: vi.fn() } }))
+vi.mock('../api/dashboard', () => ({ dashboardApi: { get: vi.fn(), implementationTime: vi.fn(), flow: vi.fn(), delivery: vi.fn(), codeAnalysis: vi.fn() } }))
 vi.mock('../api/epics', () => ({ epicsApi: { list: vi.fn() } }))
 vi.mock('../api/projects', () => ({ projectsApi: { list: vi.fn() } }))
 vi.mock('../api/nightRuns', () => ({ nightRunsApi: { list: vi.fn(), errorClassCounts: vi.fn(), models: vi.fn() } }))
@@ -61,6 +61,7 @@ const m = {
   implementierung: dashboardApi.implementationTime as ReturnType<typeof vi.fn>,
   fluss: dashboardApi.flow as ReturnType<typeof vi.fn>,
   auslieferung: dashboardApi.delivery as ReturnType<typeof vi.fn>,
+  codeanalyse: dashboardApi.codeAnalysis as ReturnType<typeof vi.fn>,
   epics: epicsApi.list as ReturnType<typeof vi.fn>,
   laeufe: nightRunsApi.list as ReturnType<typeof vi.fn>,
   klassen: nightRunsApi.errorClassCounts as ReturnType<typeof vi.fn>,
@@ -358,6 +359,7 @@ beforeEach(() => {
   m.modelle.mockResolvedValue(modelle())
   m.fluss.mockResolvedValue(fluss())
   m.auslieferung.mockResolvedValue(auslieferung())
+  m.codeanalyse.mockResolvedValue({ hasMeasurements: false, dataSince: null, weeks: [], analysisSince: null })
   m.veroeffentlichung.mockResolvedValue([])
   m.zustimmung.mockResolvedValue(zustimmungsStand())
 })
@@ -954,9 +956,10 @@ describe('LeitstandPage — ohne Alter in Arbeit (Issue #2451)', () => {
   it('zeigt keine Platte „Alter in Arbeit“ mehr; unter „Fluss“ folgt direkt „Auslieferung“', async () => {
     renderPage()
     const auslieferungPlatte = await screen.findByRole('region', { name: 'Auslieferung' })
+    const codeanalysePlatte = await screen.findByRole('region', { name: 'Codeanalyse' })
     const flussPlatte = screen.getByRole('region', { name: 'Fluss' })
     const bereich = screen.getByTestId('leitstand-fluss')
-    expect(within(bereich).getAllByRole('region')).toEqual([flussPlatte, auslieferungPlatte])
+    expect(within(bereich).getAllByRole('region')).toEqual([flussPlatte, auslieferungPlatte, codeanalysePlatte])
     expect(screen.queryByRole('region', { name: 'Alter in Arbeit' })).not.toBeInTheDocument()
     expect(screen.queryByText('Alter in Arbeit')).not.toBeInTheDocument()
   })
@@ -992,15 +995,41 @@ describe('LeitstandPage — Auslieferung (Issue #1836)', () => {
   })
 })
 
-describe('LeitstandPage — ohne Codeanalyse (Issue #2449)', () => {
-  it('zeigt unten „Fluss“ und „Auslieferung“, aber keine Platte „Codeanalyse“ mehr', async () => {
+describe('LeitstandPage — Codeanalyse (Issue #2280, #2502)', () => {
+  it('stellt „Codeanalyse“ wieder als letzte Platte nach „Auslieferung“ in den Abschnitt voller Breite', async () => {
     renderPage()
+    const platte = await screen.findByRole('region', { name: 'Codeanalyse' })
     const auslieferungPlatte = await screen.findByRole('region', { name: 'Auslieferung' })
+    expect(m.codeanalyse).toHaveBeenCalledWith(1)
+    expect(auslieferungPlatte.compareDocumentPosition(platte) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const bereich = screen.getByTestId('leitstand-fluss')
-    expect(within(bereich).getByRole('region', { name: 'Fluss' })).toBeInTheDocument()
-    expect(bereich).toContainElement(auslieferungPlatte)
+    expect(bereich).toContainElement(platte)
+    // Als letzte Platte: Der letzte Bereich des Abschnitts liegt in ihr.
+    expect(platte).toContainElement(within(bereich).getAllByRole('region').at(-1)!)
+    // Ohne jede Messung derselbe Leerzustand wie vor Issue #2449.
+    expect(within(platte).getByTestId('codeanalyse-leer')).toHaveTextContent('noch keine Messung')
+    expect(screen.queryByTestId('codeanalyse-wechsel')).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Fluss' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Durchsatz' })).toBeInTheDocument()
+  })
+
+  it('zeigt den Hinweis zum Wechsel aus der Antwort des Backends', async () => {
+    m.codeanalyse.mockResolvedValue({ hasMeasurements: true, dataSince: null, weeks: [], analysisSince: '2026-12-01' })
+    renderPage()
+    const platte = await screen.findByRole('region', { name: 'Codeanalyse' })
+    expect(within(platte).getByTestId('codeanalyse-wechsel')).toHaveTextContent('Seit 1.12.2026 zählt die eigene Codeanalyse.')
+  })
+
+  it.each([
+    ['einem Fehler', new ApiError(500, 'Kaputt')],
+    ['403', new ApiError(403, 'Forbidden')],
+  ])('lässt die Platte bei %s still weg und die übrigen stehen', async (_name, fehler) => {
+    m.codeanalyse.mockRejectedValue(fehler)
+    renderPage()
+    expect(await screen.findByRole('region', { name: 'Auslieferung' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Fluss' })).toBeInTheDocument()
+    await waitFor(() => expect(m.codeanalyse).toHaveBeenCalled())
     expect(screen.queryByRole('region', { name: 'Codeanalyse' })).not.toBeInTheDocument()
-    expect(screen.queryByText('Codeanalyse')).not.toBeInTheDocument()
   })
 })
 

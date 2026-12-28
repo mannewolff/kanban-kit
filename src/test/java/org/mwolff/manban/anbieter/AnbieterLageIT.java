@@ -5,8 +5,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
@@ -24,11 +22,13 @@ import org.mwolff.manban.project.domain.ProjectMembership;
 import org.mwolff.manban.project.domain.ProjectRole;
 import org.mwolff.manban.ratelimit.MutableClock;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Gesamttest „Das Rechenzentrum ist nicht erreichbar“ (Issue #2216, Plan #2206 E12, Fachplan #2202
@@ -186,7 +186,7 @@ class AnbieterLageIT extends AbstractIntegrationTest {
 
   /** Liest die Karten des Boards mit dem Zugang — so liest das Rechenzentrum. */
   private void lesen(JsonNode zugang) throws Exception {
-    mvc.perform(get("/api/kanban/items").header(TOKEN_HEADER, zugang.get("plaintext").asText()))
+    mvc.perform(get("/api/kanban/items").header(TOKEN_HEADER, zugang.get("plaintext").asString()))
         .andExpect(status().isOk());
   }
 

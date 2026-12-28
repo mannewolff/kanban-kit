@@ -7,7 +7,6 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -26,10 +25,10 @@ import org.mwolff.manban.ratelimit.application.RateLimitedOperation;
 import org.mwolff.manban.ratelimit.application.RateLimiter;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -39,6 +38,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.filter.ForwardedHeaderFilter;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Die sieben Akzeptanzkriterien der Zählbremse am laufenden Stack (Issue #900, fachlich #840).
@@ -246,7 +246,7 @@ class AuthRateLimitIT extends AbstractIntegrationTest {
   private static String statusAndDetail(MockHttpServletResponse response) throws Exception {
     return response.getStatus()
         + " "
-        + MAPPER.readTree(response.getContentAsByteArray()).path("detail").asText();
+        + MAPPER.readTree(response.getContentAsByteArray()).path("detail").asString();
   }
 
   @Test

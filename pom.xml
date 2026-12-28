@@ -7,13 +7,13 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.5.16</version>
+        <version>4.2.1</version>
         <relativePath/>
     </parent>
 
     <groupId>org.mwolff</groupId>
     <artifactId>manban</artifactId>
-    <version>3.29.1</version>
+    <version>3.30.0</version>
     <name>manban</name>
     <description>mannewolff Kanban Board — eigenständige, self-hostbare Trello-Alternative</description>
 
@@ -41,21 +41,8 @@
         <spotbugs-maven-plugin.version>4.10.2.0</spotbugs-maven-plugin.version>
         <error-prone.version>2.50.0</error-prone.version>
         <!-- Null-Safety-Gate (Issue #0080): JSpecify-Annotationen + NullAway als
-             Error-Prone-Plugin. -->
-        <jspecify.version>1.0.0</jspecify.version>
+             Error-Prone-Plugin. Die JSpecify-Fassung verwaltet Spring Boot. -->
         <nullaway.version>0.13.7</nullaway.version>
-
-        <!-- Sicherheitsnachzug (Issue #1347, Check „Sicherheit“, CI-Lauf #281): Spring Boot 3.5.16 ist
-             die neueste 3.5.x-Fassung, verwaltet aber Fassungen unterhalb der Korrekturen. Über die
-             von Boot vorgesehenen Properties angehoben:
-               - tomcat.version: CVE-2026-65182, CVE-2026-65905, CVE-2026-68525 (Korrektur ab 10.1.58),
-                 CVE-2026-118028 (Korrektur ab 10.1.62)
-               - jackson-bom.version: CVE-2026-89407, CVE-2026-89425, CVE-2026-68497, CVE-2026-91776,
-                 CVE-2026-91777 (Korrektur in der von Boot verwalteten Linie 2.21 ab 2.21.7)
-               - postgresql.version: CVE-2026-54291 (Korrektur ab 42.7.12) -->
-        <tomcat.version>10.1.63</tomcat.version>
-        <jackson-bom.version>2.21.7</jackson-bom.version>
-        <postgresql.version>42.7.13</postgresql.version>
     </properties>
 
     <!-- Dependency-Konvergenz (CLAUDE-java.md §1, vom maven-enforcer erzwungen).
@@ -97,9 +84,11 @@
     </dependencyManagement>
 
     <dependencies>
+        <!-- Gezielte Bausteine je Technik (Issue #2500) statt des Übergangsbausteins aus Issue #2498,
+             der die Auto-Konfiguration aller Module auf einmal mitbrachte. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-web</artifactId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -120,10 +109,11 @@
             <artifactId>spring-boot-starter-security</artifactId>
         </dependency>
 
-        <!-- Datenbank: Postgres-Treiber + Flyway (inkl. Postgres-Modul für Flyway 10+) -->
+        <!-- Datenbank: Postgres-Treiber + Flyway (inkl. Postgres-Modul für Flyway 10+). Seit Spring
+             Boot 4 liegt die Auto-Konfiguration von Flyway in einem eigenen Baustein. -->
         <dependency>
-            <groupId>org.flywaydb</groupId>
-            <artifactId>flyway-core</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-flyway</artifactId>
         </dependency>
         <dependency>
             <groupId>org.flywaydb</groupId>
@@ -156,7 +146,7 @@
         <dependency>
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-api</artifactId>
-            <version>2.8.17</version>
+            <version>3.3.1</version>
         </dependency>
         <!-- Content-Type-Erkennung aus Magic-Bytes -->
         <dependency>
@@ -179,14 +169,15 @@
         </dependency>
 
         <!-- Test -->
+        <!-- Testbausteine je Technik (Issue #2500): MockMvc und Spring-Security-Test. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-test</artifactId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>org.springframework.security</groupId>
-            <artifactId>spring-security-test</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-test</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -196,12 +187,12 @@
         </dependency>
         <dependency>
             <groupId>org.testcontainers</groupId>
-            <artifactId>junit-jupiter</artifactId>
+            <artifactId>testcontainers-junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.testcontainers</groupId>
-            <artifactId>postgresql</artifactId>
+            <artifactId>testcontainers-postgresql</artifactId>
             <scope>test</scope>
         </dependency>
 
@@ -219,14 +210,13 @@
         <dependency>
             <groupId>org.jspecify</groupId>
             <artifactId>jspecify</artifactId>
-            <version>${jspecify.version}</version>
         </dependency>
 
         <!-- Architekturtests: erzwingen Schichtentrennung und Paketregeln (CLAUDE-java.md §3.1/§6.1/§6.5). -->
         <dependency>
             <groupId>com.tngtech.archunit</groupId>
-            <artifactId>archunit-junit5</artifactId>
-            <version>1.4.2</version>
+            <artifactId>archunit-junit6</artifactId>
+            <version>1.5.1</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

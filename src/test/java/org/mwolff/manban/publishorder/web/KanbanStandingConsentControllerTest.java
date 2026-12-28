@@ -14,7 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.SerializationFeature;
 import java.time.Instant;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -23,12 +22,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mwolff.manban.accesstoken.application.KanbanPrincipal;
+import org.mwolff.manban.common.web.JsonUmwandler;
 import org.mwolff.manban.publishorder.application.StandingConsentService;
 import org.mwolff.manban.publishorder.application.ZustimmungsStand;
 import org.mwolff.manban.publishorder.domain.Bestaetigung;
 import org.mwolff.manban.publishorder.domain.DauerhafteZustimmung;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.test.web.servlet.MockMvc;
@@ -55,11 +53,7 @@ class KanbanStandingConsentControllerTest {
   @BeforeEach
   void setUp() {
     service = mock(StandingConsentService.class);
-    MappingJackson2HttpMessageConverter jackson =
-        new MappingJackson2HttpMessageConverter(
-            Jackson2ObjectMapperBuilder.json()
-                .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-                .build());
+    var jackson = JsonUmwandler.mitIsoDaten();
     mvc =
         MockMvcBuilders.standaloneSetup(new KanbanStandingConsentController(service))
             .setMessageConverters(jackson)

@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.SerializationFeature;
 import jakarta.servlet.http.Cookie;
 import java.time.Duration;
 import java.time.Instant;
@@ -36,10 +35,9 @@ import org.mwolff.manban.auth.domain.VorschauEndgrund;
 import org.mwolff.manban.auth.web.security.SessionAuthenticationFilter;
 import org.mwolff.manban.auth.web.security.SessionCookieManager;
 import org.mwolff.manban.common.SecureTokens;
+import org.mwolff.manban.common.web.JsonUmwandler;
 import org.mwolff.manban.ratelimit.MutableClock;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -87,11 +85,7 @@ class AdminVorschauControllerTest {
     mvc =
         MockMvcBuilders.standaloneSetup(controller)
             .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
-            .setMessageConverters(
-                new MappingJackson2HttpMessageConverter(
-                    Jackson2ObjectMapperBuilder.json()
-                        .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-                        .build()))
+            .setMessageConverters(JsonUmwandler.mitIsoDaten())
             .build();
     when(users.findById(ADMIN))
         .thenReturn(

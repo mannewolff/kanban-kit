@@ -6,8 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import org.flywaydb.core.Flyway;
@@ -18,11 +16,13 @@ import org.junit.jupiter.api.Test;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.mwolff.manban.project.application.ProjectService;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Prüft {@code V58__passwort_entfaellt.sql} (Issue #1817, Plan #1801 A11, A14) gegen einen
@@ -144,7 +144,7 @@ class PasswortEntfaelltMigrationIT extends AbstractIntegrationTest {
     mvc.perform(get("/api/me").cookie(altesCookie)).andExpect(status().isUnauthorized());
     Cookie neuesCookie = anmeldung.perCode(mvc, KONTO);
     JsonNode ich = me(neuesCookie);
-    assertThat(ich.get("email").asText()).isEqualTo(KONTO);
+    assertThat(ich.get("email").asString()).isEqualTo(KONTO);
     assertThat(ich.toString())
         .as("weiterhin Owner desselben Projekts")
         .contains("\"projectId\":%d,\"role\":\"OWNER\"".formatted(projektId));
@@ -203,7 +203,7 @@ class PasswortEntfaelltMigrationIT extends AbstractIntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsString();
-    return json.readTree(body).get("plaintext").asText();
+    return json.readTree(body).get("plaintext").asString();
   }
 
   private JsonNode me(Cookie sitzung) throws Exception {

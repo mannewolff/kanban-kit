@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.SerializationFeature;
 import java.io.ByteArrayInputStream;
 import java.time.Instant;
 import java.util.List;
@@ -19,12 +18,11 @@ import org.mwolff.manban.accesstoken.application.KanbanPrincipal;
 import org.mwolff.manban.attachment.application.AttachmentNotFoundException;
 import org.mwolff.manban.attachment.application.AttachmentService.AttachmentView;
 import org.mwolff.manban.attachment.application.AttachmentService.Download;
+import org.mwolff.manban.common.web.JsonUmwandler;
 import org.mwolff.manban.kanbancompat.application.KanbanAnhangService;
 import org.mwolff.manban.kanbancompat.application.TokenNotBoundException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.converter.ResourceHttpMessageConverter;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -51,11 +49,7 @@ class KanbanAnhangControllerTest {
   void setUp() {
     service = mock(KanbanAnhangService.class);
     // Instants als ISO-Text, so wie in der laufenden Anwendung.
-    MappingJackson2HttpMessageConverter jackson =
-        new MappingJackson2HttpMessageConverter(
-            Jackson2ObjectMapperBuilder.json()
-                .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-                .build());
+    var jackson = JsonUmwandler.mitIsoDaten();
     mvc =
         MockMvcBuilders.standaloneSetup(new KanbanAnhangController(service))
             .setMessageConverters(new ResourceHttpMessageConverter(), jackson)

@@ -10,18 +10,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.SerializationFeature;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mwolff.manban.common.web.JsonUmwandler;
 import org.mwolff.manban.deployment.application.DeploymentKennzahlenService;
 import org.mwolff.manban.deployment.domain.Auslieferungskennzahlen;
 import org.mwolff.manban.deployment.domain.Auslieferungskennzahlen.Woche;
 import org.mwolff.manban.project.application.ProjectNotFoundException;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
@@ -49,11 +47,7 @@ class DeploymentDashboardControllerTest {
   @BeforeEach
   void setUp() {
     service = mock(DeploymentKennzahlenService.class);
-    MappingJackson2HttpMessageConverter jackson =
-        new MappingJackson2HttpMessageConverter(
-            Jackson2ObjectMapperBuilder.json()
-                .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-                .build());
+    var jackson = JsonUmwandler.mitIsoDaten();
     mvc =
         MockMvcBuilders.standaloneSetup(new DeploymentDashboardController(service))
             .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())

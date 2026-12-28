@@ -1,6 +1,5 @@
 package org.mwolff.manban.comment.domain;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -10,6 +9,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.mwolff.manban.common.KitMeldungen;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Eine Rückfrage der KI an einer Karte (Issue #2210, Plan #2206 E8, E9, E11; Vertrag V1): ein
@@ -183,9 +183,9 @@ public record Rueckfrage(
       optionen.add(
           new Option(
               text(option, "text"),
-              option.path("hinweis").isTextual() ? option.path("hinweis").asText() : null,
-              // booleanValue() ist für jeden Knoten außer true selbst false
-              option.path("empfohlen").booleanValue()));
+              option.path("hinweis").isString() ? option.path("hinweis").asString() : null,
+              // nur true selbst zählt; jeder andere Knoten ergibt die Vorgabe
+              option.path("empfohlen").booleanValue(false)));
     }
     return Optional.of(
         new Eintrag(
@@ -202,7 +202,7 @@ public record Rueckfrage(
     if (art.isMissingNode()) {
       return Optional.of(Art.FRAGE);
     }
-    return switch (art.asText().toLowerCase(Locale.ROOT)) {
+    return switch (art.asString("").toLowerCase(Locale.ROOT)) {
       case "frage" -> Optional.of(Art.FRAGE);
       case "weg" -> Optional.of(Art.WEG);
       default -> Optional.empty();
@@ -211,6 +211,6 @@ public record Rueckfrage(
 
   private static String text(JsonNode knoten, String feld) {
     JsonNode wert = knoten.path(feld);
-    return wert.isTextual() ? wert.asText() : "";
+    return wert.isString() ? wert.asString() : "";
   }
 }

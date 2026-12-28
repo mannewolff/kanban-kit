@@ -6,8 +6,6 @@ import static java.net.HttpURLConnection.HTTP_NOT_FOUND;
 import static java.net.HttpURLConnection.HTTP_OK;
 import static java.net.HttpURLConnection.HTTP_UNAUTHORIZED;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -23,6 +21,9 @@ import org.jspecify.annotations.Nullable;
 import org.mwolff.manban.fremdboard.domain.Verbindung;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Der Weg zur REST-API v4 von GitLab für {@link GitLabQuelle} (Issue #2160): Adresse aus Basis und
@@ -46,7 +47,9 @@ final class GitLabAbruf {
 
   private static final String UNGUELTIGE_SEITE = "Ungültige Seitenangabe von GitLab";
   private static final Logger log = LoggerFactory.getLogger(GitLabAbruf.class);
-  private static final ObjectMapper JSON = new ObjectMapper();
+
+  /** Mit den Vorgaben von Jackson 2, damit jede bisher lesbare Antwort lesbar bleibt (#2499). */
+  private static final JsonMapper JSON = JsonMapper.builderWithJackson2Defaults().build();
 
   private static final String ABGEBROCHEN = " — Abruf abgebrochen";
 
@@ -250,7 +253,7 @@ final class GitLabAbruf {
   private static JsonNode lesen(byte[] rumpf) {
     try {
       return JSON.readTree(rumpf);
-    } catch (IOException e) {
+    } catch (JacksonException e) {
       throw fehler(NICHT_LESBAR, e);
     }
   }

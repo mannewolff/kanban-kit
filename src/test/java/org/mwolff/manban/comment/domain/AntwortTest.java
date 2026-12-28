@@ -199,4 +199,16 @@ class AntwortTest {
     assertThatThrownBy(() -> Einzelantwort.eigene(1, " "))
         .isInstanceOf(IllegalArgumentException.class);
   }
+
+  /** Der Text steht so in gespeicherten Kommentaren, das Kit liest ihn (Issue #2499). */
+  @Test
+  void schreibtSonderzeichenUnmaskiert() {
+    // Given
+    Antwort antwort =
+        new Antwort(9L, false, List.of(Einzelantwort.eigene(1, "https://x/ä 😀")), null, null);
+
+    // When / Then
+    assertThat(antwort.alsKommentar(Kopfsprache.DEUTSCH))
+        .contains("{\"nr\":1,\"text\":\"https://x/ä 😀\"}");
+  }
 }

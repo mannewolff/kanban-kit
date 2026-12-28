@@ -5,9 +5,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -29,12 +26,15 @@ import org.mwolff.manban.fremdboard.domain.StatusLabels;
 import org.mwolff.manban.fremdboard.domain.Verbindung;
 import org.mwolff.manban.project.domain.ProjectRole;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Die knappe Auskunft {@code GET /api/projects/{id}/fremdboard/stand} für jedes Mitglied (Issue
@@ -98,8 +98,8 @@ class FremdBoardStandIT extends AbstractIntegrationTest {
     // Dann erfährt es, dass das Board in GitLab liegt, mit dem Stand von 9:58 Uhr
     assertThat(felder(stand)).containsExactlyInAnyOrderElementsOf(VIER_FELDER);
     assertThat(stand.get("imFremdsystem").asBoolean()).isTrue();
-    assertThat(stand.get("art").asText()).isEqualTo("GITLAB");
-    assertThat(Instant.parse(stand.get("standAm").asText())).isEqualTo(GELUNGEN);
+    assertThat(stand.get("art").asString()).isEqualTo("GITLAB");
+    assertThat(Instant.parse(stand.get("standAm").asString())).isEqualTo(GELUNGEN);
     assertThat(stand.get("abgleichGescheitert").asBoolean()).isFalse();
   }
 
@@ -120,7 +120,7 @@ class FremdBoardStandIT extends AbstractIntegrationTest {
     assertThat(felder(stand)).containsExactlyInAnyOrderElementsOf(VIER_FELDER);
     assertThat(stand.get("imFremdsystem").asBoolean()).isTrue();
     assertThat(stand.get("abgleichGescheitert").asBoolean()).isTrue();
-    assertThat(Instant.parse(stand.get("standAm").asText())).isEqualTo(GELUNGEN);
+    assertThat(Instant.parse(stand.get("standAm").asString())).isEqualTo(GELUNGEN);
     // Und es sieht nicht, woran der Abgleich gescheitert ist
     assertThat(text(antwort)).doesNotContain(FEHLER).doesNotContain("503");
   }
@@ -141,8 +141,8 @@ class FremdBoardStandIT extends AbstractIntegrationTest {
 
     // Dann erfährt er Ort, Stand und dass der letzte Abgleich gescheitert ist
     assertThat(felder(stand)).containsExactlyInAnyOrderElementsOf(VIER_FELDER);
-    assertThat(stand.get("art").asText()).isEqualTo("GITLAB");
-    assertThat(Instant.parse(stand.get("standAm").asText())).isEqualTo(GELUNGEN);
+    assertThat(stand.get("art").asString()).isEqualTo("GITLAB");
+    assertThat(Instant.parse(stand.get("standAm").asString())).isEqualTo(GELUNGEN);
     assertThat(stand.get("abgleichGescheitert").asBoolean()).isTrue();
     // Und er sieht weder Konto noch Fehlertext, Adresse oder Projektpfad
     assertThat(text(antwort))
@@ -173,7 +173,7 @@ class FremdBoardStandIT extends AbstractIntegrationTest {
     for (JsonNode stand : List.of(direkt, waehrend)) {
       assertThat(felder(stand)).containsExactlyInAnyOrderElementsOf(VIER_FELDER);
       assertThat(stand.get("imFremdsystem").asBoolean()).isTrue();
-      assertThat(stand.get("art").asText()).isEqualTo("GITLAB");
+      assertThat(stand.get("art").asString()).isEqualTo("GITLAB");
       assertThat(stand.get("standAm").isNull()).isTrue();
       assertThat(stand.get("abgleichGescheitert").asBoolean()).isFalse();
     }
@@ -311,7 +311,7 @@ class FremdBoardStandIT extends AbstractIntegrationTest {
 
   private static List<String> felder(JsonNode knoten) {
     List<String> namen = new ArrayList<>();
-    knoten.fieldNames().forEachRemaining(namen::add);
+    knoten.propertyNames().forEach(namen::add);
     return namen;
   }
 }

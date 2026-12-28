@@ -11,7 +11,7 @@ import org.mwolff.manban.benachrichtigung.domain.AnlassArt;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Verifiziert {@code V69__benachrichtigung.sql} (Issue #2073, Plan #2070 E4, E14): Die Datenbank
@@ -22,8 +22,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
  */
 class BenachrichtigungSchemaIT {
 
-  private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.16");
+  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16.16");
 
   private static final String ZUSTAND_OFFEN = "OFFEN";
 

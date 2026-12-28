@@ -17,7 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Verifiziert {@code V89__dauerhafte_zustimmung.sql} (Issue #2479, Plan #2477 E1, E2, E14, E16):
@@ -34,8 +34,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 @SuppressWarnings("PMD.TooManyMethods")
 class DauerhafteZustimmungSchemaIT {
 
-  private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.16");
+  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16.16");
 
   private static final String EINDEUTIG_OFFEN = "uq_publish_standing_consent_open";
   private static final String PRUEFUNG_ENDE = "ck_publish_standing_consent_end";

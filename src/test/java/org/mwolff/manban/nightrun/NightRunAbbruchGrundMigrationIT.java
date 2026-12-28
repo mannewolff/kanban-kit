@@ -13,7 +13,7 @@ import org.mwolff.manban.nightrun.domain.NightRunLimits;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Verifiziert {@code V42__night_run_abort_reason.sql} (Issue #1142) gegen einen Datenbestand, der
@@ -30,8 +30,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
  */
 class NightRunAbbruchGrundMigrationIT {
 
-  private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.16");
+  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16.16");
 
   /** Ein Lauf von vor {@code V42}, der unabgeschlossen blieb — der Fall aus E11. */
   private static final Instant BESTAND_UNVOLLSTAENDIG = Instant.parse("2026-09-01T22:00:00Z");

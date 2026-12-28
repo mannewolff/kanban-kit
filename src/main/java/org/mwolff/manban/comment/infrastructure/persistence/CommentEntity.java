@@ -72,7 +72,9 @@ class CommentEntity {
   @Column(name = "von_ki", nullable = false)
   private boolean vonKi;
 
-  // Ob der letzte Schreiber entscheiden darf (Issue #2487); V90, Altzeilen false.
+  // Ob der letzte Schreiber entscheiden darf (Issue #2487); V90, Altzeilen false. Jedes UPDATE muss
+  // die Spalte nennen (kein @DynamicUpdate, kein updatable = false): Fehlt sie bei neuem Text,
+  // setzt die Datenbank false (V91, Issue #2489).
   @Column(name = "verfasser_berechtigt", nullable = false)
   private boolean verfasserBerechtigt;
 

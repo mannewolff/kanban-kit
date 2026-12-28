@@ -5,8 +5,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.Collections;
@@ -22,9 +20,11 @@ import org.mwolff.manban.nightrun.domain.ReadyBewertung;
 import org.mwolff.manban.nightrun.domain.ReadyBewertung.Eintrag;
 import org.mwolff.manban.nightrun.domain.ReadyBewertung.Grund;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Der Meldeweg der Bewertung der Ready-Karten (Issue #1726, Plan #1724 Vertrag V2): {@code POST
@@ -168,7 +168,7 @@ class NightReadyAssessmentIT extends AbstractIntegrationTest {
                     .getResponse()
                     .getContentAsString())
             .get("plaintext")
-            .asText();
+            .asString();
 
     melde(ungebunden, meldung(T1, ZWEI_KARTEN), 400);
   }
@@ -246,7 +246,7 @@ class NightReadyAssessmentIT extends AbstractIntegrationTest {
                 .andReturn()
                 .getResponse()
                 .getContentAsString());
-    return new Aufbau(projectId, token.get("plaintext").asText());
+    return new Aufbau(projectId, token.get("plaintext").asString());
   }
 
   private long id(String antwort) throws Exception {

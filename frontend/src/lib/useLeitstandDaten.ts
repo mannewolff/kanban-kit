@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { boardsApi, type Board } from '../api/boards'
 import { ApiError, istVorschauVerborgen } from '../api/client'
-import { dashboardApi, type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
+import { dashboardApi, type BoardDashboardKpis, type BoardFlow, type CodeAnalysisView, type DeliveryView } from '../api/dashboard'
 import { epicsApi, type Epic } from '../api/epics'
 import { nightRunsApi, type NightRunModels, type NightRunView } from '../api/nightRuns'
 import { publishOrdersApi, type PublishOrder, type StandingConsentState } from '../api/publishOrders'
@@ -72,15 +72,22 @@ function useLadenWenn<S, T>(
  * alte Wert bis zur Antwort stehen bleibt; ein Fehler beim Neuladen geht an den Aufrufer.
  *
  * Das Ergebnis eines Neuladens gilt nur anstelle des Abrufs, zu dem es gehört (`statt`): Ein
- * Wechsel des Boards lädt neu und verwirft es damit, auch wenn es erst danach eintrifft.
+ * Wechsel des Boards lädt neu und verwirft es damit, auch wenn es erst danach eintrifft. Es wird
+ * dann gar nicht erst abgelegt: Sonst verdrängte es ein Neuladen des neuen Boards, und dessen
+ * Zustand fiele auf den ersten Abruf zurück (Issue #2492).
  */
 function useNeuLadbar<T>(boardId: number | null, abruf: (boardId: number) => Promise<T>): [Laden<T>, () => Promise<void>] {
   const geladen = useLadenWenn(boardId, abruf, [boardId])
+  const aktuell = useRef(geladen)
+  useEffect(() => {
+    aktuell.current = geladen
+  }, [geladen])
   const [frisch, setFrisch] = useState<{ statt: Laden<T>; wert: T } | null>(null)
   const zustand: Laden<T> = frisch?.statt === geladen ? { art: 'da', wert: frisch.wert } : geladen
   const neuLaden = async () => {
     if (boardId !== null) {
-      setFrisch({ statt: geladen, wert: await abruf(boardId) })
+      const wert = await abruf(boardId)
+      if (aktuell.current === geladen) setFrisch({ statt: geladen, wert })
     }
   }
   return [zustand, neuLaden]
@@ -98,6 +105,8 @@ export interface LeitstandDaten {
   fluss: Laden<BoardFlow>
   /** Die Platte „Auslieferung“ (Issue #1836) mit den Daten des ganzen Projekts; lädt sofort zum Board. */
   auslieferung: Laden<DeliveryView>
+  /** Die Platte „Codeanalyse“ (Issue #2278, #2502) mit den Daten des ganzen Projekts; lädt sofort zum Board. */
+  codeanalyse: Laden<CodeAnalysisView>
   /** Die Platte „Veröffentlichung“ (Issue #2326); für jedes Mitglied, lädt sofort zum Board. */
   veroeffentlichung: Laden<PublishOrder[]>
   /** Holt die Veröffentlichungsaufträge neu; die alten bleiben bis zur Antwort stehen. */
@@ -124,7 +133,7 @@ export interface LeitstandDaten {
  * Lädt die Daten des Leitstands zu einem Board und leitet die Sichtwerte ab (Issue #1053).
  *
  * Die Läufe und damit der Verbrauch hängen am Projekt des Boards und beginnen
- * erst, wenn das Board da ist; Modelle, Fluss, Auslieferung, Veröffentlichung und Zustimmung hängen am Board selbst und laden sofort. Wer die
+ * erst, wenn das Board da ist; Modelle, Fluss, Auslieferung, Codeanalyse, Veröffentlichung und Zustimmung hängen am Board selbst und laden sofort. Wer die
  * Läufe nicht sehen darf, bekommt vom Server 403 — das bleibt als `ohneRecht` still, und die Seite
  * lässt die Lauf-Bereiche weg. In der „Ansicht als XY“ antwortet er dort, wo XY sähe, was der Admin
  * nicht sehen darf, mit `403 vorschau-verborgen`; daraus wird `vorschauVerborgen`, und die Seite
@@ -139,6 +148,7 @@ export function useLeitstandDaten(boardId: string | undefined): LeitstandDaten {
   const kpis = useLadenWenn(gueltigeId, (bid) => dashboardApi.get(bid), [gueltigeId])
   const fluss = useLadenWenn(gueltigeId, (bid) => dashboardApi.flow(bid), [gueltigeId])
   const auslieferung = useLadenWenn(gueltigeId, (bid) => dashboardApi.delivery(bid), [gueltigeId])
+  const codeanalyse = useLadenWenn(gueltigeId, (bid) => dashboardApi.codeAnalysis(bid), [gueltigeId])
   const [veroeffentlichung, veroeffentlichungNeuLaden] = useNeuLadbar(gueltigeId, (bid) => publishOrdersApi.listByBoard(bid))
   const [zustimmung, zustimmungNeuLaden] = useNeuLadbar(gueltigeId, (bid) => publishOrdersApi.getStandingConsent(bid))
   const epics = useLadenWenn(gueltigeId, (bid) => epicsApi.list(bid), [gueltigeId])
@@ -152,5 +162,5 @@ export function useLeitstandDaten(boardId: string | undefined): LeitstandDaten {
 
   const laeufeVerborgen = laeufe.art === 'vorschauVerborgen'
 
-  return { validId: gueltigeId !== null, boardId: gueltigeId, board, kpis, fluss, auslieferung, veroeffentlichung, veroeffentlichungNeuLaden, zustimmung, zustimmungNeuLaden, epics, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe }
+  return { validId: gueltigeId !== null, boardId: gueltigeId, board, kpis, fluss, auslieferung, codeanalyse, veroeffentlichung, veroeffentlichungNeuLaden, zustimmung, zustimmungNeuLaden, epics, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe }
 }

@@ -4,8 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -24,12 +22,14 @@ import org.mwolff.manban.kanbancompat.application.IdempotencyRecordStore;
 import org.mwolff.manban.kanbancompat.application.KanbanCompatService;
 import org.mwolff.manban.kanbancompat.application.KanbanCompatService.Created;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Idempotenz der anlegenden Compat-Befehle gegen echtes PostgreSQL (Issue #1001, Plan #995
@@ -105,6 +105,23 @@ class KanbanCompatIdempotencyIT extends AbstractIntegrationTest {
     assertThat(again.getStatus()).isEqualTo(201).isEqualTo(first.getStatus());
     assertThat(again.getContentAsByteArray()).isEqualTo(first.getContentAsByteArray());
     assertThat(cardsTitled(s.projectId(), "Einmal")).isEqualTo(1);
+  }
+
+  /**
+   * Eine Antwort, die eine Fassung mit Jackson 2 abgelegt hat, bleibt nach dem Umstieg lesbar und
+   * geht unverändert hinaus (Issue #2499). Der Text ist fest eingetragen, nicht neu erzeugt.
+   */
+  @Test
+  void answerStoredByJackson2_isReplayedUnchanged() throws Exception {
+    Setup s = setup("jackson2");
+    create(s.token(), "{\"title\":\"Alt\"}", "k-old");
+    String stored = "{\"id\":4711,\"number\":12,\"created\":true}";
+    jdbc.update("UPDATE idempotency_record SET response_body = ? WHERE key = 'k-old'", stored);
+
+    MockHttpServletResponse replay = create(s.token(), "{\"title\":\"Alt\"}", "k-old");
+
+    assertThat(replay.getContentAsString()).isEqualTo(stored);
+    assertThat(cardsTitled(s.projectId(), "Alt")).isEqualTo(1);
   }
 
   @Test
@@ -327,7 +344,7 @@ class KanbanCompatIdempotencyIT extends AbstractIntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsString();
-    return json.readTree(body).get("plaintext").asText();
+    return json.readTree(body).get("plaintext").asString();
   }
 
   private long createProject(Cookie admin, String name, String ownerEmail) throws Exception {

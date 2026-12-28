@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Verifiziert {@code V35__night_run_no_work_reason.sql} (Issue #1068) gegen einen Datenbestand, der
@@ -25,8 +25,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
  */
 class NachtlaufOhneArbeitMigrationIT {
 
-  private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.16");
+  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16.16");
 
   /** Ein Lauf von vor {@code V35}, der <b>nichts</b> abgearbeitet hat — der Fall aus AK 4. */
   private static final Instant BESTAND_OHNE_ARBEIT = Instant.parse("2026-09-01T22:00:00Z");

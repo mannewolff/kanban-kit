@@ -15,7 +15,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Verifiziert {@code V84__veroeffentlichungsauftrag.sql} (Issue #2311, Plan #2310 E1, E7, E9, E16):
@@ -32,8 +32,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 @SuppressWarnings("PMD.TooManyMethods")
 class VeroeffentlichungsauftragSchemaIT {
 
-  private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.16");
+  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16.16");
 
   private static final String INDEX_SYSTEMKONTO = "uq_app_user_system_account";
   private static final String PRUEFUNG_KIT_BOARD = "ck_kanban_access_token_kit_board";

@@ -9,8 +9,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -31,13 +29,15 @@ import org.mwolff.manban.auth.application.SessionTokens;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.mwolff.manban.auth.web.security.SessionCookieManager;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Rechte eines Zugangs des Kits an seinem Board (Issue #2314, Plan #2310 E2, E18, fachlich #2306
@@ -502,7 +502,7 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
                     "{\"name\":\"CI\",\"projectId\":%d,\"boardId\":%d}"
                         .formatted(projekt, boardId)))
             .get(PLAINTEXT)
-            .asText();
+            .asString();
     long auftrag =
         id(
             mvc.perform(
@@ -547,7 +547,7 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
                 "{\"projectId\":%d,\"boardId\":%d,\"name\":\"Rechner im Keller\"}"
                     .formatted(projekt, board)))
         .get(PLAINTEXT)
-        .asText();
+        .asString();
   }
 
   private ResultActions sitzung(Cookie session, MockHttpServletRequestBuilder anfrage, String rumpf)

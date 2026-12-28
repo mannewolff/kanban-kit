@@ -6,8 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -16,10 +14,12 @@ import org.mwolff.manban.AbstractIntegrationTest;
 import org.mwolff.manban.TestAnmeldung;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Ein Nachtlauf, der nicht angelaufen ist, über den ganzen Weg (Issue #1500, Plan #1498, fachlich
@@ -84,8 +84,8 @@ class NachtlaufNichtAngelaufenIngestIT extends AbstractIntegrationTest {
     melde(aufbau, abgebrochen("REPORTED", OHNE_PAKET));
 
     JsonNode lauf = ersterLauf(aufbau);
-    assertThat(lauf.get("outcome").get("verdict").asText()).isEqualTo("NOT_STARTED");
-    assertThat(lauf.get("outcome").get("abortReason").asText()).isEqualTo(GRUND);
+    assertThat(lauf.get("outcome").get("verdict").asString()).isEqualTo("NOT_STARTED");
+    assertThat(lauf.get("outcome").get("abortReason").asString()).isEqualTo(GRUND);
     assertThat(lauf.has("abortKind"))
         .as("die Art wirkt nur über den Ausgang, die Sicht führt sie nicht (E10)")
         .isFalse();
@@ -93,7 +93,7 @@ class NachtlaufNichtAngelaufenIngestIT extends AbstractIntegrationTest {
     JsonNode leitstand = leitstand(aufbau);
     assertThat(leitstand.get("stoerungen")).as("keine Störung (AK 3)").isEmpty();
     assertThat(leitstand.get("durchgefuehrte")).hasSize(1);
-    assertThat(leitstand.get("durchgefuehrte").get(0).get("outcome").get("verdict").asText())
+    assertThat(leitstand.get("durchgefuehrte").get(0).get("outcome").get("verdict").asString())
         .isEqualTo("NOT_STARTED");
   }
 
@@ -128,10 +128,10 @@ class NachtlaufNichtAngelaufenIngestIT extends AbstractIntegrationTest {
   }
 
   private void assertGescheitertUndGestoert(Aufbau aufbau) throws Exception {
-    assertThat(ersterLauf(aufbau).get("outcome").get("verdict").asText()).isEqualTo("FAILED");
+    assertThat(ersterLauf(aufbau).get("outcome").get("verdict").asString()).isEqualTo("FAILED");
     JsonNode stoerungen = leitstand(aufbau).get("stoerungen");
     assertThat(stoerungen).hasSize(1);
-    assertThat(stoerungen.get(0).get("outcome").get("verdict").asText()).isEqualTo("FAILED");
+    assertThat(stoerungen.get(0).get("outcome").get("verdict").asString()).isEqualTo("FAILED");
   }
 
   private void melde(Aufbau aufbau, String rumpf) throws Exception {
@@ -190,7 +190,7 @@ class NachtlaufNichtAngelaufenIngestIT extends AbstractIntegrationTest {
                 .andReturn()
                 .getResponse()
                 .getContentAsString());
-    return new Aufbau(session, projectId, angelegt.get("plaintext").asText());
+    return new Aufbau(session, projectId, angelegt.get("plaintext").asString());
   }
 
   private long createProject(Cookie admin, String name, String ownerEmail) throws Exception {

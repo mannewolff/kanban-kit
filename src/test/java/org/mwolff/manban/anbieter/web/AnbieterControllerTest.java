@@ -6,7 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.SerializationFeature;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -18,8 +17,7 @@ import org.mwolff.manban.anbieter.application.AnbieterLageService.BoardLage;
 import org.mwolff.manban.anbieter.application.WartetAufDichService;
 import org.mwolff.manban.anbieter.application.WartetAufDichService.Grund;
 import org.mwolff.manban.anbieter.application.WartetAufDichService.WartendeKarte;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.mwolff.manban.common.web.JsonUmwandler;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
@@ -41,11 +39,7 @@ class AnbieterControllerTest {
   void setUp() {
     wartetAufDich = mock(WartetAufDichService.class);
     lage = mock(AnbieterLageService.class);
-    MappingJackson2HttpMessageConverter jackson =
-        new MappingJackson2HttpMessageConverter(
-            Jackson2ObjectMapperBuilder.json()
-                .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-                .build());
+    var jackson = JsonUmwandler.mitIsoDaten();
     mvc =
         MockMvcBuilders.standaloneSetup(new AnbieterController(wartetAufDich, lage))
             .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())

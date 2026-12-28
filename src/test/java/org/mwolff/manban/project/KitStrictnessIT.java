@@ -5,8 +5,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -15,9 +13,11 @@ import org.mwolff.manban.TestAnmeldung;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.mwolff.manban.project.application.KitReviewVorReadyReader;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Die Strenge-Stufe des Kits am Projekt (Issue #2014): Ein board-gebundenes Token meldet sie im
@@ -128,7 +128,7 @@ class KitStrictnessIT extends AbstractIntegrationTest {
       if (projekt.get("id").asLong() == projectId) {
         JsonNode wert = projekt.get("strictness");
         assertThat(wert).as("strictness steht in der Antwort, auch als null").isNotNull();
-        return wert.isNull() ? null : wert.asText();
+        return wert.isNull() ? null : wert.asString();
       }
     }
     throw new AssertionError("Projekt " + projectId + " fehlt in der Liste");
@@ -148,7 +148,7 @@ class KitStrictnessIT extends AbstractIntegrationTest {
                 .getResponse()
                 .getContentAsString())
         .get("plaintext")
-        .asText();
+        .asString();
   }
 
   private long createProject(Cookie admin, String name, String ownerEmail) throws Exception {

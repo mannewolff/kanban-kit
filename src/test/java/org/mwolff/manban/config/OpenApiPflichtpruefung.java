@@ -1,7 +1,5 @@
 package org.mwolff.manban.config;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
 import io.swagger.v3.core.util.Json31;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
@@ -21,6 +19,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Prüfroutinen der API-Beschreibung für {@link OpenApiIT}, Teil (b) und (c) (Issue #1409): Jeder
@@ -48,9 +47,12 @@ final class OpenApiPflichtpruefung {
 
   private OpenApiPflichtpruefung() {}
 
-  /** Die Spezifikation als Modell; OpenAPI 3.1, wie springdoc sie schreibt. */
-  static OpenAPI modell(JsonNode spezifikation) throws JsonProcessingException {
-    return Json31.mapper().treeToValue(spezifikation, OpenAPI.class);
+  /**
+   * Die Spezifikation als Modell; OpenAPI 3.1, wie springdoc sie schreibt. Der Weg führt über den
+   * Text, weil Swagger mit Jackson 3 liest und die Tests noch mit Jackson 2 (Issue #2498).
+   */
+  static OpenAPI modell(JsonNode spezifikation) {
+    return Json31.mapper().readValue(spezifikation.toString(), OpenAPI.class);
   }
 
   /** Die Handler der laufenden Anwendung, wie sie Spring MVC für Controller-Methoden führt. */

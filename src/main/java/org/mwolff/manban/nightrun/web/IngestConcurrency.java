@@ -1,8 +1,8 @@
 package org.mwolff.manban.nightrun.web;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import org.jspecify.annotations.Nullable;
 import org.mwolff.manban.nightrun.domain.NightRunConcurrency;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Deutung der drei gemeldeten Angaben zur gleichzeitigen Umsetzung (Issue #1877, Plan #1876 E1–E4,

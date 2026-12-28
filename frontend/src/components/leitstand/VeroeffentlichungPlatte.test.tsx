@@ -313,8 +313,15 @@ describe('VeroeffentlichungPlatte — dauerhafte Zustimmung (Issue #2485, Plan #
     platte([], { zustimmung: baustein })
     const region = screen.getByRole('region', { name: 'Veröffentlichung' })
     expect(within(region).getByText('Baustein der Zustimmung')).toBeInTheDocument()
-    expect(within(region).queryByRole('listitem')).not.toBeInTheDocument()
+    // Auch keine leere Liste: Eine Vorlesehilfe sagte sie sonst an.
+    expect(within(region).queryByRole('list')).not.toBeInTheDocument()
     expect(within(region).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('lässt ohne Zustimmung keinen leeren Behälter unter den Einträgen stehen', () => {
+    platte([auftrag()])
+    // eslint-disable-next-line testing-library/no-node-access -- ein leerer Behälter hat weder Rolle noch Text
+    expect(screen.getByRole('region').lastElementChild).toBe(screen.getByRole('list'))
   })
 
   it('stellt die Zustimmung unter die Einträge', () => {

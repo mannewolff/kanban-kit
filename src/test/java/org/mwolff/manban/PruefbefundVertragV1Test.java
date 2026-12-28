@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mwolff.manban.PruefbefundVertragMaterial.START_PROTOKOLL;
 import static org.mwolff.manban.PruefbefundVertragMaterial.START_VORSCHLAG;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -16,6 +15,7 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.PruefbefundVertragMaterial.Fall;
 import org.mwolff.manban.common.TextLimits;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Hält das Vertragsmaterial für Vorschlags- und Protokollblöcke (Fassung 1) widerspruchsfrei:

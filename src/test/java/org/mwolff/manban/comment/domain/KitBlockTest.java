@@ -56,4 +56,12 @@ class KitBlockTest {
     assertThat(fund.beginn()).isEqualTo(1);
     assertThat(fund.inhalt()).isEqualTo("{}\nrest\n");
   }
+
+  /** Text hinter dem ersten Wert stört nicht, ein leerer Block ist kein Fehler (Issue #2499). */
+  @Test
+  void alsJson_liestDenErstenWert_undDuldetText() {
+    assertThat(KitBlock.alsJson("[1]\nrest\n")).map(Object::toString).contains("[1]");
+    assertThat(KitBlock.alsJson("")).isPresent();
+    assertThat(KitBlock.alsJson("[1")).isEmpty();
+  }
 }

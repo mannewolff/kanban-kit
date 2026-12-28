@@ -7,9 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -24,13 +21,16 @@ import org.mwolff.manban.project.application.ProjectMembershipRepository;
 import org.mwolff.manban.project.domain.ProjectMembership;
 import org.mwolff.manban.project.domain.ProjectRole;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Anhänge einer Karte über das board-gebundene Projekt-Token lesen, Ende zu Ende gegen Postgres und
@@ -81,8 +81,8 @@ class KanbanCompatAttachmentIT extends AbstractIntegrationTest {
     assertThat(liste).hasSize(1);
     JsonNode eintrag = liste.get(0);
     assertThat(eintrag.get("id").asLong()).isEqualTo(anhang);
-    assertThat(eintrag.get("filename").asText()).isEqualTo(ENTWURF);
-    assertThat(eintrag.get("contentType").asText()).isEqualTo("image/png");
+    assertThat(eintrag.get("filename").asString()).isEqualTo(ENTWURF);
+    assertThat(eintrag.get("contentType").asString()).isEqualTo("image/png");
     assertThat(eintrag.get("size").asLong()).isEqualTo(PNG.length);
     assertThat(eintrag.get("createdAt").isNull()).isFalse();
     assertThat(liste).isEqualTo(sessionListe);
@@ -295,7 +295,7 @@ class KanbanCompatAttachmentIT extends AbstractIntegrationTest {
 
   private static List<String> filenames(JsonNode liste) {
     List<String> namen = new ArrayList<>();
-    liste.forEach(a -> namen.add(a.get("filename").asText()));
+    liste.forEach(a -> namen.add(a.get("filename").asString()));
     return namen;
   }
 
@@ -377,7 +377,7 @@ class KanbanCompatAttachmentIT extends AbstractIntegrationTest {
                 .getResponse()
                 .getContentAsString())
         .get("plaintext")
-        .asText();
+        .asString();
   }
 
   private long createProject(Cookie admin, String name, String ownerEmail) throws Exception {

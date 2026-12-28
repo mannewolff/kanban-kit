@@ -15,7 +15,7 @@ import org.mwolff.manban.accesstoken.domain.AccessTokenArt;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Verifiziert {@code V86__zugang_der_pruefung.sql} (Issue #2364, Plan #2363 E8): Die Datenbank
@@ -26,8 +26,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
  */
 class PruefZugangSchemaIT {
 
-  private static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.16");
+  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16.16");
 
   private static final String PRUEFUNG_BOARD = "ck_kanban_access_token_pruefung_board";
   private static final String PRUEFUNG_ART = "ck_kanban_access_token_art";

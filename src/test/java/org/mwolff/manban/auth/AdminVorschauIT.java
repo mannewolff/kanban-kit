@@ -8,8 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
@@ -31,14 +29,17 @@ import org.mwolff.manban.project.domain.ProjectMembership;
 import org.mwolff.manban.project.domain.ProjectRole;
 import org.mwolff.manban.ratelimit.MutableClock;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Die sieben Szenarien der „Ansicht als XY“ aus der fachlichen Quelle #1910 über die echte
@@ -86,15 +87,15 @@ class AdminVorschauIT extends AbstractIntegrationTest {
 
     JsonNode me = lies(vorschau.in(get("/api/me")));
     assertThat(me.get("userId").asLong()).isEqualTo(xy);
-    assertThat(me.get("platformRole").asText()).isEqualTo("USER");
-    assertThat(me.get("vorschau").get("kennung").asText()).isEqualTo(vorschau.kennung());
+    assertThat(me.get("platformRole").asString()).isEqualTo("USER");
+    assertThat(me.get("vorschau").get("kennung").asString()).isEqualTo(vorschau.kennung());
     assertThat(me.get("memberships")).hasSize(1);
-    assertThat(me.get("memberships").get(0).get("role").asText()).isEqualTo("VIEWER");
+    assertThat(me.get("memberships").get(0).get("role").asString()).isEqualTo("VIEWER");
 
     JsonNode projekte = lies(vorschau.in(get("/api/projects")));
     assertThat(projekte).hasSize(1);
-    assertThat(projekte.get(0).get("name").asText()).isEqualTo("Alpha");
-    assertThat(projekte.get(0).get("role").asText()).isEqualTo("VIEWER");
+    assertThat(projekte.get(0).get("name").asString()).isEqualTo("Alpha");
+    assertThat(projekte.get(0).get("role").asString()).isEqualTo("VIEWER");
     // Dieselben Boards wie für den Admin selbst, samt dem Standard-Board des neuen Projekts.
     String boards = "/api/projects/" + alpha + "/boards";
     assertThat(lies(vorschau.in(get(boards)))).isEqualTo(lies(get(boards).cookie(admin)));
@@ -181,13 +182,13 @@ class AdminVorschauIT extends AbstractIntegrationTest {
     MockHttpServletResponse naechste =
         mvc.perform(vorschau.in(get("/api/projects"))).andReturn().getResponse();
     assertThat(naechste.getStatus()).isEqualTo(409);
-    assertThat(json.readTree(naechste.getContentAsString()).get("type").asText())
+    assertThat(json.readTree(naechste.getContentAsString()).get("type").asString())
         .isEqualTo("vorschau-gewechselt");
     assertThat(geloescht(naechste, SessionCookieManager.VORSCHAU_COOKIE_NAME)).isTrue();
 
     JsonNode me =
         lies(get("/api/me").cookie(admin).header(VorschauFilter.HEADER, VorschauFilter.KEINE));
-    assertThat(me.get("email").asText()).isEqualTo(ADMIN);
+    assertThat(me.get("email").asString()).isEqualTo(ADMIN);
     assertThat(me.get("vorschau").isNull()).isTrue();
 
     Map<String, Object> eintrag = eintrag(vorschau);
@@ -228,11 +229,11 @@ class AdminVorschauIT extends AbstractIntegrationTest {
 
     JsonNode eigene = lies(get("/api/me/vorschau-protokoll").cookie(xySession));
     assertThat(eigene).hasSize(1);
-    assertThat(eigene.get(0).get("adminName").asText()).isEqualTo("Person");
+    assertThat(eigene.get(0).get("adminName").asString()).isEqualTo("Person");
     assertThat(eigene.get(0).get("adminKontoGeloescht").asBoolean()).isFalse();
     assertThat(eigene.get(0).get("gestartetAm").isNull()).isFalse();
     assertThat(eigene.get(0).get("beendetAm").isNull()).isFalse();
-    assertThat(eigene.get(0).get("endgrund").asText()).isEqualTo("BEENDET");
+    assertThat(eigene.get(0).get("endgrund").asString()).isEqualTo("BEENDET");
 
     JsonNode beimAdmin = lies(get("/api/admin/users/" + xy + "/vorschau-protokoll").cookie(admin));
     assertThat(beimAdmin).isEqualTo(eigene);
@@ -267,10 +268,10 @@ class AdminVorschauIT extends AbstractIntegrationTest {
                 .content("{\"body\":\"Aus der zweiten Anmeldung\"}"))
         .andExpect(status().isCreated());
     JsonNode me = lies(get("/api/me").cookie(zweite));
-    assertThat(me.get("email").asText()).isEqualTo(ADMIN);
+    assertThat(me.get("email").asString()).isEqualTo(ADMIN);
     assertThat(me.get("vorschau").isNull()).isTrue();
 
-    assertThat(lies(vorschau.in(get("/api/me"))).get("vorschau").get("kennung").asText())
+    assertThat(lies(vorschau.in(get("/api/me"))).get("vorschau").get("kennung").asString())
         .isEqualTo(vorschau.kennung());
   }
 
@@ -288,7 +289,7 @@ class AdminVorschauIT extends AbstractIntegrationTest {
 
     JsonNode me = lies(get("/api/me").cookie(vorschau.sitzung(), vorschau.cookie()));
     assertThat(me.get("userId").asLong()).isEqualTo(xy);
-    String kennung = me.get("vorschau").get("kennung").asText();
+    String kennung = me.get("vorschau").get("kennung").asString();
     assertThat(kennung).isEqualTo(vorschau.kennung());
 
     JsonNode projekte =
@@ -440,7 +441,7 @@ class AdminVorschauIT extends AbstractIntegrationTest {
             .getContentAsString());
   }
 
-  private JsonNode erzeugt(MockHttpServletRequestBuilder anfrage) throws Exception {
+  private JsonNode erzeugt(RequestBuilder anfrage) throws Exception {
     return json.readTree(
         mvc.perform(anfrage)
             .andExpect(status().isCreated())
@@ -516,7 +517,7 @@ class AdminVorschauIT extends AbstractIntegrationTest {
                     "{\"name\":\"Vorschau-Token\",\"projectId\":%d,\"boardId\":%d}"
                         .formatted(projectId, boardId)))
         .get("plaintext")
-        .asText();
+        .asString();
   }
 
   private long anhang(Cookie admin, long cardId, String name) throws Exception {

@@ -7,8 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -16,10 +14,12 @@ import org.mwolff.manban.AbstractIntegrationTest;
 import org.mwolff.manban.TestAnmeldung;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Standard-Labels auf allen Boards aller Projekte (Issue #1485), Ende zu Ende: aktive Boards
@@ -212,8 +212,8 @@ class StandardLabelsIT extends AbstractIntegrationTest {
                   "SELECT color FROM label WHERE board_id = ? AND name = ?",
                   String.class,
                   board,
-                  label.get("name").asText()))
-          .isEqualTo(label.get("farbe").asText());
+                  label.get("name").asString()))
+          .isEqualTo(label.get("farbe").asString());
     }
     assertThat(
             jdbc.queryForObject(

@@ -2,6 +2,16 @@ spring:
   application:
     name: manban
 
+  # Das JSON nach außen bleibt, wie es mit Jackson 2 war (Issue #2499): Oberfläche, tbx und das Kit
+  # lesen es. `use-jackson2-defaults` stellt Datumswerte, Feldreihenfolge und das Lesen von Anfragen
+  # zurück, nicht aber die Schreibweise von Emojis in der Ausgabe; sie steht darum einzeln.
+  # JsonFormatIT hält beides fest.
+  jackson:
+    use-jackson2-defaults: true
+    json:
+      write:
+        combine-unicode-surrogates-in-utf8: false
+
   # Server-Meldungen in der Sprache der Anfrage (Issue #1640, Plan #1638 A5). Ohne Rückfall auf die
   # Locale des Systems: Ein fehlender englischer Text fiele sonst still auf die Sprache des Hosts.
   messages:
@@ -76,7 +86,13 @@ springdoc:
 
 server:
   port: 8080
-  forward-headers-strategy: framework  # hinter Caddy (Reverse-Proxy) korrekte Scheme/Host-Auflösung
+  # Hinter Caddy (Reverse-Proxy) korrekte Scheme/Host-Auflösung. Löst seit Spring Boot 4.2
+  # server.forward-headers-strategy ab; beide zugleich verhindern den Start. X-Forwarded-Prefix und
+  # der Header Forwarded zählen nicht (Vorgaben von use-prefix und naming).
+  request:
+    header:
+      forwarded:
+        strategy: framework
   # Bearbeiter-Threads (Issue #998, Plan #995 E15) — Startwert, Rechnung wie beim Pool oben:
   # In der Spitze 500 Befehle der Compat-API plus 10 Sitzungen der Weboberfläche gleichzeitig. Mit
   # der Tomcat-Vorgabe von 200 warteten 310 davon ohne Thread, und die Weboberfläche stünde hinter

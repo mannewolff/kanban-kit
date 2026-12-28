@@ -10,6 +10,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.common.i18n.SprachFixture;
@@ -20,9 +22,9 @@ import org.mwolff.manban.ratelimit.application.RateLimiter;
 import org.mwolff.manban.ratelimit.web.ClientOriginResolver;
 import org.mwolff.manban.ratelimit.web.RateLimitFilter;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.autoconfigure.web.servlet.ServletWebServerFactoryAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
+import org.springframework.boot.tomcat.autoconfigure.servlet.TomcatServletWebServerAutoConfiguration;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.Ordered;
@@ -45,13 +47,19 @@ import org.springframework.web.filter.ForwardedHeaderFilter;
  * Auto-Konfiguration gar nicht geladen wäre — und der Rückzug per {@code
  * ConditionalOnMissingFilterBean} bliebe unbelegt.
  */
+// Die Adressen sind der Gegenstand der Pruefung (RFC 5737, fuer Dokumentation reserviert) —
+// dieselbe Unterdrueckung wie in ClientOriginResolverTest.
+@SuppressWarnings("PMD.AvoidUsingHardCodedIP")
 class RateLimitFilterConfigTest {
+
+  private static final String PROXY_ADRESSE = "192.0.2.1";
+  private static final String CLIENT_ADRESSE = "198.51.100.10";
 
   /** Kontext mit Boots Servlet-Auto-Konfiguration und der Weiterleitungs-Strategie der App. */
   private final WebApplicationContextRunner runner =
       new WebApplicationContextRunner()
-          .withConfiguration(AutoConfigurations.of(ServletWebServerFactoryAutoConfiguration.class))
-          .withPropertyValues("server.forward-headers-strategy=framework");
+          .withConfiguration(AutoConfigurations.of(TomcatServletWebServerAutoConfiguration.class))
+          .withPropertyValues("server.request.header.forwarded.strategy=framework");
 
   /** Derselbe Kontext plus die Composition-Root dieses Issues samt ihrer beiden Abhängigkeiten. */
   private WebApplicationContextRunner runnerWithConfig() {
@@ -104,6 +112,19 @@ class RateLimitFilterConfigTest {
     MockHttpServletResponse response = new MockHttpServletResponse();
     filter.doFilter(request, response, new MockFilterChain(new RedirectingServlet()));
     return String.valueOf(response.getRedirectedUrl());
+  }
+
+  /** Die Anfrage, wie die Anwendung sie hinter dem Weiterleitungsfilter sieht. */
+  private static HttpServletRequest requestAfter(
+      ApplicationContext context, Map<String, String> headers) throws Exception {
+    MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/ping");
+    request.setRemoteAddr(PROXY_ADRESSE);
+    headers.forEach(request::addHeader);
+    MockFilterChain chain = new MockFilterChain();
+    onlyRegistrationOf(context, ForwardedHeaderFilter.class)
+        .getFilter()
+        .doFilter(request, new MockHttpServletResponse(), chain);
+    return (HttpServletRequest) Objects.requireNonNull(chain.getRequest());
   }
 
   @Test
@@ -169,14 +190,27 @@ class RateLimitFilterConfigTest {
   }
 
   @Test
-  void relativeUmleitungenBleibenKonfigurierbar() {
+  void absoluteUmleitungenBleibenKonfigurierbar() {
     // Given / When — die Einstellung gehört Boot; wer den Filter selbst registriert, muss sie
     // weiterreichen, sonst wäre sie stillschweigend wirkungslos.
     runnerWithConfig()
-        .withPropertyValues("server.tomcat.use-relative-redirects=true")
+        .withPropertyValues("server.tomcat.servlet.use-relative-redirects=false")
         .run(
             context ->
                 // Then
+                assertThat(
+                        redirectedUrlAfter(
+                            onlyRegistrationOf(context, ForwardedHeaderFilter.class).getFilter()))
+                    .isEqualTo("https://kanban.example.org/ziel"));
+  }
+
+  @Test
+  void ohneDieEinstellungSindUmleitungenRelativ() {
+    // Given / When — der Vorgabewert von Boot seit 4.2.
+    runnerWithConfig()
+        .run(
+            context ->
+                // Then — der Browser bleibt an der Adresse, unter der er den Proxy erreicht hat.
                 assertThat(
                         redirectedUrlAfter(
                             onlyRegistrationOf(context, ForwardedHeaderFilter.class).getFilter()))
@@ -184,16 +218,64 @@ class RateLimitFilterConfigTest {
   }
 
   @Test
-  void ohneDieEinstellungBleibenUmleitungenAbsolut() {
-    // Given / When — der Vorgabewert von Boot.
+  void dieClientAdresseKommtHinterDemProxyAusDemWeiterleitungsheader() {
+    // Given / When — die Anfrage kommt vom Proxy, der die Adresse des Clients nennt.
     runnerWithConfig()
         .run(
-            context ->
-                // Then — die Umleitung trägt die Adresse, unter der der Proxy erreichbar ist.
-                assertThat(
-                        redirectedUrlAfter(
-                            onlyRegistrationOf(context, ForwardedHeaderFilter.class).getFilter()))
-                    .isEqualTo("https://kanban.example.org/ziel"));
+            context -> {
+              HttpServletRequest gesehen =
+                  requestAfter(context, Map.of("X-Forwarded-For", CLIENT_ADRESSE));
+
+              // Then
+              assertThat(gesehen.getRemoteAddr()).isEqualTo(CLIENT_ADRESSE);
+            });
+  }
+
+  /**
+   * {@code X-Forwarded-Prefix} und {@code Forwarded} schickt der mitgelieferte Caddy nicht selbst,
+   * er reicht sie nur vom Client durch. Der Filter darf sie deshalb nicht glauben.
+   */
+  @Test
+  void vomClientGesetztesPraefixUndForwardedBleibenWirkungslos() {
+    // Given / When
+    runnerWithConfig()
+        .run(
+            context -> {
+              HttpServletRequest gesehen =
+                  requestAfter(
+                      context,
+                      Map.of(
+                          "X-Forwarded-Prefix",
+                          "/fremd",
+                          "Forwarded",
+                          "host=fremd.example.org;for=" + CLIENT_ADRESSE));
+
+              // Then
+              assertThat(gesehen.getContextPath()).isEmpty();
+              assertThat(gesehen.getServerName()).isEqualTo("localhost");
+              assertThat(gesehen.getRemoteAddr()).isEqualTo(PROXY_ADRESSE);
+            });
+  }
+
+  @Test
+  void praefixUndForwardedBleibenKonfigurierbar() {
+    // Given / When — ein Betreiber, dessen Proxy genau diese Header selbst setzt.
+    runnerWithConfig()
+        .withPropertyValues(
+            "server.request.header.forwarded.use-prefix=true",
+            "server.request.header.forwarded.naming=rfc-7239")
+        .run(
+            context -> {
+              HttpServletRequest gesehen =
+                  requestAfter(
+                      context,
+                      Map.of(
+                          "X-Forwarded-Prefix", "/kanban", "Forwarded", "for=" + CLIENT_ADRESSE));
+
+              // Then
+              assertThat(gesehen.getContextPath()).isEqualTo("/kanban");
+              assertThat(gesehen.getRemoteAddr()).isEqualTo(CLIENT_ADRESSE);
+            });
   }
 
   /**

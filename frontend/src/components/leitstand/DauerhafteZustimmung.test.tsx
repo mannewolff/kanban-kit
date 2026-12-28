@@ -88,6 +88,16 @@ describe('DauerhafteZustimmung — Anzeige (Issue #2484)', () => {
     expect(screen.queryByRole('button', { name: 'Widerrufen' })).not.toBeInTheDocument()
   })
 
+  it('lässt ohne Knöpfe keinen leeren Behälter stehen, der den Abstand verdoppelt', () => {
+    zeigen(stand())
+    // eslint-disable-next-line testing-library/no-node-access -- ein leerer Behälter hat weder Rolle noch Text
+    const teile = Array.from(bereich().children)
+    expect(teile).toHaveLength(2)
+    for (const teil of teile) {
+      expect(teil).not.toBeEmptyDOMElement()
+    }
+  })
+
   it('zeigt das Zustimmen nur mit mayConsent und das Widerrufen nur mit mayRevoke', () => {
     const { unmount } = zeigen(stand({ mayConsent: true }))
     expect(screen.getByRole('button', { name: 'Zustimmen' })).toBeEnabled()
@@ -164,6 +174,37 @@ describe('DauerhafteZustimmung — Zustimmen', () => {
     expect(neuLaden).not.toHaveBeenCalled()
   })
 
+  it('sperrt beide Knöpfe und das Schließen, solange der Aufruf läuft', async () => {
+    let fertig: (s: StandingConsentState) => void = () => {}
+    geben.mockReturnValue(new Promise((erledigt) => (fertig = erledigt)))
+    zeigen(stand({ mayConsent: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Zustimmen' }))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Auf Dauer zustimmen' }))
+
+    expect(within(dialog).getByRole('button', { name: 'Auf Dauer zustimmen' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Abbrechen' })).toBeDisabled()
+    // Ein schließender Dialog blendet sofort aus und wäre damit nicht mehr sichtbar.
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(dialog).toBeVisible()
+
+    fertig(stand())
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(geben).toHaveBeenCalledTimes(1)
+  })
+
+  it('gibt die Knöpfe nach dem Zustimmen für den nächsten Dialog wieder frei', async () => {
+    zeigen(stand({ mayConsent: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Zustimmen' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Auf Dauer zustimmen' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zustimmen' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByRole('button', { name: 'Auf Dauer zustimmen' })).toBeEnabled()
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Abbrechen' })).toHaveFocus())
+  })
+
   it('lässt den Dialog bei einem Fehler offen und nennt den Fehler des Servers', async () => {
     geben.mockRejectedValue(new ApiError(403, 'Forbidden', undefined, 'Du stehst nicht auf der Liste.'))
     zeigen(stand({ mayConsent: true }))
@@ -172,6 +213,9 @@ describe('DauerhafteZustimmung — Zustimmen', () => {
 
     const dialog = screen.getByRole('dialog')
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Du stehst nicht auf der Liste.')
+    // Ein zweiter Versuch und das Abbrechen bleiben möglich.
+    expect(within(dialog).getByRole('button', { name: 'Auf Dauer zustimmen' })).toBeEnabled()
+    expect(within(dialog).getByRole('button', { name: 'Abbrechen' })).toBeEnabled()
     expect(neuLaden).not.toHaveBeenCalled()
   })
 
@@ -299,6 +343,18 @@ describe('DauerhafteZustimmung — Verlauf', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Verlauf verbergen' }))
     expect(screen.queryByRole('list', { name: 'Verlauf' })).not.toBeInTheDocument()
+  })
+
+  it('hält zwei Einträge desselben Zeitpunkts an der Person auseinander', () => {
+    const fehler = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const [erster, zweiter] = verlauf
+    zeigen(stand({ history: [erster, { ...zweiter, at: erster.at }] }))
+    fireEvent.click(screen.getByRole('button', { name: 'Verlauf zeigen (2)' }))
+
+    expect(within(screen.getByRole('list', { name: 'Verlauf' })).getAllByRole('listitem')).toHaveLength(2)
+    // Ein doppelter Schlüssel wäre ein React-Fehler in der Konsole.
+    expect(fehler).not.toHaveBeenCalledWith(expect.stringContaining('same key'), expect.anything(), expect.anything())
+    fehler.mockRestore()
   })
 
   it('zeigt ohne Verlauf keinen Knopf dafür', () => {

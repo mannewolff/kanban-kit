@@ -214,6 +214,27 @@ class VorschauFilterTest {
   }
 
   @Test
+  void cookieMitAnmeldungOhneKontonummer_wirdNieZurVorschau() throws Exception {
+    // Given: das Recht der Sitzung, aber kein Konto als Principal
+    SecurityContextHolder.getContext()
+        .setAuthentication(
+            new UsernamePasswordAuthenticationToken(
+                "anonymousUser",
+                null,
+                List.of(new SimpleGrantedAuthority(SessionAuthenticationFilter.AUTHORITY))));
+    mitVorschauCookie();
+
+    // When
+    filter.doFilter(request, response, chain);
+
+    // Then
+    assertWeitergereicht();
+    assertThat(authentication().getPrincipal()).isEqualTo("anonymousUser");
+    assertThat(setCookie()).contains(GELOESCHT);
+    verifyNoInteractions(vorschauen);
+  }
+
+  @Test
   void cookieMitSitzungEinesAnderenKontos_giltNichtUndWirdGeloescht() throws Exception {
     // Given: das Cookie gehört nicht zur Sitzung von Konto 5
     angemeldet(5L);

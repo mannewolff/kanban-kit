@@ -10,7 +10,6 @@ import static org.mockito.Mockito.when;
 import static org.mwolff.manban.fremdboard.infrastructure.GitLabTestServer.ISSUES;
 import static org.mwolff.manban.fremdboard.infrastructure.GitLabTestServer.PROJEKT;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.http.HttpClient;
@@ -24,6 +23,7 @@ import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Ein angebundener GitLab-Server darf den Speicher der Anwendung nicht erschöpfen (Issue #2196):

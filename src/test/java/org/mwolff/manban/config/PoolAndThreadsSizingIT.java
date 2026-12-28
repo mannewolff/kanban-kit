@@ -8,9 +8,9 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.AbstractIntegrationTest;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.web.ServerProperties;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.tomcat.autoconfigure.TomcatServerProperties;
 import org.springframework.core.env.Environment;
 
 /**
@@ -19,8 +19,9 @@ import org.springframework.core.env.Environment;
  *
  * <p>Die Kontext-Konfiguration ist bewusst dieselbe wie bei den übrigen {@code
  * WebEnvironment.NONE}-ITs, damit dieser Test keinen weiteren Spring-Kontext samt Verbindungspool
- * eröffnet (Issue #900). Ohne Webserver gibt es keine {@code ServerProperties}-Bean; die Threads
- * werden darum mit demselben {@link Binder} gelesen, mit dem Spring Boot sie an Tomcat bindet.
+ * eröffnet (Issue #900). Ohne Webserver gibt es keine {@code TomcatServerProperties}-Bean; die
+ * Threads werden darum mit demselben {@link Binder} gelesen, mit dem Spring Boot sie an Tomcat
+ * bindet.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class PoolAndThreadsSizingIT extends AbstractIntegrationTest {
@@ -39,8 +40,9 @@ class PoolAndThreadsSizingIT extends AbstractIntegrationTest {
 
   @Test
   void serverThreads_carryTheConfiguredStartValue_notTomcatDefault() {
-    ServerProperties server = Binder.get(environment).bind("server", ServerProperties.class).get();
+    TomcatServerProperties tomcat =
+        Binder.get(environment).bind("server.tomcat", TomcatServerProperties.class).get();
 
-    assertThat(server.getTomcat().getThreads().getMax()).isEqualTo(600);
+    assertThat(tomcat.getThreads().getMax()).isEqualTo(600);
   }
 }

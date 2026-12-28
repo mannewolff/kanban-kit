@@ -24,8 +24,6 @@ import static org.mwolff.manban.nightrun.web.NightRunIngestController.RELEASE_VE
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.NullNode;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
@@ -40,6 +38,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mwolff.manban.accesstoken.application.KanbanPrincipal;
+import org.mwolff.manban.common.web.JsonUmwandler;
 import org.mwolff.manban.nightrun.application.NightRunService;
 import org.mwolff.manban.nightrun.application.NightRunService.NewNightRun;
 import org.mwolff.manban.nightrun.application.NightRunService.NewReleasePreparation;
@@ -66,12 +65,12 @@ import org.mwolff.manban.nightrun.web.NightRunIngestController.IngestItemRequest
 import org.mwolff.manban.nightrun.web.NightRunIngestController.IngestReleasePreparationRequest;
 import org.mwolff.manban.nightrun.web.NightRunIngestController.IngestStageRequest;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.NullNode;
 
 /**
  * Die Pfade des Ingest-Endpunkts, die der Integrationstest nicht erreicht (Issue #947).
@@ -1201,8 +1200,7 @@ class NightRunIngestControllerTest {
         .thenReturn(new NightRunResult(START, true));
     MockMvc mvc =
         MockMvcBuilders.standaloneSetup(controller)
-            .setMessageConverters(
-                new MappingJackson2HttpMessageConverter(Jackson2ObjectMapperBuilder.json().build()))
+            .setMessageConverters(JsonUmwandler.standard())
             .build();
     mvc.perform(
             post("/api/kanban/night-runs")
@@ -1293,8 +1291,7 @@ class NightRunIngestControllerTest {
         .thenReturn(new NightRunResult(START, true));
     MockMvc mvc =
         MockMvcBuilders.standaloneSetup(controller)
-            .setMessageConverters(
-                new MappingJackson2HttpMessageConverter(Jackson2ObjectMapperBuilder.json().build()))
+            .setMessageConverters(JsonUmwandler.standard())
             .build();
     return mvc.perform(
             post("/api/kanban/night-runs")

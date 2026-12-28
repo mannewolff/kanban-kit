@@ -671,7 +671,15 @@
       "required" : true
     },
     "erfolg" : {
-      "201" : { }
+      "201" : {
+        "content" : {
+          "application/json" : {
+            "schema" : {
+              "$ref" : "#/components/schemas/CommentCreated"
+            }
+          }
+        }
+      }
     },
     "abgekuendigtSeit" : null
   }, {
@@ -1213,6 +1221,15 @@
         },
         "zugangArt" : {
           "type" : "string"
+        }
+      },
+      "type" : "object"
+    },
+    "CommentCreated" : {
+      "properties" : {
+        "id" : {
+          "format" : "int64",
+          "type" : "integer"
         }
       },
       "type" : "object"

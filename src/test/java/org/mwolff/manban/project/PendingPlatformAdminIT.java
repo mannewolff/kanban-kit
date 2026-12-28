@@ -4,7 +4,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.AbstractIntegrationTest;
@@ -13,9 +12,10 @@ import org.mwolff.manban.auth.application.AppUserRepository;
 import org.mwolff.manban.auth.domain.AppUser;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * End-to-End: Ein Plattform-Admin ohne Freigabe-Zeitstempel kann nicht nur anmelden (Issue #556),
@@ -116,7 +116,7 @@ class PendingPlatformAdminIT extends AbstractIntegrationTest {
                 .contentType("application/json")
                 .content(
                     "{\"name\":\"Fremdes Projekt\",\"ownerEmail\":\"%s\"}".formatted(pendingUser)))
-        .andExpect(status().isUnprocessableEntity());
+        .andExpect(status().isUnprocessableContent());
   }
 
   @Test
@@ -135,6 +135,6 @@ class PendingPlatformAdminIT extends AbstractIntegrationTest {
                 .cookie(session)
                 .contentType("application/json")
                 .content("{\"email\":\"%s\",\"role\":\"MEMBER\"}".formatted(pendingUser)))
-        .andExpect(status().isUnprocessableEntity());
+        .andExpect(status().isUnprocessableContent());
   }
 }

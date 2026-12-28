@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.SerializationFeature;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -22,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.board.application.BoardNotFoundException;
 import org.mwolff.manban.card.application.CardNotFoundException;
+import org.mwolff.manban.common.web.JsonUmwandler;
 import org.mwolff.manban.nightrun.application.VorhabenKostenService;
 import org.mwolff.manban.nightrun.application.VorhabenKostenService.AbschlussView;
 import org.mwolff.manban.nightrun.application.VorhabenKostenService.LaufendView;
@@ -33,8 +33,6 @@ import org.mwolff.manban.nightrun.domain.KostenVoraussage.Art;
 import org.mwolff.manban.nightrun.domain.KostenVoraussage.Grund;
 import org.mwolff.manban.project.application.ProjectAccessDeniedException;
 import org.mwolff.manban.project.application.ProjectNotFoundException;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
@@ -61,11 +59,7 @@ class VorhabenKostenControllerTest {
   @BeforeEach
   void setUp() {
     service = mock(VorhabenKostenService.class);
-    MappingJackson2HttpMessageConverter jackson =
-        new MappingJackson2HttpMessageConverter(
-            Jackson2ObjectMapperBuilder.json()
-                .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-                .build());
+    var jackson = JsonUmwandler.mitIsoDaten();
     mvc =
         MockMvcBuilders.standaloneSetup(
                 new VorhabenKostenController(service, Clock.fixed(JETZT, ZoneOffset.UTC)))

@@ -9,10 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.servlet.http.Cookie;
 import java.io.IOException;
 import java.io.InputStream;
@@ -34,10 +30,14 @@ import org.mwolff.manban.AbstractIntegrationTest;
 import org.mwolff.manban.TestAnmeldung;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Die API-Beschreibung unter {@code /api/openapi} (Issue #1402, Plan #1400), Teil (a): der Zugang.
@@ -175,7 +175,7 @@ class OpenApiIT extends AbstractIntegrationTest {
 
   @Test
   void mitGueltigemTokenAntwortet403() throws Exception {
-    String token = tokenAnlegen(loginAs("spec-token@example.com")).get("plaintext").asText();
+    String token = tokenAnlegen(loginAs("spec-token@example.com")).get("plaintext").asString();
 
     mvc.perform(get("/api/openapi").header("X-Kanban-Token", token))
         .andExpect(status().isForbidden());
@@ -196,7 +196,7 @@ class OpenApiIT extends AbstractIntegrationTest {
     mvc.perform(delete("/api/access-tokens/" + token.get("id").asLong()).cookie(session))
         .andExpect(status().is2xxSuccessful());
 
-    mvc.perform(get("/api/openapi").header("X-Kanban-Token", token.get("plaintext").asText()))
+    mvc.perform(get("/api/openapi").header("X-Kanban-Token", token.get("plaintext").asString()))
         .andExpect(status().isUnauthorized());
   }
 
@@ -224,24 +224,24 @@ class OpenApiIT extends AbstractIntegrationTest {
     JsonNode spec = json.readTree(body);
 
     // Version aus build-info (E8), nicht der Rückfall.
-    assertThat(spec.at("/info/version").asText())
+    assertThat(spec.at("/info/version").asString())
         .isNotBlank()
         .isNotEqualTo(OpenApiConfig.VERSION_UNBEKANNT);
     // Zugang je Pfad aus derselben Tabelle wie die Security-Regeln.
-    assertThat(spec.at("/paths/~1api~1auth~1code~1request/post/x-zugang").asText())
+    assertThat(spec.at("/paths/~1api~1auth~1code~1request/post/x-zugang").asString())
         .isEqualTo("oeffentlich");
-    assertThat(spec.at("/paths/~1api~1kanban~1items/get/x-zugang").asText())
+    assertThat(spec.at("/paths/~1api~1kanban~1items/get/x-zugang").asString())
         .isEqualTo("nur-projekt-token");
     assertThat(spec.at("/paths/~1api~1kanban~1items/get/responses/401").isMissingNode()).isFalse();
     // springdoc blendet @AuthenticationPrincipal-Parameter selbst aus (E13).
     JsonNode archivieren = spec.at("/paths/~1api~1cards~1{cardId}~1archive/post");
     assertThat(archivieren.isMissingNode()).isFalse();
-    assertThat(archivieren.at("/parameters").findValuesAsText("name")).containsExactly("cardId");
+    assertThat(archivieren.at("/parameters").findValuesAsString("name")).containsExactly("cardId");
     // Die Karten-Antwort nennt die Adresse im fremden System (Issue #2162, Plan #2152 A1).
     JsonNode adresse = spec.at("/components/schemas/CardView/properties/externUrl");
     assertThat(adresse.isMissingNode()).isFalse();
-    assertThat(adresse.at("/type").asText()).isEqualTo("string");
-    assertThat(adresse.at("/description").asText()).contains("fremden System");
+    assertThat(adresse.at("/type").asString()).isEqualTo("string");
+    assertThat(adresse.at("/description").asString()).contains("fremden System");
   }
 
   @Test
@@ -297,7 +297,7 @@ class OpenApiIT extends AbstractIntegrationTest {
     JsonNode spec = spezifikation("spec-aenderbar@example.com");
 
     assertThat(
-            spec.at("/paths/~1api~1kanban~1items~1{id}~1dependencies/put/x-stabilitaet").asText())
+            spec.at("/paths/~1api~1kanban~1items~1{id}~1dependencies/put/x-stabilitaet").asString())
         .isEqualTo("aenderbar");
     assertThat(operationen(schnappschussLesen()))
         .doesNotContain("PUT /api/kanban/items/{id}/dependencies");
@@ -312,7 +312,7 @@ class OpenApiIT extends AbstractIntegrationTest {
     for (JsonNode operation : manipuliert.get("operationen")) {
       if (GEGENPROBE_OPERATION.equals(schluessel(operation))) {
         for (JsonNode p : operation.get("parameter")) {
-          if (GEGENPROBE_PARAMETER.equals(p.path("name").asText())) {
+          if (GEGENPROBE_PARAMETER.equals(p.path("name").asString())) {
             parameter = (ObjectNode) p;
           }
         }
@@ -391,8 +391,8 @@ class OpenApiIT extends AbstractIntegrationTest {
     JsonNode altSchemas = erwartet.path("schemas");
     JsonNode neuSchemas = ist.path("schemas");
     Set<String> geaenderteSchemas = new TreeSet<>();
-    altSchemas.fieldNames().forEachRemaining(geaenderteSchemas::add);
-    neuSchemas.fieldNames().forEachRemaining(geaenderteSchemas::add);
+    altSchemas.propertyNames().forEach(geaenderteSchemas::add);
+    neuSchemas.propertyNames().forEach(geaenderteSchemas::add);
     geaenderteSchemas.removeIf(name -> altSchemas.path(name).equals(neuSchemas.path(name)));
     if (!geaenderteSchemas.isEmpty()) {
       alt.forEach((s, op) -> betroffen(s, op, altSchemas, geaenderteSchemas, abweichend));
@@ -439,7 +439,7 @@ class OpenApiIT extends AbstractIntegrationTest {
   }
 
   private static String schluessel(JsonNode operation) {
-    return operation.path("methode").asText() + " " + operation.path("pfad").asText();
+    return operation.path("methode").asString() + " " + operation.path("pfad").asString();
   }
 
   /**
@@ -459,7 +459,7 @@ class OpenApiIT extends AbstractIntegrationTest {
                         methode -> {
                           JsonNode op = methode.getValue();
                           if (METHODEN.contains(methode.getKey())
-                              && "verlaesslich".equals(op.path("x-stabilitaet").asText())) {
+                              && "verlaesslich".equals(op.path("x-stabilitaet").asString())) {
                             ObjectNode eintrag =
                                 operation(
                                     pfad.getKey(), methode.getKey().toUpperCase(Locale.ROOT), op);
@@ -487,7 +487,7 @@ class OpenApiIT extends AbstractIntegrationTest {
     ArrayNode parameter = json.createArrayNode();
     Map<String, JsonNode> sortiert = new TreeMap<>();
     op.path("parameters")
-        .forEach(p -> sortiert.put(p.path("in").asText() + ":" + p.path("name").asText(), p));
+        .forEach(p -> sortiert.put(p.path("in").asString() + ":" + p.path("name").asString(), p));
     sortiert.values().forEach(p -> parameter.add(normalisiert(p, false)));
     eintrag.set("parameter", parameter);
     eintrag.set("rumpf", normalisiert(op.path("requestBody"), false));
@@ -501,7 +501,7 @@ class OpenApiIT extends AbstractIntegrationTest {
               }
             });
     eintrag.set("erfolg", antworten);
-    Matcher abgekuendigt = ABGEKUENDIGT.matcher(op.path("description").asText());
+    Matcher abgekuendigt = ABGEKUENDIGT.matcher(op.path("description").asString());
     if (abgekuendigt.find()) {
       eintrag.put("abgekuendigtSeit", abgekuendigt.group(1));
     } else {
@@ -540,8 +540,8 @@ class OpenApiIT extends AbstractIntegrationTest {
   private static void verweise(JsonNode knoten, Set<String> namen) {
     if (knoten.isObject()) {
       JsonNode ref = knoten.path("$ref");
-      if (ref.isTextual() && ref.asText().startsWith(REF_PRAEFIX)) {
-        namen.add(ref.asText().substring(REF_PRAEFIX.length()));
+      if (ref.isString() && ref.asString().startsWith(REF_PRAEFIX)) {
+        namen.add(ref.asString().substring(REF_PRAEFIX.length()));
       }
     }
     knoten.forEach(kind -> verweise(kind, namen));
@@ -663,6 +663,6 @@ class OpenApiIT extends AbstractIntegrationTest {
   }
 
   private static String beschreibung(JsonNode paths, String pfad, String methode) {
-    return paths.path(pfad).path(methode).path("description").asText();
+    return paths.path(pfad).path(methode).path("description").asString();
   }
 }

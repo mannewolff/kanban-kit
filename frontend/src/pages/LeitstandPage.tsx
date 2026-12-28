@@ -6,13 +6,14 @@ import { useState, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 import { cardsApi, type CardByNumber } from '../api/cards'
 import { ApiError } from '../api/client'
-import { type BoardDashboardKpis, type BoardFlow, type DeliveryView } from '../api/dashboard'
+import { type BoardDashboardKpis, type BoardFlow, type CodeAnalysisView, type DeliveryView } from '../api/dashboard'
 import { type Epic } from '../api/epics'
 import { type NightRunItemView, type NightRunModels, type NightRunView } from '../api/nightRuns'
 import { type PublishOrder, type StandingConsentState } from '../api/publishOrders'
 import { CardDetailModal } from '../components/CardDetailModal'
 import { Erklaerung } from '../components/Erklaerung'
 import { AuslieferungPlatte } from '../components/leitstand/AuslieferungPlatte'
+import { CodeanalysePlatte } from '../components/leitstand/CodeanalysePlatte'
 import { DauerhafteZustimmung } from '../components/leitstand/DauerhafteZustimmung'
 import { FestgefahrenAngaben } from '../components/leitstand/FestgefahrenAngaben'
 import { GleichzeitigkeitMarken } from '../components/leitstand/GleichzeitigkeitMarken'
@@ -89,9 +90,9 @@ import {
  * `docs/entwurf-leitstand.html` (CSS Z. 390–722, 977–1017; HTML Z. 1200–1678). Er ersetzt die
  * Kennzahlen-Ansicht: Laufband des jüngsten Laufs, vier Kennzahl-Kacheln, Verbrauch mit
  * Zeitraum-Wahl und der Rumpf aus „Letzter Lauf", „Durchsatz", „Implementierungszeit"
- * und „Modelle"; darunter in voller Breite „Fluss" (Issue #1778) und
- * „Auslieferung" (Issue #1836); die Platte „Codeanalyse" (Issue #2280) entfällt vorerst (Issue #2449),
- * die Platte „Alter in Arbeit" ersatzlos (Issue #2451), die Platte „Nacharbeit" ebenso (Issue #2453),
+ * und „Modelle"; darunter in voller Breite „Fluss" (Issue #1778),
+ * „Auslieferung" (Issue #1836) und als letzte „Codeanalyse" (Issue #2280, zurück mit Issue #2502);
+ * die Platte „Alter in Arbeit" entfällt ersatzlos (Issue #2451), die Platte „Nacharbeit" ebenso (Issue #2453),
  * die Platte „Abbruchgründe" ebenso (Issue #2454).
  * Die Platte „Liegengeblieben" des Entwurfs entfällt (Manne, 2026-09-17, #983) — die Kennzahl
  * `outliers` bleibt im Backend, wird hier aber nicht mehr dargestellt.
@@ -99,7 +100,8 @@ import {
  * **Gespeist aus** Board, Kennzahlen, Vorhaben, aufbewahrten Läufen und Verbrauch; dazu die
  * Implementierungszeit je Zeitraum aus dem Abruf
  * `/dashboard/implementation-time` (Issue #1540, #1541); die Platte „Auslieferung“ aus `/dashboard/delivery` mit den
- * Daten des ganzen Projekts (Issue #1836); die Platte „Veröffentlichung“ ganz oben aus
+ * Daten des ganzen Projekts (Issue #1836); die Platte „Codeanalyse“ aus `/dashboard/code-analysis`, ebenfalls
+ * mit den Daten des ganzen Projekts (Issue #2280, #2502); die Platte „Veröffentlichung“ ganz oben aus
  * `/publish-orders` des Boards, für jedes Mitglied (Issue #2326). Die Verweildauer je Spalte gehört nicht
  * in den Leitstand (Manne, 2026-09-16).
  *
@@ -127,7 +129,7 @@ export function LeitstandPage() {
     return <Alert severity="error">{t.UNGUELTIGE_ID}</Alert>
   }
 
-  const { boardId: boardNummer, board, kpis, fluss, auslieferung, veroeffentlichung, veroeffentlichungNeuLaden, zustimmung, zustimmungNeuLaden, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe } = daten
+  const { boardId: boardNummer, board, kpis, fluss, auslieferung, codeanalyse, veroeffentlichung, veroeffentlichungNeuLaden, zustimmung, zustimmungNeuLaden, modelle, projectId, liste, juengster, laeufeVerborgen, epicListe } = daten
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -177,7 +179,7 @@ export function LeitstandPage() {
         onDetail={setDetail}
       />
 
-      <FlussBereich fluss={fluss} auslieferung={auslieferung} />
+      <FlussBereich fluss={fluss} auslieferung={auslieferung} codeanalyse={codeanalyse} />
 
       {detail && (
         <CardDetailModal card={detail.card} canEdit={false} projectId={detail.projectId} onClose={() => setDetail(null)} />
@@ -311,20 +313,24 @@ function LeitstandRumpf({
 
 /**
  * Der Abschnitt unter dem Rumpf (Issue #1778, Plan #1765 E15): „Fluss“, darunter „Auslieferung“
- * (Issue #1836, Plan #1831 E15), beide in voller Seitenbreite und wie „Durchsatz“ für alle, die das
- * Board sehen dürfen. Fällt ein Abruf aus, fehlt nur seine Platte.
+ * (Issue #1836, Plan #1831 E15) und als letzte „Codeanalyse“ (Issue #2280, Plan #2272 E15; zurück mit
+ * Issue #2502), alle in voller Seitenbreite und wie „Durchsatz“ für alle, die das Board sehen dürfen.
+ * Fällt ein Abruf aus, fehlt nur seine Platte.
  */
 function FlussBereich({
   fluss,
   auslieferung,
+  codeanalyse,
 }: Readonly<{
   fluss: Laden<BoardFlow>
   auslieferung: Laden<DeliveryView>
+  codeanalyse: Laden<CodeAnalysisView>
 }>) {
   return (
     <Box data-testid="leitstand-fluss" sx={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
       {fluss.art === 'da' && <FlussPlatte daten={fluss.wert} />}
       {auslieferung.art === 'da' && <AuslieferungPlatte daten={auslieferung.wert} />}
+      {codeanalyse.art === 'da' && <CodeanalysePlatte daten={codeanalyse.wert} />}
     </Box>
   )
 }

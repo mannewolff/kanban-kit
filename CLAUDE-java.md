@@ -9,7 +9,7 @@ Ergänzend zu [CLAUDE.md](CLAUDE.md), [CLAUDE-security.md](CLAUDE-security.md) u
 ## 1. Projektkontext
 
 - **Sprache:** Java 25 (LTS), keine Preview-Features ohne explizite Freigabe. Die Version wird durch `maven-enforcer-plugin` erzwungen (`requireJavaVersion=[25,26)`), der Build bricht auf jeder anderen JDK-Hauptversion ab. Wenn lokal eine andere JDK aktiv ist, entweder `JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home` setzen oder `maven-toolchains-plugin` über `~/.m2/toolchains.xml` konfigurieren (Beispiel im Repo: `infra/toolchains.xml.example`).
-- **Framework:** Spring Boot 3.5.
+- **Framework:** Spring Boot 4.2.
 - **Build:** Maven 3.9+. Compiler läuft mit `-Xlint:all -Werror`; jede Warnung bricht den Build. Enforcer prüft zusätzlich `dependencyConvergence` und `banDuplicatePomDependencyVersions`.
 - **Datenbank:** PostgreSQL 16 (Testcontainers in Integrationstests). Objektspeicher für Anhänge: SeaweedFS (S3-kompatibel).
 - **Schema-Migration:** Flyway (`src/main/resources/db/migration/`, `V<n>__<beschreibung>.sql`).
@@ -19,8 +19,8 @@ Ergänzend zu [CLAUDE.md](CLAUDE.md), [CLAUDE-security.md](CLAUDE-security.md) u
 
 ### 1.1 Versionsstrategie
 
-- **Ist:** Java 25 (LTS), Spring Boot 3.5.x, JUnit 5. LTS-zu-LTS-Upgrades sind der Standardpfad; Non-LTS-Versionen (z. B. Java 26) werden übersprungen.
-- **Offen (jeweils eigener Plan, kein Nebenbei-Upgrade):** Spring Boot 4.x + JUnit 6 (Major-Umstieg: neue Baseline, JSpecify-annotierte Frameworks), Virtual Threads (`spring.threads.virtual.enabled`).
+- **Ist:** Java 25 (LTS), Spring Boot 4.2.x, JUnit 6. LTS-zu-LTS-Upgrades sind der Standardpfad; Non-LTS-Versionen (z. B. Java 26) werden übersprungen.
+- **Offen (jeweils eigener Plan, kein Nebenbei-Upgrade):** Virtual Threads (`spring.threads.virtual.enabled`).
 - Abhängigkeits- und Supply-Chain-Pflege (Updates, SBOM, Vulnerability-Scan) → [CLAUDE-security.md](CLAUDE-security.md).
 
 ---
@@ -56,7 +56,7 @@ Vor dem Markieren einer Aufgabe als „fertig" ist nachzuweisen:
 
 ### 3.1 Verteilung
 
-- **Unit-Tests (≥ 80 % der Tests):** JUnit 5 + AssertJ + Mockito. Schnell, isoliert, deterministisch.
+- **Unit-Tests (≥ 80 % der Tests):** JUnit 6 + AssertJ + Mockito. Schnell, isoliert, deterministisch.
 - **Slice-Tests:** `@WebMvcTest`, `@DataJpaTest`, `@JsonTest` etc. — eingesetzt zielgerichtet, nicht inflationär.
 - **Integrationstests:** `@SpringBootTest` mit Testcontainers für echte Infrastruktur (PostgreSQL, ggf. Objektspeicher). **Niemals** H2 als Postgres-Ersatz.
 - **Architekturtests:** ArchUnit prüft Schichtentrennung, Paketregeln, Naming (siehe `ArchitectureTest`). Verstoß = Build-Fehler.
@@ -66,7 +66,7 @@ Vor dem Markieren einer Aufgabe als „fertig" ist nachzuweisen:
 
 | Zweck                | Bibliothek                                  |
 |----------------------|---------------------------------------------|
-| Test-Framework       | JUnit 5 (Jupiter)                           |
+| Test-Framework       | JUnit 6 (Jupiter)                           |
 | Assertions           | AssertJ (kein Hamcrest, kein JUnit-Assert)  |
 | Mocking              | Mockito (nur an Architekturgrenzen)         |
 | Integrationsumgebung | Testcontainers + spring-boot-testcontainers |

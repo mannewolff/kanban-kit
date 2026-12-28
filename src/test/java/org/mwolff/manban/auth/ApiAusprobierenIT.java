@@ -10,8 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.time.Duration;
 import javax.sql.DataSource;
@@ -27,14 +25,16 @@ import org.mwolff.manban.auth.web.security.ApiAusprobierFilter;
 import org.mwolff.manban.auth.web.security.SessionCookieManager;
 import org.mwolff.manban.ratelimit.MutableClock;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Ende zu Ende des Ausprobier-Kennzeichens {@value ApiAusprobierFilter#HEADER} über die echte
@@ -149,7 +149,7 @@ class ApiAusprobierenIT extends AbstractIntegrationTest {
                 post("/api/kanban/items")
                     .cookie(admin)
                     .header(KENNZEICHEN, "1")
-                    .header(TOKEN_HEADER, token.get("plaintext").asText())
+                    .header(TOKEN_HEADER, token.get("plaintext").asString())
                     .contentType("application/json")
                     .content("{\"title\":\"Ausprobiert\",\"direct\":true}"))
             .andExpect(status().isCreated())
@@ -229,7 +229,7 @@ class ApiAusprobierenIT extends AbstractIntegrationTest {
     long projectId = createProject(admin, "Vorschau-Projekt", OWNER);
     long boardId = createBoard(owner, projectId, "Board P").get("id").asLong();
     String token =
-        boundToken(owner, projectId, boardId, "Vorschau-Token").get("plaintext").asText();
+        boundToken(owner, projectId, boardId, "Vorschau-Token").get("plaintext").asString();
     VorschauStart start =
         vorschauen.starte(
             anmeldung.konto(ADMIN, PlatformRole.ADMIN).requireId(),
@@ -277,7 +277,8 @@ class ApiAusprobierenIT extends AbstractIntegrationTest {
     Cookie owner = session(OWNER, PlatformRole.USER);
     long projectId = createProject(admin, "Vorrang-Projekt", OWNER);
     long boardId = createBoard(owner, projectId, "Board V").get("id").asLong();
-    String token = boundToken(owner, projectId, boardId, "Vorrang-Token").get("plaintext").asText();
+    String token =
+        boundToken(owner, projectId, boardId, "Vorrang-Token").get("plaintext").asString();
 
     mvc.perform(get("/api/projects").header(TOKEN_HEADER, token)).andExpect(status().isForbidden());
     mvc.perform(get("/api/projects").cookie(admin).header(TOKEN_HEADER, token))

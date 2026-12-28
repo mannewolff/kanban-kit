@@ -1,7 +1,5 @@
 package org.mwolff.manban;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -16,6 +14,9 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Zugriff auf die kanonischen Testdatensätze zum Prüfbefund-Vertrag Fassung 1 (Issue #585).
@@ -53,10 +54,10 @@ final class PruefbefundVertragMaterial {
     for (JsonNode knoten : manifest().path("faelle")) {
       faelle.add(
           new Fall(
-              knoten.path("datei").asText(),
-              knoten.path("blockart").asText(),
-              knoten.hasNonNull("zieltext") ? knoten.get("zieltext").asText() : null,
-              knoten.path("erwartet").asText()));
+              knoten.path("datei").asString(),
+              knoten.path("blockart").asString(),
+              knoten.hasNonNull("zieltext") ? knoten.get("zieltext").asString() : null,
+              knoten.path("erwartet").asString()));
     }
     return faelle;
   }
@@ -64,7 +65,7 @@ final class PruefbefundVertragMaterial {
   static List<String> zieltexte() {
     List<String> zieltexte = new ArrayList<>();
     for (JsonNode knoten : manifest().path("zieltexte")) {
-      zieltexte.add(knoten.asText());
+      zieltexte.add(knoten.asString());
     }
     return zieltexte;
   }
@@ -107,7 +108,7 @@ final class PruefbefundVertragMaterial {
     }
     try {
       return MAPPER.readTree(zeilen[start + 1]);
-    } catch (IOException e) {
+    } catch (JacksonException e) {
       return null;
     }
   }
@@ -132,19 +133,19 @@ final class PruefbefundVertragMaterial {
   static List<String> kennungen(JsonNode vorschlagsblock) {
     List<String> kennungen = new ArrayList<>();
     for (JsonNode vorschlag : vorschlagsblock.path("proposals")) {
-      kennungen.add(vorschlag.path("proposalId").asText());
+      kennungen.add(vorschlag.path("proposalId").asString());
     }
     return kennungen;
   }
 
   static String lauf(JsonNode block) {
-    return block.path("runId").asText();
+    return block.path("runId").asString();
   }
 
   static List<String> protokollierteKennungen(JsonNode protokollblock) {
     List<String> kennungen = new ArrayList<>();
     for (JsonNode eintrag : protokollblock.path("entries")) {
-      kennungen.add(eintrag.path("proposalId").asText());
+      kennungen.add(eintrag.path("proposalId").asString());
     }
     return kennungen;
   }
@@ -185,10 +186,6 @@ final class PruefbefundVertragMaterial {
   }
 
   private static JsonNode manifest() {
-    try {
-      return MAPPER.readTree(lies(MANIFEST_PFAD));
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
+    return MAPPER.readTree(lies(MANIFEST_PFAD));
   }
 }

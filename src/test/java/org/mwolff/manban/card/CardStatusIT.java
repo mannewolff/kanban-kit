@@ -7,8 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.List;
@@ -21,10 +19,12 @@ import org.mwolff.manban.project.application.ProjectMembershipRepository;
 import org.mwolff.manban.project.domain.ProjectMembership;
 import org.mwolff.manban.project.domain.ProjectRole;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * End-to-End des Statuswechsels (Issue #1300, Plan #1294 E9/E10): {@code PUT
@@ -100,7 +100,7 @@ class CardStatusIT extends AbstractIntegrationTest {
 
   private static long spalte(JsonNode board, String name) {
     for (JsonNode c : board.get("columns")) {
-      if (name.equals(c.get("name").asText())) {
+      if (name.equals(c.get("name").asString())) {
         return c.get("id").asLong();
       }
     }
@@ -140,7 +140,7 @@ class CardStatusIT extends AbstractIntegrationTest {
         .andExpect(status().isNoContent());
 
     JsonNode nachher = getCard(owner, cardId);
-    assertThat(nachher.get("status").asText()).isEqualTo("IN_REVIEW");
+    assertThat(nachher.get("status").asString()).isEqualTo("IN_REVIEW");
     assertThat(nachher.get("columnId").asLong()).isEqualTo(inReview);
     assertThat(nachher.get("positionInColumn").asInt()).isEqualTo(1);
 
@@ -182,7 +182,7 @@ class CardStatusIT extends AbstractIntegrationTest {
         .andExpect(status().isNoContent());
 
     JsonNode nachher = getCard(owner, cardId);
-    assertThat(nachher.get("status").asText()).isEqualTo("IN_REVIEW");
+    assertThat(nachher.get("status").asString()).isEqualTo("IN_REVIEW");
     assertThat(nachher.get("canSetStatus").asBoolean()).isTrue();
     assertThat(nachher.get("columnId").asLong()).isEqualTo(backlog);
     assertThat(nachher.get("positionInColumn").asInt())
@@ -213,7 +213,7 @@ class CardStatusIT extends AbstractIntegrationTest {
                 .getContentAsString());
     for (JsonNode k : liste) {
       if (k.get("id").asLong() == cardId) {
-        assertThat(k.get("status").asText()).isEqualTo("DONE");
+        assertThat(k.get("status").asString()).isEqualTo("DONE");
         assertThat(k.get("canSetStatus").asBoolean()).isTrue();
       }
     }
@@ -249,7 +249,7 @@ class CardStatusIT extends AbstractIntegrationTest {
                 .content("{\"status\":\"READY\"}"))
         .andExpect(status().isBadRequest());
 
-    assertThat(getCard(owner, paket).get("status").asText()).isEqualTo("BACKLOG");
+    assertThat(getCard(owner, paket).get("status").asString()).isEqualTo("BACKLOG");
     JsonNode planSicht = getCard(owner, plan);
     assertThat(planSicht.get("status").isNull()).isTrue();
     assertThat(planSicht.get("canSetStatus").asBoolean()).isFalse();
@@ -344,7 +344,7 @@ class CardStatusIT extends AbstractIntegrationTest {
       }
     }
     assertThat(fremdImTreffer).isNotNull();
-    assertThat(fremdImTreffer.get("status").asText()).isEqualTo("BACKLOG");
+    assertThat(fremdImTreffer.get("status").asString()).isEqualTo("BACKLOG");
     assertThat(fremdImTreffer.get("canSetStatus").asBoolean()).isFalse();
 
     JsonNode perNummer =
@@ -364,6 +364,6 @@ class CardStatusIT extends AbstractIntegrationTest {
                 .contentType("application/json")
                 .content("{\"status\":\"READY\"}"))
         .andExpect(status().isForbidden());
-    assertThat(getCard(bob, fremdeId).get("status").asText()).isEqualTo("BACKLOG");
+    assertThat(getCard(bob, fremdeId).get("status").asString()).isEqualTo("BACKLOG");
   }
 }

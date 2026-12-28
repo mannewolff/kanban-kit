@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collection;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -21,6 +22,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -123,32 +125,34 @@ public class VorschauFilter extends OncePerRequestFilter {
   /** Prüft das Cookie gegen die Sitzung; ohne Sitzung gilt es nicht (E3). */
   private VorschauPruefung pruefe(VorschauCookie cookie) {
     return sitzung()
-        .map(s -> vorschauen.pruefe(cookie.kennung(), cookie.geheimnis(), (Long) s.getPrincipal()))
+        .map(s -> vorschauen.pruefe(cookie.kennung(), cookie.geheimnis(), s.adminId()))
         .orElseGet(VorschauPruefung.Unbekannt::new);
   }
 
   /** Die Anmeldung per Sitzungs-Cookie; ein Projekt-Token wird nie zur Vorschau (E3). */
-  private static Optional<Authentication> sitzung() {
-    return Optional.ofNullable(SecurityContextHolder.getContext().getAuthentication())
-        .filter(a -> a.getPrincipal() instanceof Long)
-        .filter(
-            a ->
-                a.getAuthorities().stream()
-                    .anyMatch(g -> SessionAuthenticationFilter.AUTHORITY.equals(g.getAuthority())));
+  private static Optional<Sitzung> sitzung() {
+    Authentication anmeldung = SecurityContextHolder.getContext().getAuthentication();
+    if (anmeldung != null
+        && anmeldung.getPrincipal() instanceof Long adminId
+        && anmeldung.getAuthorities().stream()
+            .anyMatch(g -> SessionAuthenticationFilter.AUTHORITY.equals(g.getAuthority()))) {
+      return Optional.of(new Sitzung(adminId, anmeldung.getAuthorities()));
+    }
+    return Optional.empty();
   }
+
+  /** Was die Vorschau aus der Anmeldung braucht: wer der Admin ist und was er darf. */
+  private record Sitzung(Long adminId, Collection<? extends GrantedAuthority> rechte) {}
 
   /** Macht XY zum Principal und legt den Admin als Kontext daneben; liefert die Kennung. */
   private static String alsZiel(AdminVorschau vorschau) {
-    Authentication sitzung = sitzung().orElseThrow();
+    Sitzung sitzung = sitzung().orElseThrow();
     var alsZiel =
         UsernamePasswordAuthenticationToken.authenticated(
-            vorschau.zielId(), null, sitzung.getAuthorities());
+            vorschau.zielId(), null, sitzung.rechte());
     alsZiel.setDetails(
         new VorschauKontext(
-            vorschau.kennung(),
-            (Long) sitzung.getPrincipal(),
-            vorschau.zielId(),
-            vorschau.laeuftAbAm()));
+            vorschau.kennung(), sitzung.adminId(), vorschau.zielId(), vorschau.laeuftAbAm()));
     SecurityContextHolder.getContext().setAuthentication(alsZiel);
     return vorschau.kennung();
   }

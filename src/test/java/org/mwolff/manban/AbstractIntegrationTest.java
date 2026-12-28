@@ -1,7 +1,5 @@
 package org.mwolff.manban;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.sql.Connection;
@@ -19,9 +17,11 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.containers.Container.ExecResult;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Gemeinsame Basis aller {@code *IT}: eine geteilte Postgres- und SeaweedFS-Instanz für die gesamte
@@ -104,8 +104,8 @@ public abstract class AbstractIntegrationTest {
   // ganze Klassen mit ERROR statt Failure. Bewusst hier und nicht als kleinerer Pool je Kontext —
   // das aenderte das Verhalten der vier Nebenlaeufigkeits-ITs, die parallele Verbindungen brauchen.
   @ServiceConnection
-  static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>("postgres:16.16")
+  static final PostgreSQLContainer POSTGRES =
+      new PostgreSQLContainer("postgres:16.16")
           .withCommand("postgres", "-c", "max_connections=200");
 
   /** S3-Identitäten des Speicher-Containers; zugleich Quelle der Zugangsdaten unten. */
@@ -196,8 +196,8 @@ public abstract class AbstractIntegrationTest {
         () ->
             "http://%s:%d"
                 .formatted(OBJEKTSPEICHER.getHost(), OBJEKTSPEICHER.getMappedPort(S3_PORT)));
-    registry.add("manban.storage.access-key", () -> ZUGANGSDATEN.get("accessKey").asText());
-    registry.add("manban.storage.secret-key", () -> ZUGANGSDATEN.get("secretKey").asText());
+    registry.add("manban.storage.access-key", () -> ZUGANGSDATEN.get("accessKey").asString());
+    registry.add("manban.storage.secret-key", () -> ZUGANGSDATEN.get("secretKey").asString());
   }
 
   /**
