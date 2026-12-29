@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,10 +20,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mwolff.manban.accesstoken.application.KanbanPrincipal;
 import org.mwolff.manban.attachment.application.AttachmentLimitExceededException;
+import org.mwolff.manban.attachment.application.AttachmentLimitsService;
+import org.mwolff.manban.attachment.application.AttachmentLimitsService.AttachmentLimits;
 import org.mwolff.manban.attachment.application.AttachmentNotFoundException;
 import org.mwolff.manban.attachment.application.AttachmentService;
 import org.mwolff.manban.attachment.application.AttachmentService.AttachmentView;
 import org.mwolff.manban.attachment.application.AttachmentService.Download;
+import org.mwolff.manban.attachment.application.AttachmentUploadUnavailableException;
 import org.mwolff.manban.card.application.CardIngestService;
 import org.mwolff.manban.card.application.CardNotFoundException;
 import org.mwolff.manban.project.application.ProjectNotFoundException;
@@ -39,6 +43,7 @@ class KanbanAnhangServiceTest {
 
   private CardIngestService ingest;
   private AttachmentService attachments;
+  private AttachmentLimitsService grenzen;
   private KanbanAnhangService service;
 
   private static KanbanPrincipal bound() {
@@ -66,7 +71,44 @@ class KanbanAnhangServiceTest {
   void setUp() {
     ingest = mock(CardIngestService.class);
     attachments = mock(AttachmentService.class);
-    service = new KanbanAnhangService(ingest, attachments);
+    grenzen = mock(AttachmentLimitsService.class);
+    service = new KanbanAnhangService(ingest, attachments, grenzen);
+  }
+
+  // --- Grenzen abfragen (Issue #2518) ----------------------------------------
+
+  @Test
+  void limitsOhneBindungWirftTokenNotBoundOhneWeitereAufrufe() {
+    assertThatThrownBy(() -> service.limits(unbound())).isInstanceOf(TokenNotBoundException.class);
+    verifyNoInteractions(ingest, attachments, grenzen);
+  }
+
+  /** Jeder gebundene Zugang bekommt die Werte, auch ohne Recht zum Hochladen. */
+  @ParameterizedTest
+  @MethodSource("alleGebundenenZugaenge")
+  void limitsNenntDieGrenzenDesProjektsFuerJedenGebundenenZugang(KanbanPrincipal zugang) {
+    AttachmentLimits erwartet = new AttachmentLimits(10_485_760L, 20);
+    when(grenzen.limits(USER, 5L)).thenReturn(erwartet);
+
+    assertThat(service.limits(zugang)).isSameAs(erwartet);
+    verifyNoInteractions(ingest, attachments);
+  }
+
+  static List<KanbanPrincipal> alleGebundenenZugaenge() {
+    List<KanbanPrincipal> zugaenge = new ArrayList<>(andereZugaenge());
+    zugaenge.add(app());
+    return zugaenge;
+  }
+
+  @Test
+  void limitsReichtDie404DerGrenzenUnveraendertDurch() {
+    when(grenzen.limits(USER, 5L))
+        .thenThrow(new ProjectNotFoundException())
+        .thenThrow(new AttachmentUploadUnavailableException());
+
+    assertThatThrownBy(() -> service.limits(bound())).isInstanceOf(ProjectNotFoundException.class);
+    assertThatThrownBy(() -> service.limits(bound()))
+        .isInstanceOf(AttachmentUploadUnavailableException.class);
   }
 
   @Test

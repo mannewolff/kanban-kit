@@ -9,6 +9,7 @@ import org.mwolff.manban.accesstoken.application.AccessTokenNotFoundException;
 import org.mwolff.manban.accesstoken.application.InvalidTokenBindingException;
 import org.mwolff.manban.attachment.application.AttachmentLimitExceededException;
 import org.mwolff.manban.attachment.application.AttachmentNotFoundException;
+import org.mwolff.manban.attachment.application.AttachmentUploadUnavailableException;
 import org.mwolff.manban.auth.application.InvalidLoginCodeException;
 import org.mwolff.manban.auth.application.UserNotApprovedException;
 import org.mwolff.manban.board.application.BoardNotFoundException;
@@ -157,5 +158,9 @@ class ModulMeldungenSpracheTest {
         .isEqualTo("Attachment not found");
     assertThat(englischesDetail(new AttachmentLimitExceededException(20)))
         .isEqualTo("At most 20 attachments per card are allowed");
+    assertThat(englischesDetail(new AttachmentUploadUnavailableException()))
+        .isEqualTo(
+            "There is no uploading of attachments for this board: it lives in an external"
+                + " system.");
   }
 }

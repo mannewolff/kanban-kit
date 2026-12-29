@@ -144,6 +144,7 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
         .as("Der Vergleich trägt nur, wenn der Zugang des Owners durchkommt: %s", owner)
         .allSatisfy((name, code) -> assertThat(code).as(name).isBetween(200, 499))
         .containsEntry("GET /api/kanban/items", 200)
+        .containsEntry("GET /api/kanban/attachments/limits", 200)
         .containsEntry("GET /api/kanban/dialog-items", 200)
         .containsEntry("POST /api/kanban/items", 201)
         .containsEntry("POST /api/kanban/items/{id}/attachments", 403)
@@ -302,6 +303,8 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
   private static List<Aufruf> aufrufe() {
     return List.of(
         new Aufruf("GET /api/kanban/access", w -> get(KANBAN + "/access")),
+        // Die Grenzen darf jeder gebundene Zugang abfragen (Issue #2518).
+        new Aufruf("GET /api/kanban/attachments/limits", w -> get(KANBAN + "/attachments/limits")),
         new Aufruf("GET /api/kanban/items", w -> get(KANBAN + "/items")),
         new Aufruf("GET /api/kanban/dialog-items", w -> get(KANBAN + "/dialog-items")),
         new Aufruf(

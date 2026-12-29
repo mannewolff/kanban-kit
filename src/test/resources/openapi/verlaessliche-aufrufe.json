@@ -52,6 +52,23 @@
     },
     "abgekuendigtSeit" : null
   }, {
+    "pfad" : "/api/kanban/attachments/limits",
+    "methode" : "GET",
+    "parameter" : [ ],
+    "rumpf" : null,
+    "erfolg" : {
+      "200" : {
+        "content" : {
+          "application/json" : {
+            "schema" : {
+              "$ref" : "#/components/schemas/AttachmentLimits"
+            }
+          }
+        }
+      }
+    },
+    "abgekuendigtSeit" : null
+  }, {
     "pfad" : "/api/kanban/deployments/latest",
     "methode" : "GET",
     "parameter" : [ ],
@@ -1106,6 +1123,19 @@
         "result" : {
           "enum" : [ "STORED" ],
           "type" : "string"
+        }
+      },
+      "type" : "object"
+    },
+    "AttachmentLimits" : {
+      "properties" : {
+        "maxBytes" : {
+          "format" : "int64",
+          "type" : "integer"
+        },
+        "maxPerCard" : {
+          "format" : "int32",
+          "type" : "integer"
         }
       },
       "type" : "object"

@@ -17,6 +17,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import java.io.IOException;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import org.mwolff.manban.attachment.application.AttachmentLimitsService.AttachmentLimits;
 import org.mwolff.manban.attachment.application.AttachmentService.AttachmentView;
 import org.mwolff.manban.attachment.application.AttachmentService.Download;
 import org.mwolff.manban.common.web.api.ApiSchemas;
@@ -41,11 +42,12 @@ import org.springframework.web.multipart.MultipartFile;
 
 /**
  * Anhänge einer Karte über das board-gebundene Projekt-Token lesen (Issue #1699, Plan #1694) und
- * mit dem Zugang der Desktop-App hochladen (Issue #2517, Plan #2513).
+ * mit dem Zugang der Desktop-App hochladen (Issue #2517, Plan #2513); die Grenzen dafür vorab
+ * abfragen (Issue #2518).
  *
- * <p>Lesen darf jedes gebundene Token, hochladen allein der Zugang der Desktop-App. Löschen gibt es
- * unter {@code /api/kanban} nicht, es bleibt dem angemeldeten Menschen an {@code
- * /api/attachments/**} vorbehalten. Alle Aufrufe sind {@code VERLAESSLICH}, weil Kit und
+ * <p>Lesen und die Grenzen abfragen darf jedes gebundene Token, hochladen allein der Zugang der
+ * Desktop-App. Löschen gibt es unter {@code /api/kanban} nicht, es bleibt dem angemeldeten Menschen
+ * an {@code /api/attachments/**} vorbehalten. Alle Aufrufe sind {@code VERLAESSLICH}, weil Kit und
  * Desktop-App darauf bauen; der Vertragsschnappschuss in {@code OpenApiIT} macht jede Änderung
  * sichtbar.
  */
@@ -171,6 +173,39 @@ class KanbanAnhangController {
       throws IOException {
     String filename = file.getOriginalFilename() == null ? "datei" : file.getOriginalFilename();
     return service.upload(principal(authentication), id, filename, file);
+  }
+
+  @Operation(
+      summary = "Grenzen für Anhänge abfragen",
+      description =
+          "Nennt die größte erlaubte Datei in Byte (maxBytes) und die Höchstzahl der Anhänge je"
+              + " Karte (maxPerCard), so wie sie beim Hochladen tatsächlich gelten. Damit kann die"
+              + " Desktop-App vor einem vergeblichen Versuch warnen. Jedes gültige board-gebundene"
+              + " Token darf fragen, ein Recht zum Hochladen braucht es nicht. Liegt das Board des"
+              + " Projekts in einem fremden System, gibt es dort kein Hochladen, und die Antwort"
+              + " ist 404 wie bei einer Tafel, die das Hochladen nicht kennt. "
+              + TOKEN_BINDUNG)
+  @ApiResponse(responseCode = "200", description = "Die geltenden Grenzen.")
+  @ApiResponse(
+      responseCode = "404",
+      description =
+          "Das Board des Projekts liegt in einem fremden System, oder der Inhaber des Zugangs ist"
+              + " kein Mitglied des Projekts mehr.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "409",
+      description = NICHT_GEBUNDEN,
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiVertrag(stabilitaet = Stabilitaet.VERLAESSLICH)
+  @GetMapping("/attachments/limits")
+  AttachmentLimits limits(@Nullable Authentication authentication) {
+    return service.limits(principal(authentication));
   }
 
   /**

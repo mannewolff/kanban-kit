@@ -78,14 +78,16 @@ class OpenApiIT extends AbstractIntegrationTest {
    * Plan #2272 V1) sowie Anlegen, Lesen, Melden und Bestätigen des Veröffentlichungsauftrags
    * (Issues #2319, #2320 und #2322, Plan #2310 V2 bis V5), das Bestätigen durch getippte Phrase
    * (Plan #2347 E14, Issue #2435), die Karten im Backlog mit Kommentaren (Issue #2460) sowie
-   * Abfragen, Geben und Widerrufen der dauerhaften Zustimmung (Issue #2483, Plan #2477 E8) und das
-   * Hochladen eines Anhangs mit dem Zugang der Desktop-App (Issue #2517, Plan #2513).
+   * Abfragen, Geben und Widerrufen der dauerhaften Zustimmung (Issue #2483, Plan #2477 E8), das
+   * Hochladen eines Anhangs mit dem Zugang der Desktop-App (Issue #2517, Plan #2513) und die
+   * Abfrage der Grenzen dafür (Issue #2518).
    */
   private static final List<String> VERLAESSLICH_ZUM_START =
       List.of(
           "DELETE /api/kanban/items/{id}/labels",
           "DELETE /api/kanban/publish-standing-consent",
           "GET /api/kanban/access",
+          "GET /api/kanban/attachments/limits",
           "GET /api/kanban/deployments/latest",
           "GET /api/kanban/dialog-items",
           "GET /api/kanban/epics",

@@ -305,6 +305,12 @@ class PruefZugangIT extends AbstractIntegrationTest {
     assertThat(lese(get("/api/cards/" + id + "/attachments").cookie(owner))).isEmpty();
   }
 
+  /** Issue #2518: Die Grenzen für Anhänge fragt der Zugang der Prüfung nicht ab. */
+  @Test
+  void grenzenAbfragenIstGesperrt() throws Exception {
+    erwarteGesperrt(get("/api/kanban/attachments/limits"));
+  }
+
   @Test
   void dieUebrigeApiIstGesperrt() throws Exception {
     long id = karteAnlegen(boardId, "Bestand");

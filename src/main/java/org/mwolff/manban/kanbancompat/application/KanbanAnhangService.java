@@ -5,7 +5,10 @@ import static org.mwolff.manban.kanbancompat.application.KanbanBindung.requireBo
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.Objects;
 import org.mwolff.manban.accesstoken.application.KanbanPrincipal;
+import org.mwolff.manban.attachment.application.AttachmentLimitsService;
+import org.mwolff.manban.attachment.application.AttachmentLimitsService.AttachmentLimits;
 import org.mwolff.manban.attachment.application.AttachmentNotFoundException;
 import org.mwolff.manban.attachment.application.AttachmentService;
 import org.mwolff.manban.attachment.application.AttachmentService.AttachmentView;
@@ -29,16 +32,22 @@ import org.springframework.stereotype.Service;
  *
  * <p>Das Hochladen prüft hier nur, was am Zugang hängt. Recht, Sicht auf Störungskarten, Sperre bei
  * fremdem Board, Höchstzahl und Dateiart prüft {@link AttachmentService#upload} wie im Browser.
+ *
+ * <p>Die Grenzen für Anhänge darf jeder gebundene Zugang abfragen, der Anhänge lesen darf (Issue
+ * #2518); ein Recht zum Hochladen braucht er dafür nicht.
  */
 @Service
 public class KanbanAnhangService {
 
   private final CardIngestService ingest;
   private final AttachmentService attachments;
+  private final AttachmentLimitsService grenzen;
 
-  public KanbanAnhangService(CardIngestService ingest, AttachmentService attachments) {
+  public KanbanAnhangService(
+      CardIngestService ingest, AttachmentService attachments, AttachmentLimitsService grenzen) {
     this.ingest = ingest;
     this.attachments = attachments;
+    this.grenzen = grenzen;
   }
 
   /** Die Anhänge einer Karte des gebundenen Boards. */
@@ -61,6 +70,17 @@ public class KanbanAnhangService {
     } catch (CardNotFoundException | ProjectNotFoundException e) {
       throw unerreichbar(e);
     }
+  }
+
+  /**
+   * Die Grenzen für Anhänge an Karten des gebundenen Boards (Issue #2518). Die Reihenfolge ist Teil
+   * des Vertrags: Bindung (409), Mitgliedschaft des Inhabers (404), fremdes Board (404 mit eigenem
+   * Text). Die Art des Zugangs zählt nicht.
+   */
+  public AttachmentLimits limits(KanbanPrincipal principal) {
+    requireBound(principal);
+    // isBound() garantiert auch das Projekt; requireNonNull macht das fuer NullAway explizit.
+    return grenzen.limits(principal.userId(), Objects.requireNonNull(principal.projectId()));
   }
 
   /**

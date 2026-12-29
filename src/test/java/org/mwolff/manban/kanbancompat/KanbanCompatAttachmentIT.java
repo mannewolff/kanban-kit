@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.AbstractIntegrationTest;
 import org.mwolff.manban.TestAnmeldung;
+import org.mwolff.manban.attachment.application.ObjectStorageProperties;
 import org.mwolff.manban.auth.application.AppUserRepository;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.mwolff.manban.project.application.ProjectMembershipRepository;
@@ -65,6 +66,7 @@ class KanbanCompatAttachmentIT extends AbstractIntegrationTest {
   @Autowired private TestAnmeldung anmeldung;
   @Autowired private ObjectMapper json;
   @Autowired private JdbcTemplate jdbc;
+  @Autowired private ObjectStorageProperties storage;
 
   @Value("${manban.storage.max-per-card}")
   private int hoechstzahl;
@@ -228,6 +230,46 @@ class KanbanCompatAttachmentIT extends AbstractIntegrationTest {
     hochladen(ungebunden, cardId, SKIZZE, 409);
 
     assertThat(anhaenge(f.owner, cardId)).isEqualTo(vorher);
+  }
+
+  // --- Grenzen vorab abfragen (Issue #2518, fachliche Quelle #2512 V4) -------
+
+  @Test
+  @DisplayName("Szenario: Grenzen vorab abfragen")
+  void grenzenVorabAbfragen() throws Exception {
+    Fixture f = fixture("gr-abfrage");
+    String bindung = "\"projectId\":%d,\"boardId\":%d}".formatted(f.projectId, f.boardId);
+    String kit = token(f.owner, "/api/access-tokens/kit", "{\"name\":\"Kit\"," + bindung);
+    String ungebunden = token(f.owner, "{\"name\":\"ungebunden\"}");
+
+    JsonNode antwort = json.readTree(grenzen(appToken(f.owner, f), 200).getContentAsString());
+
+    assertThat(antwort.get("maxBytes").asLong()).isEqualTo(10_485_760L);
+    assertThat(antwort.get("maxPerCard").asInt()).isEqualTo(storage.maxPerCard());
+    assertThat(antwort.properties()).hasSize(2);
+    for (String zugang : List.of(f.token, kit)) {
+      assertThat(json.readTree(grenzen(zugang, 200).getContentAsString())).isEqualTo(antwort);
+    }
+    grenzen(ungebunden, 409);
+  }
+
+  @Test
+  void grenzenFuerEinenInhaberOhneMitgliedschaft_ergeben404() throws Exception {
+    Fixture f = fixture("gr-mitglied");
+    String email = "gr-mitglied-member@example.com";
+    Cookie member = session(email, PlatformRole.USER);
+    long memberId = users.findByEmail(email).orElseThrow().id();
+    memberships.save(
+        new ProjectMembership(null, f.projectId, memberId, ProjectRole.MEMBER, Instant.now()));
+    String memberToken = boundToken(member, f.projectId, f.boardId);
+    grenzen(memberToken, 200);
+
+    jdbc.update(
+        "DELETE FROM project_membership WHERE project_id = ? AND user_id = ?",
+        f.projectId,
+        memberId);
+
+    grenzen(memberToken, 404);
   }
 
   @Test
@@ -460,6 +502,10 @@ class KanbanCompatAttachmentIT extends AbstractIntegrationTest {
         .andExpect(status().is(expected))
         .andReturn()
         .getResponse();
+  }
+
+  private MockHttpServletResponse grenzen(String token, int expected) throws Exception {
+    return perform(get("/api/kanban/attachments/limits").header(TOKEN_HEADER, token), expected);
   }
 
   /** Die Anhänge der Karte, wie die Sitzung im Browser sie sieht. */

@@ -322,6 +322,31 @@ class SchreibsperreIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("Szenario: Grenzen bei einem Board in einem fremden System")
+  void grenzenBeiEinemBoardInEinemFremdenSystem() throws Exception {
+    // Given: Eine Tafel, die kein Hochladen kennt, kennt auch die Abfrage nicht; ein unbekannter
+    // Pfad steht für sie. Verglichen wird nur der Status, der Text weicht bewusst ab (Plan #2513
+    // E5).
+    int ohneHochladen =
+        mvc.perform(get("/api/kanban/gibt-es-nicht").header(TOKEN_HEADER, appToken))
+            .andReturn()
+            .getResponse()
+            .getStatus();
+
+    // When / Then: für den Zugang der App wie für den gewöhnlichen
+    for (String zugang : List.of(appToken, token)) {
+      MockHttpServletResponse antwort =
+          mvc.perform(get("/api/kanban/attachments/limits").header(TOKEN_HEADER, zugang))
+              .andReturn()
+              .getResponse();
+      assertThat(antwort.getStatus()).isEqualTo(404).isEqualTo(ohneHochladen);
+      assertThat(antwort.getContentAsString(StandardCharsets.UTF_8))
+          .contains("fremden System")
+          .doesNotContain("maxBytes");
+    }
+  }
+
+  @Test
   void durchlaeufeWerdenBeiFremdemBoardWeiterAngenommen() throws Exception {
     mvc.perform(
             post("/api/kanban/night-runs")
