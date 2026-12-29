@@ -17,6 +17,17 @@ Was ein Versionssprung von Hand verlangt, steht an genau einer Stelle: [UPGRADIN
 Die Anmeldung per Einmalcode beendet einmal alle Sitzungen, löscht gespeicherte Passwörter und
 benennt Variablen der Zählbremse um — Einzelheiten dort.
 
+## [3.31.0] – 2026-12-29
+
+- chore: release (Kartenprüfung)
+- Doku: Anhänge hochladen, Größengrenze und Abfrage der Grenzen ([#2519](https://github.com/mannewolff/kanban-kit/issues/2519))
+- Grenzen für Anhänge über einen Zugang abfragen ([#2518](https://github.com/mannewolff/kanban-kit/issues/2518))
+- Anhang mit dem Zugang der Desktop-App hochladen ([#2517](https://github.com/mannewolff/kanban-kit/issues/2517))
+- Leitstand nennt den Grund, wenn ein Anhang nicht ankommt ([#2516](https://github.com/mannewolff/kanban-kit/issues/2516))
+- Anhänge bis 10 MB annehmen, zu große Dateien verständlich abweisen ([#2515](https://github.com/mannewolff/kanban-kit/issues/2515))
+- Prüfer: gpt-sol entfernt, das Modell ist mit dem ChatGPT-Konto nicht verfügbar
+- Prüfer: Opus 5.6 mit festem Prüferpaar eingetragen
+
 ## [3.30.0] – 2026-12-28
 
 - **API-Änderung:** POST /api/kanban/items/{id}/comments — geändert ([#2503](https://github.com/mannewolff/kanban-kit/issues/2503))
