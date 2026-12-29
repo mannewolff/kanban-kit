@@ -122,6 +122,7 @@
   "src/test/java/org/mwolff/manban/TextLimitsIT.java": ["src/main/java/org/mwolff/manban/common/TextLimits.java"],
   "src/test/java/org/mwolff/manban/accesstoken/AccessTokenIT.java": ["src/main/java/org/mwolff/manban/accesstoken/application/AccessTokenService.java", "src/main/java/org/mwolff/manban/accesstoken/web/AccessTokenController.java"],
   "src/test/java/org/mwolff/manban/accesstoken/BoundTokenScopeIT.java": ["src/main/java/org/mwolff/manban/accesstoken/application/AccessTokenService.java"],
+  "src/test/java/org/mwolff/manban/attachment/AnhangGroesseIT.java": ["src/main/java/org/mwolff/manban/common/web/GlobalExceptionHandler.java", "src/main/java/org/mwolff/manban/attachment/web/AttachmentController.java"],
   "src/test/java/org/mwolff/manban/attachment/AttachmentIT.java": ["src/main/java/org/mwolff/manban/attachment/application/AttachmentService.java", "src/main/java/org/mwolff/manban/attachment/web/AttachmentController.java"],
   "src/test/java/org/mwolff/manban/backup/BackupRunRetentionKindIT.java": ["src/main/java/org/mwolff/manban/backup/application/BackupStatusService.java"],
   "src/test/java/org/mwolff/manban/backup/BackupStatusIT.java": ["src/main/java/org/mwolff/manban/backup/application/BackupStatusService.java", "src/main/java/org/mwolff/manban/backup/web/AdminBackupController.java"],

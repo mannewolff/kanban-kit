@@ -58,6 +58,8 @@ class GlobalExceptionHandlerTest {
       "Die Anfrage kollidierte mit dem aktuellen Datenstand. Bitte erneut versuchen.";
   private static final String KONFLIKT_EN =
       "The request conflicted with the current state of the data. Please try again.";
+  private static final String ZU_GROSS_DE = "Die Datei ist zu groß.";
+  private static final String ZU_GROSS_EN = "The file is too large.";
 
   private GlobalExceptionHandler handler;
   private MockMvc mvc;
@@ -456,6 +458,26 @@ class GlobalExceptionHandlerTest {
         .andExpect(jsonPath("$.detail").value(INTERN_DE));
   }
 
+  // --- Datei zu groß (Issue #2515, Plan #2513 A7, E6) ----------------------------------------
+
+  @Test
+  void dateiZuGrossErgibt413MitTextInDerSpracheDerAnfrage() throws Exception {
+    // Deutsch (Vorgabe)
+    mvc.perform(get("/probe/zu-gross"))
+        .andExpect(status().isContentTooLarge())
+        .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.status").value(413))
+        .andExpect(jsonPath("$.type").value("about:blank"))
+        .andExpect(jsonPath("$.detail").value(ZU_GROSS_DE));
+
+    // Englisch
+    eingestellt(Sprache.EN);
+    mvc.perform(get("/probe/zu-gross"))
+        .andExpect(status().isContentTooLarge())
+        .andExpect(jsonPath("$.type").value("about:blank"))
+        .andExpect(jsonPath("$.detail").value(ZU_GROSS_EN));
+  }
+
   // --- Test-Fixtures ---------------------------------------------------------------------------
 
   /** Übersetzbare Domänenexception mit Statuscode, deutsch wie {@code messages_de}. */
@@ -532,6 +554,12 @@ class GlobalExceptionHandlerTest {
     @GetMapping("/probe/fremdes-board")
     String fremdesBoard() {
       throw new org.mwolff.manban.project.application.FremdesBoardException();
+    }
+
+    @GetMapping("/probe/zu-gross")
+    String zuGross() {
+      // Wie Spring sie beim Lesen einer zu großen Anfrage wirft: ohne bekannte Grenze (-1).
+      throw new org.springframework.web.multipart.MaxUploadSizeExceededException(-1);
     }
 
     @GetMapping("/probe/unexpected")

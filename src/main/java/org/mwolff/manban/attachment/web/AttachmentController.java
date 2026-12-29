@@ -61,9 +61,10 @@ class AttachmentController {
       summary = "Anhang hochladen",
       description =
           "Lädt eine Datei als multipart/form-data im Feld file hoch und hängt sie an die Karte."
-              + " Der Dateiname kommt aus dem Feld; fehlt er, heißt die Datei datei. Die Größe"
-              + " einer Datei begrenzt der Server (Spring-Einstellung"
-              + " spring.servlet.multipart.max-file-size).")
+              + " Der Dateiname kommt aus dem Feld; fehlt er, heißt die Datei datei. Je Datei"
+              + " gelten höchstens 10 MB (10.485.760 Byte, Spring-Einstellung"
+              + " spring.servlet.multipart.max-file-size); eine größere weist der Server mit 413"
+              + " ab.")
   @ApiResponse(responseCode = "201", description = "Die Metadaten des angelegten Anhangs.")
   @ApiResponse(
       responseCode = "400",
@@ -95,7 +96,7 @@ class AttachmentController {
               schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
   @ApiResponse(
       responseCode = "413",
-      description = "Die Datei überschreitet die Größengrenze des Servers.",
+      description = "Die Datei ist größer als 10 MB (10.485.760 Byte).",
       content =
           @Content(
               mediaType = ApiSchemas.PROBLEM_JSON,
