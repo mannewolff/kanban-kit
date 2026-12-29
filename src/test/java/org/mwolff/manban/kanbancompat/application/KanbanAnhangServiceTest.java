@@ -9,11 +9,16 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mwolff.manban.accesstoken.application.KanbanPrincipal;
+import org.mwolff.manban.attachment.application.AttachmentLimitExceededException;
 import org.mwolff.manban.attachment.application.AttachmentNotFoundException;
 import org.mwolff.manban.attachment.application.AttachmentService;
 import org.mwolff.manban.attachment.application.AttachmentService.AttachmentView;
@@ -21,14 +26,16 @@ import org.mwolff.manban.attachment.application.AttachmentService.Download;
 import org.mwolff.manban.card.application.CardIngestService;
 import org.mwolff.manban.card.application.CardNotFoundException;
 import org.mwolff.manban.project.application.ProjectNotFoundException;
+import org.springframework.core.io.InputStreamSource;
 
-/** Unit-Tests des lesenden Anhangzugangs der Kanban-Strecke (Plan #1694). */
+/** Unit-Tests des Anhangzugangs der Kanban-Strecke (Pläne #1694 und #2513). */
 class KanbanAnhangServiceTest {
 
   private static final long BOARD = 10L;
   private static final long USER = 1L;
   private static final long CARD = 812L;
   private static final long ANHANG = 91L;
+  private static final String DATEI = "skizze.png";
 
   private CardIngestService ingest;
   private AttachmentService attachments;
@@ -40,6 +47,19 @@ class KanbanAnhangServiceTest {
 
   private static KanbanPrincipal unbound() {
     return new KanbanPrincipal(USER, 2L, null, null, "Token");
+  }
+
+  /** Der gebundene Zugang der Desktop-App. */
+  private static KanbanPrincipal app() {
+    return new KanbanPrincipal(USER, 2L, 5L, BOARD, "App", true);
+  }
+
+  /** Jede andere Art: der gewöhnliche Zugang, der des Kits und der der Prüfung. */
+  static List<KanbanPrincipal> andereZugaenge() {
+    return List.of(
+        bound(),
+        new KanbanPrincipal(USER, 2L, 5L, BOARD, "Kit", false, true),
+        new KanbanPrincipal(USER, 2L, 5L, BOARD, "Prüfung", false, false, true));
   }
 
   @BeforeEach
@@ -136,5 +156,82 @@ class KanbanAnhangServiceTest {
     when(attachments.downloadOnCard(USER, CARD, ANHANG)).thenThrow(unbekannt);
 
     assertThatThrownBy(() -> service.download(bound(), CARD, ANHANG)).isSameAs(unbekannt);
+  }
+
+  // --- Hochladen (Issue #2517, Plan #2513 A1 bis A3) -------------------------------------------
+
+  @Test
+  void uploadGibtDenInhaltMitDenRechtenDesInhabersWeiter() throws IOException {
+    byte[] inhalt = {1, 2, 3};
+    AttachmentView erwartet =
+        new AttachmentView(
+            ANHANG, CARD, DATEI, "image/png", 3L, Instant.parse("2026-12-29T08:00:00Z"));
+    when(attachments.upload(USER, CARD, DATEI, inhalt)).thenReturn(erwartet);
+
+    assertThat(service.upload(app(), CARD, DATEI, () -> new ByteArrayInputStream(inhalt)))
+        .isSameAs(erwartet);
+    verify(ingest).requireReadableOnBoard(USER, CARD, BOARD);
+  }
+
+  /** Die Bindung kommt vor der Zugangsart: Auch der Zugang der App endet ungebunden mit 409. */
+  @Test
+  void uploadOhneBindungLiestDenInhaltNicht() {
+    InputStreamSource inhalt = mock(InputStreamSource.class);
+    KanbanPrincipal appOhneBindung = new KanbanPrincipal(USER, 2L, null, null, "App", true);
+
+    for (KanbanPrincipal ungebunden : List.of(unbound(), appOhneBindung)) {
+      assertThatThrownBy(() -> service.upload(ungebunden, CARD, DATEI, inhalt))
+          .isInstanceOf(TokenNotBoundException.class);
+    }
+    verifyNoInteractions(ingest, attachments, inhalt);
+  }
+
+  /** Die Zugangsart kommt vor der Karte: Ein anderer Zugang erfährt nichts über Karten. */
+  @ParameterizedTest
+  @MethodSource("andereZugaenge")
+  void uploadMitAnderemZugangLiestWederKarteNochInhalt(KanbanPrincipal zugang) {
+    InputStreamSource inhalt = mock(InputStreamSource.class);
+
+    assertThatThrownBy(() -> service.upload(zugang, CARD, DATEI, inhalt))
+        .isInstanceOf(AnhangNurMitAppZugangException.class);
+    verifyNoInteractions(ingest, attachments, inhalt);
+  }
+
+  @Test
+  void uploadAnUnerreichbareKarteMeldetDieKarteUndLiestDenInhaltNicht() {
+    InputStreamSource inhalt = mock(InputStreamSource.class);
+    CardNotFoundException unbekannt = new CardNotFoundException();
+    doThrow(unbekannt).when(ingest).requireReadableOnBoard(USER, CARD, BOARD);
+
+    assertThatThrownBy(() -> service.upload(app(), CARD, DATEI, inhalt)).isSameAs(unbekannt);
+    verifyNoInteractions(attachments, inhalt);
+  }
+
+  @Test
+  void uploadReichtEineAusnahmeDesDienstesUnveraendertDurch() {
+    byte[] inhalt = {1};
+    AttachmentLimitExceededException voll = new AttachmentLimitExceededException(20);
+    when(attachments.upload(USER, CARD, DATEI, inhalt)).thenThrow(voll);
+
+    assertThatThrownBy(
+            () -> service.upload(app(), CARD, DATEI, () -> new ByteArrayInputStream(inhalt)))
+        .isSameAs(voll);
+  }
+
+  @Test
+  void uploadSchliesstDenGelesenenStrom() throws IOException {
+    AtomicBoolean geschlossen = new AtomicBoolean();
+    InputStreamSource inhalt =
+        () ->
+            new ByteArrayInputStream(new byte[] {1}) {
+              @Override
+              public void close() {
+                geschlossen.set(true);
+              }
+            };
+
+    service.upload(app(), CARD, DATEI, inhalt);
+
+    assertThat(geschlossen).isTrue();
   }
 }

@@ -28,9 +28,8 @@ import tools.jackson.databind.ObjectMapper;
  * die Grenze nicht durch — sie greift erst, wenn Tomcat die multipart-Anfrage liest —, darum läuft
  * dieser Test mit {@code RANDOM_PORT} und echtem HTTP.
  *
- * <p>Die Prüfungen sind nach dem Weg des Hochladens aufgebaut ({@link Hochladen}): Ein späteres
- * Paket prüft dieselben Größen über den Weg der Desktop-App, indem es einen zweiten {@link
- * Hochladen} übergibt.
+ * <p>Die Prüfungen sind nach dem Weg des Hochladens aufgebaut ({@link Hochladen}): Dieselben Größen
+ * gelten im Browser und mit dem Zugang der Desktop-App (Issue #2517).
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 // Kleiner Pool: Der zusätzliche Kontext soll das Verbindungsbudget der geteilten Testdatenbank
@@ -61,6 +60,7 @@ class AnhangGroesseIT extends AbstractIntegrationTest {
       HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
   private String sitzung;
+  private String appZugang;
   private long cardId;
 
   @BeforeEach
@@ -75,6 +75,13 @@ class AnhangGroesseIT extends AbstractIntegrationTest {
             .asLong();
     JsonNode board = post(sitzung, "/api/projects/" + projectId + "/boards", "{\"name\":\"B\"}");
     long columnId = board.get("columns").get(0).get("id").asLong();
+    appZugang =
+        post(
+                sitzung,
+                "/api/access-tokens/app",
+                "{\"projectId\":%d,\"boardId\":%d}".formatted(projectId, board.get("id").asLong()))
+            .get("plaintext")
+            .asString();
     cardId =
         post(
                 sitzung,
@@ -100,6 +107,19 @@ class AnhangGroesseIT extends AbstractIntegrationTest {
   @DisplayName("Datei mit 20 MB (Browser): 413 statt getrennter Verbindung")
   void datei20MbImBrowser() throws Exception {
     zuGrossOhneNeuenAnhang(this::imBrowser, 2 * GRENZE);
+  }
+
+  @Test
+  @DisplayName("Szenario: Datei mit genau 10 MB (Zugang der Desktop-App)")
+  void dateiMitGenau10MbMitDerApp() throws Exception {
+    genau10MbHaengtAnDerKarte(this::mitDerApp);
+  }
+
+  @Test
+  @DisplayName("Szenario: Datei über 10 MB (Zugang der Desktop-App)")
+  void dateiUeber10MbMitDerApp() throws Exception {
+    zuGrossOhneNeuenAnhang(this::mitDerApp, GRENZE + 1);
+    zuGrossOhneNeuenAnhang(this::mitDerApp, 2 * GRENZE);
   }
 
   // --- Prüfungen je Weg ------------------------------------------------------------------------
@@ -129,10 +149,21 @@ class AnhangGroesseIT extends AbstractIntegrationTest {
 
   /** Der Weg des Browsers: multipart-Anfrage mit Sitzungs-Cookie. */
   private HttpResponse<String> imBrowser(long karte, byte[] inhalt) throws Exception {
+    return senden("/api/cards/" + karte + "/attachments", "Cookie", sitzung, inhalt);
+  }
+
+  /** Der Weg der Desktop-App: multipart-Anfrage mit ihrem Zugang an die Kanban-Strecke. */
+  private HttpResponse<String> mitDerApp(long karte, byte[] inhalt) throws Exception {
+    return senden(
+        "/api/kanban/items/" + karte + "/attachments", "X-Kanban-Token", appZugang, inhalt);
+  }
+
+  private HttpResponse<String> senden(String pfad, String kopf, String wert, byte[] inhalt)
+      throws Exception {
     String grenze = "----grenze" + UUID.randomUUID();
     HttpRequest anfrage =
-        HttpRequest.newBuilder(uri("/api/cards/" + karte + "/attachments"))
-            .header("Cookie", sitzung)
+        HttpRequest.newBuilder(uri(pfad))
+            .header(kopf, wert)
             .header("Content-Type", "multipart/form-data; boundary=" + grenze)
             .POST(HttpRequest.BodyPublishers.ofByteArray(multipart(grenze, inhalt)))
             .build();

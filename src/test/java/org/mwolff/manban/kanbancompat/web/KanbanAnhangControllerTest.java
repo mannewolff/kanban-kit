@@ -1,9 +1,13 @@
 package org.mwolff.manban.kanbancompat.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -14,21 +18,25 @@ import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mwolff.manban.accesstoken.application.KanbanPrincipal;
 import org.mwolff.manban.attachment.application.AttachmentNotFoundException;
 import org.mwolff.manban.attachment.application.AttachmentService.AttachmentView;
 import org.mwolff.manban.attachment.application.AttachmentService.Download;
 import org.mwolff.manban.common.web.JsonUmwandler;
+import org.mwolff.manban.kanbancompat.application.AnhangNurMitAppZugangException;
 import org.mwolff.manban.kanbancompat.application.KanbanAnhangService;
 import org.mwolff.manban.kanbancompat.application.TokenNotBoundException;
+import org.springframework.core.io.InputStreamSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.converter.ResourceHttpMessageConverter;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
- * Tests der lesenden Anhang-Aufrufe der Kanban-Strecke (Issue #1699, Plan #1694), Dienst gemockt.
+ * Tests der Anhang-Aufrufe der Kanban-Strecke (Issues #1699 und #2517), Dienst gemockt.
  * Standalone-MockMvc nach dem Muster {@code NightRunCardControllerTest}, damit Pfad, Kopfzeilen und
  * die {@code @ResponseStatus}-Abbildung der Ausnahmen tatsächlich auslösen. Die Board-Grenze gegen
  * den vollen Kontext belegt der Integrationstest des Folgepakets.
@@ -144,5 +152,73 @@ class KanbanAnhangControllerTest {
         .andExpect(
             result ->
                 assertThat(result.getResolvedException()).hasMessage("Anhang nicht gefunden"));
+  }
+
+  // --- Hochladen (Issue #2517, Plan #2513) -----------------------------------
+
+  @Test
+  void upload_reichtDieDateiWeiterUndLiefert201MitDenMetadaten() throws Exception {
+    // Given
+    byte[] bytes = {1, 2, 3};
+    ArgumentCaptor<InputStreamSource> inhalt = ArgumentCaptor.forClass(InputStreamSource.class);
+    when(service.upload(eq(PRINCIPAL), eq(CARD), eq("skizze.png"), inhalt.capture()))
+        .thenReturn(angelegt("skizze.png"));
+
+    // When / Then
+    mvc.perform(
+            multipart(LISTE)
+                .file(new MockMultipartFile("file", "skizze.png", "image/png", bytes))
+                .principal(gebunden))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.id").value(ANHANG))
+        .andExpect(jsonPath("$.cardId").value(CARD))
+        .andExpect(jsonPath("$.filename").value("skizze.png"))
+        .andExpect(jsonPath("$.contentType").value("image/png"))
+        .andExpect(jsonPath("$.size").value(3))
+        .andExpect(jsonPath("$.createdAt").value("2026-12-29T08:15:00Z"));
+    assertThat(inhalt.getValue().getInputStream().readAllBytes()).isEqualTo(bytes);
+  }
+
+  @Test
+  void upload_ohneDateiname_nenntDieDateiWieImBrowser() throws Exception {
+    // Given
+    MockMultipartFile ohneNamen = mock(MockMultipartFile.class);
+    when(ohneNamen.getName()).thenReturn("file");
+    when(service.upload(eq(PRINCIPAL), eq(CARD), eq("datei"), any())).thenReturn(angelegt("datei"));
+
+    // When / Then
+    mvc.perform(multipart(LISTE).file(ohneNamen).principal(gebunden))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.filename").value("datei"));
+  }
+
+  @Test
+  void upload_mitAnderemFeldnamen_ergibt400() throws Exception {
+    // When / Then
+    mvc.perform(
+            multipart(LISTE)
+                .file(new MockMultipartFile("datei", "skizze.png", "image/png", new byte[] {1}))
+                .principal(gebunden))
+        .andExpect(status().isBadRequest());
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void upload_mitAnderemZugang_ergibt403() throws Exception {
+    // Given
+    when(service.upload(eq(PRINCIPAL), eq(CARD), eq("skizze.png"), any()))
+        .thenThrow(new AnhangNurMitAppZugangException());
+
+    // When / Then
+    mvc.perform(
+            multipart(LISTE)
+                .file(new MockMultipartFile("file", "skizze.png", "image/png", new byte[] {1}))
+                .principal(gebunden))
+        .andExpect(status().isForbidden());
+  }
+
+  private static AttachmentView angelegt(String name) {
+    return new AttachmentView(
+        ANHANG, CARD, name, "image/png", 3L, Instant.parse("2026-12-29T08:15:00Z"));
   }
 }

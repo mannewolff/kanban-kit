@@ -20,6 +20,7 @@ import org.mwolff.manban.card.application.InvalidDerivedFromException;
 import org.mwolff.manban.comment.application.CommentNotFoundException;
 import org.mwolff.manban.common.i18n.SprachFixture;
 import org.mwolff.manban.common.i18n.Sprache;
+import org.mwolff.manban.kanbancompat.application.AnhangNurMitAppZugangException;
 import org.mwolff.manban.kanbancompat.application.IdempotencyKeyReusedException;
 import org.mwolff.manban.kanbancompat.application.InvalidKanbanColumnException;
 import org.mwolff.manban.kanbancompat.application.TokenNotBoundException;
@@ -98,6 +99,10 @@ class ModulMeldungenSpracheTest {
         .isEqualTo("Unknown Kanban column: ANSTEHEND");
     assertThat(englischesDetail(new TokenNotBoundException()))
         .isEqualTo("Token is not bound to a board. Please use a board-bound Kanban token.");
+    assertThat(englischesDetail(new AnhangNurMitAppZugangException()))
+        .isEqualTo(
+            "This access cannot upload attachments; that is only possible after signing in with"
+                + " the browser or with the access of the desktop app.");
   }
 
   @Test

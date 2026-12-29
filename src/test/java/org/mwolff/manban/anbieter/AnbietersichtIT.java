@@ -36,6 +36,7 @@ import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Gesamttest „Reparaturen bleiben unsichtbar“ (Issue #2214, Plan #2206 E2, E19, Fachplan #2202
@@ -227,6 +228,42 @@ class AnbietersichtIT extends AbstractIntegrationTest {
         .contains("\"boardId\":" + a.board())
         .doesNotContain(GEHEIM)
         .doesNotContain("\"cardId\":" + a.reparatur());
+  }
+
+  @Test
+  @DisplayName("Szenario: Karte einer anderen Tafel (verborgene Karte)")
+  void hochladenAnEineVerborgeneKarteEndetWieAnEinerUnbekannten() throws Exception {
+    Aufbau a = aufbau();
+
+    JsonNode verborgen = abgewiesenesHochladen(a.kundeApp(), a.reparatur());
+    JsonNode unbekannt = abgewiesenesHochladen(a.kundeApp(), 999_999_999L);
+
+    assertThat(verborgen).isEqualTo(unbekannt);
+    mvc.perform(get(KARTEN + a.reparatur() + "/attachments").cookie(a.owner()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$", hasSize(1)));
+    // Gegenprobe: An die sichtbare Karte darf derselbe Zugang hochladen.
+    mvc.perform(hochladen(a.kundeApp(), a.betroffen())).andExpect(status().isCreated());
+  }
+
+  /** Der Rumpf der Antwort 404 ohne {@code instance}: Der Pfad unterscheidet sich naturgemäß. */
+  private JsonNode abgewiesenesHochladen(String zugang, long karte) throws Exception {
+    ObjectNode rumpf =
+        (ObjectNode)
+            json.readTree(
+                mvc.perform(hochladen(zugang, karte))
+                    .andExpect(status().isNotFound())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString(StandardCharsets.UTF_8));
+    rumpf.remove("instance");
+    return rumpf;
+  }
+
+  private static RequestBuilder hochladen(String zugang, long karte) {
+    return multipart(KANBAN_ITEMS + karte + "/attachments")
+        .file(new MockMultipartFile("file", "skizze.png", "image/png", new byte[] {1}))
+        .header(TOKEN_HEADER, zugang);
   }
 
   /** Erwartet 200 und eine Antwort ohne die Marke des Verborgenen. */

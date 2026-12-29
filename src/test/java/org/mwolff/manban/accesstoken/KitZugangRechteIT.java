@@ -35,6 +35,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -106,7 +107,8 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
       String gewoehnlich) {}
 
   /** Ein Aufruf unter {@code /api/kanban/**}: Name wie in der API-Beschreibung und die Anfrage. */
-  private record Aufruf(String name, Function<Welt, MockHttpServletRequestBuilder> anfrage) {}
+  private record Aufruf(
+      String name, Function<Welt, AbstractMockHttpServletRequestBuilder<?>> anfrage) {}
 
   // --- Rechtevergleich -------------------------------------------------------
 
@@ -144,6 +146,7 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
         .containsEntry("GET /api/kanban/items", 200)
         .containsEntry("GET /api/kanban/dialog-items", 200)
         .containsEntry("POST /api/kanban/items", 201)
+        .containsEntry("POST /api/kanban/items/{id}/attachments", 403)
         .containsEntry("PUT /api/kanban/items/{id}/move", 200)
         .containsEntry("POST /api/kanban/items/{id}/comments", 201)
         .containsEntry("POST /api/kanban/night-runs", 200)
@@ -319,6 +322,11 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
         new Aufruf(
             "GET /api/kanban/items/{id}/attachments/{attachmentId}",
             w -> get(ITEMS + w.karte() + "/attachments/" + w.anhang())),
+        // Hochladen darf allein der Zugang der Desktop-App (Issue #2517): Beide Zugänge sehen
+        // dieselbe Absage. Die Datei ist dabei, sonst verglichen sie nur das fehlende Feld (400).
+        new Aufruf(
+            "POST /api/kanban/items/{id}/attachments",
+            w -> multipart(ITEMS + w.karte() + "/attachments").file(notiz())),
         new Aufruf(
             "POST /api/kanban/items",
             w -> mitRumpf(post(KANBAN + "/items"), "{\"title\":\"Neu\",\"direct\":true}")),
@@ -432,7 +440,8 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
     return anfrage.contentType(JSON).content(rumpf);
   }
 
-  private int antwortcode(MockHttpServletRequestBuilder anfrage, String zugang) throws Exception {
+  private int antwortcode(AbstractMockHttpServletRequestBuilder<?> anfrage, String zugang)
+      throws Exception {
     return mvc.perform(anfrage.header(TOKEN_HEADER, zugang)).andReturn().getResponse().getStatus();
   }
 
@@ -446,6 +455,11 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
   private static MockHttpServletRequestBuilder labelAbnehmen(
       long karte, String zugang, String name) {
     return delete(ITEMS + karte + LABELS).header(TOKEN_HEADER, zugang).param(NAME, name);
+  }
+
+  private static MockMultipartFile notiz() {
+    return new MockMultipartFile(
+        "file", "notiz.txt", "text/plain", "Inhalt".getBytes(StandardCharsets.UTF_8));
   }
 
   // --- Aufbau ----------------------------------------------------------------
@@ -479,14 +493,7 @@ class KitZugangRechteIT extends AbstractIntegrationTest {
     long anhang =
         id(
             mvc.perform(
-                    multipart("/api/cards/" + karte + "/attachments")
-                        .file(
-                            new MockMultipartFile(
-                                "file",
-                                "notiz.txt",
-                                "text/plain",
-                                "Inhalt".getBytes(StandardCharsets.UTF_8)))
-                        .cookie(owner))
+                    multipart("/api/cards/" + karte + "/attachments").file(notiz()).cookie(owner))
                 .andExpect(status().isCreated()));
     for (String label : List.of("Bug", KLAEREN, NIGHT)) {
       sitzung(
