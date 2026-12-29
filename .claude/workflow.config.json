@@ -225,12 +225,6 @@
         "model": "claude-fable-5-1"
       },
       {
-        "name": "gpt-sol",
-        "kind": "command",
-        "model": "gpt-5.6-sol",
-        "command": "codex exec --model gpt-5.6-sol -c model_reasoning_effort=\"high\""
-      },
-      {
         "name": "gpt-astra",
         "kind": "command",
         "model": "gpt-6-astra",
@@ -253,7 +247,7 @@
       ],
       "sonnet": [
         "fable",
-        "gpt-sol"
+        "gpt-astra"
       ],
       "fable": [
         "opus",
