@@ -4574,7 +4574,11 @@ describe('CardDetailModal auf Englisch', () => {
 
     const datei = new File(['x'], 'a.txt', { type: 'text/plain' })
     fireEvent.change(screen.getByLabelText('Attach file'), { target: { files: [datei] } })
-    expect(await screen.findByText('Upload failed (attachment limit may have been reached).')).toBeInTheDocument()
+    expect(
+      await screen.findByText(
+        'Upload failed: the file is too large, or the card already has the maximum number of attachments.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('meldet eine nicht auffindbare verknüpfte Karte auf Englisch', async () => {

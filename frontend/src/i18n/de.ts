@@ -740,7 +740,7 @@ export const de = {
     KOMMENTAR_ANLEGEN_FEHLER: 'Kommentar anlegen fehlgeschlagen.',
     KOMMENTAR_LOESCHEN_FEHLER: 'Kommentar löschen fehlgeschlagen.',
     KOMMENTAR_SPEICHERN_FEHLER: 'Kommentar speichern fehlgeschlagen.',
-    UPLOAD_FEHLER: 'Upload fehlgeschlagen (evtl. Anhangslimit erreicht).',
+    UPLOAD_FEHLER: 'Upload fehlgeschlagen: Die Datei ist zu groß, oder die Karte hat schon die Höchstzahl an Anhängen.',
     VORSCHAU_NACH_UPLOAD_FEHLER: 'Anhang hochgeladen, Vorschau konnte nicht geladen werden.',
     ANHANG_LOESCHEN_FEHLER: 'Anhang löschen fehlgeschlagen.',
     VORSCHAU_FEHLER: 'Vorschau konnte nicht geladen werden.',

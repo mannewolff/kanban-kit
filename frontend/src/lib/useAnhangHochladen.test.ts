@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Attachment } from '../api/attachments'
+import { ApiError } from '../api/client'
 import { useAnhangHochladen } from './useAnhangHochladen'
 
 const pdf: Attachment = { id: 8, cardId: 100, filename: 'neu.pdf', contentType: 'application/pdf', size: 100, createdAt: '' }
@@ -65,7 +66,56 @@ describe('useAnhangHochladen', () => {
     })
 
     expect(ergebnis).toBeNull()
-    expect(result.current.fehler).toBe('Upload fehlgeschlagen (evtl. Anhangslimit erreicht).')
+    expect(result.current.fehler).toBe(
+      'Upload fehlgeschlagen: Die Datei ist zu groß, oder die Karte hat schon die Höchstzahl an Anhängen.',
+    )
+  })
+
+  it('Szenario: Datei über 10 MB — nennt die Abweisung des Servers als Grund und liefert keinen Anhang', async () => {
+    const zuGross = new ApiError(413, 'Die Datei ist zu groß.', undefined, 'Die Datei ist zu groß.')
+    const api = apiMit(vi.fn().mockRejectedValue(zuGross))
+    const { result } = renderHook(() => useAnhangHochladen(api))
+    const datei = new File(['x'], 'gross.pdf', { type: 'application/pdf' })
+
+    let ergebnis: Awaited<ReturnType<typeof result.current.hochladen>> = null
+    await act(async () => {
+      ergebnis = await result.current.hochladen(100, datei)
+    })
+
+    expect(ergebnis).toBeNull()
+    expect(result.current.fehler).toBe('Die Datei ist zu groß.')
+  })
+
+  it('meldet den Grund eines gescheiterten Uploads an den Aufrufer, der ihn wissen will', async () => {
+    const voll = new ApiError(409, 'Höchstzahl erreicht.', undefined, 'Höchstzahl erreicht.')
+    const api = apiMit(vi.fn().mockRejectedValueOnce(voll).mockRejectedValueOnce(new Error('roh')))
+    const { result } = renderHook(() => useAnhangHochladen(api))
+    const beiFehler = vi.fn()
+
+    await act(async () => {
+      await result.current.hochladen(100, new File(['x'], 'a.pdf'), { beiFehler })
+    })
+    await act(async () => {
+      await result.current.hochladen(100, new File(['x'], 'b.pdf'), { beiFehler })
+    })
+
+    expect(beiFehler).toHaveBeenNthCalledWith(1, 'Höchstzahl erreicht.')
+    expect(beiFehler).toHaveBeenNthCalledWith(
+      2,
+      'Upload fehlgeschlagen: Die Datei ist zu groß, oder die Karte hat schon die Höchstzahl an Anhängen.',
+    )
+  })
+
+  it('meldet einen Grund nur bei gescheitertem Upload, nicht bei gescheiterter Vorschau', async () => {
+    const api = apiMit(vi.fn().mockResolvedValue(bild), vi.fn().mockRejectedValue(new Error('boom')))
+    const { result } = renderHook(() => useAnhangHochladen(api))
+    const beiFehler = vi.fn()
+
+    await act(async () => {
+      await result.current.hochladen(100, new File(['x'], 'foto.png'), { beiFehler })
+    })
+
+    expect(beiFehler).not.toHaveBeenCalled()
   })
 
   it('meldet eine gescheiterte Vorschau getrennt und liefert den Anhang trotzdem', async () => {
