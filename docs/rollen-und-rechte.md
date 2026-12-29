@@ -249,7 +249,10 @@ Aufrufe **409**, weil ihm das Board fehlt.
 
 Die **Anhänge** der Karten seines Boards erreicht ein board-gebundenes Token lesend — auflisten und
 herunterladen (siehe [Dogfooding](dogfooding.md#anhange-einer-karte-lesen)), ohne eigene Erlaubnis.
-Hochladen oder löschen kann es keinen Anhang. Ein unerreichbarer Anhang — an einer Karte eines
+Die Grenzen für Anhänge (größte Datei, Höchstzahl je Karte) fragt jedes board-gebundene Token ab,
+das Anhänge lesen darf (siehe [Anhang hochladen](dogfooding.md#anhang-hochladen)). Hochladen kann nur
+der [Zugang der Desktop-App](#zugang-der-desktop-app); jeder andere Zugang wird dabei mit **403**
+abgewiesen. Löschen kann kein Zugang, es bleibt der Anmeldung im Browser vorbehalten. Ein unerreichbarer Anhang — an einer Karte eines
 anderen Boards oder im Papierkorb, oder bereits gelöscht — wird mit **404** beantwortet wie einer, den
 es nicht gibt.
 
@@ -302,10 +305,15 @@ gerade zeigt. Der Klartext gehört nur in das Secret `KANBAN_KIT_TOKEN`, siehe
 
 ### Zugang der Desktop-App
 
-Der Zugang der Desktop-App ist ein board-gebundenes Token. Hält ihn ein Admin oder Owner, trägt er
-zwei zusätzliche Rechte, die beiden Ausnahmen in der Tabelle der
-[Freigabe-Labels](#freigabe-labels-des-kits); der Zugang eines Kunden trägt sie nicht. Darüber hinaus
-kann er genau das, was ein board-gebundenes Token desselben Boards kann.
+Der Zugang der Desktop-App ist ein board-gebundenes Token. Er kann alles, was ein board-gebundenes
+Token desselben Boards kann, und dazu Folgendes:
+
+- **Anhänge hochladen** — als einziger Zugang, für jeden Inhaber, auch für einen Kunden. Er lädt mit
+  den Rechten seines Inhabers hoch: Umfasst dessen Rolle `ATTACHMENT_CREATE` nicht mehr, wird er
+  abgewiesen (siehe [Anhang hochladen](dogfooding.md#anhang-hochladen)). Löschen kann auch er nicht.
+- **Zwei Rechte für Admin und Owner.** Hält ihn ein Admin oder Owner, trägt er zusätzlich die beiden
+  Ausnahmen in der Tabelle der [Freigabe-Labels](#freigabe-labels-des-kits); der Zugang eines Kunden
+  trägt sie nicht.
 
 - **Je Person und Board genau einer.** Kunde und Anbieter halten am selben Board je ihren eigenen
   Zugang. Hält die Person schon einen wirksamen Zugang, wird ein zweiter abgewiesen, und die Meldung

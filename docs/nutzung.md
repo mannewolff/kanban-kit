@@ -131,7 +131,9 @@ Das Detail zeigt:
   dort eingegeben war — einen Knopf „Zurück“ gibt es nicht mehr. Lässt sich die Karte nicht öffnen,
   erscheint der Hinweis, dass sie nicht gefunden wurde, und die aktuelle bleibt offen.
 - **Abhängigkeiten:** Verweise auf andere Kartennummern.
-- **Anhänge:** hochladen, herunterladen, löschen. **Klick auf einen Bild- oder PDF-Anhang** (auf die
+- **Anhänge:** hochladen, herunterladen, löschen. Je Datei gelten höchstens **10 MB**, je Karte
+  höchstens **20 Anhänge**; eine zu große Datei und eine volle Karte werden mit verschiedenen
+  Meldungen abgewiesen. **Klick auf einen Bild- oder PDF-Anhang** (auf die
   Miniatur oder den Dateinamen) öffnet eine **Vorschau (Lightbox)**; andere Dateitypen werden geladen.
 - **Anläufe dieser Karte:** War die Karte schon in einem [Run](#nachtlauf) oder in einer
   interaktiven Sitzung, steht hier, was ihre Anläufe gekostet haben — die **Dauer je Art des Runs**

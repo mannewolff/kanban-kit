@@ -200,9 +200,74 @@ Karten im Papierkorb nicht (siehe [API-Tokens](rollen-und-rechte.md#api-tokens))
 - **401** — das Token ist widerrufen.
 - **409** — das Token ist an kein Board gebunden.
 
-Hochladen und Löschen bleiben dem angemeldeten Menschen vorbehalten: Über das Token wird ein
-Hochladen mit **403**, ein Löschen mit **405** abgewiesen, die Anhänge bleiben unverändert. Das
-Lesen hinterlässt keinen Eintrag im Verlauf der Karte.
+Hochladen kann allein der Zugang der Desktop-App (siehe [Anhang hochladen](#anhang-hochladen));
+jedes andere Token wird beim Hochladen mit **403** abgewiesen. Löschen bleibt dem angemeldeten
+Menschen vorbehalten: Über ein Token, auch das der Desktop-App, wird es mit **405** abgewiesen, die
+Anhänge bleiben unverändert. Das Lesen hinterlässt keinen Eintrag im Verlauf der Karte.
+
+### Anhang hochladen
+
+Mit dem **Zugang der Desktop-App** lässt sich eine Datei an eine Karte des gebundenen Boards hängen
+(siehe [Zugang der Desktop-App](rollen-und-rechte.md#zugang-der-desktop-app)). Er lädt mit den
+Rechten seines Inhabers hoch: Dessen Projekt-Rolle muss `ATTACHMENT_CREATE` umfassen. Jeder andere
+Zugang wird abgewiesen, auch der des Kits und der der Prüfung.
+
+**Hochladen:** `POST /api/kanban/items/{id}/attachments` nimmt die Datei als `multipart/form-data`
+im Feld `file`. Der Dateiname kommt aus dem Feld; fehlt er, heißt die Datei `datei`:
+
+```
+curl -H "X-Kanban-Token: …" -F "file=@skizze.png" \
+  https://localhost/api/kanban/items/4711/attachments
+```
+
+```json
+{ "id": 92, "cardId": 4711, "filename": "skizze.png", "contentType": "image/png",
+  "size": 48213, "createdAt": "2026-12-29T10:05:00Z" }
+```
+
+Die Antwort nennt dieselben Felder wie die Liste. Der Anhang steht danach im Leitstand an der Karte
+wie ein im Browser hochgeladener. Jedes erfolgreiche Hochladen legt einen eigenen Anhang an, auch bei
+derselben Datei; einen Eintrag im Verlauf hinterlässt es nicht. An eine archivierte Karte lässt sich
+hochladen.
+
+**Grenzen abfragen:** `GET /api/kanban/attachments/limits` nennt vorab, was beim Hochladen gilt —
+die größte erlaubte Datei in Byte und die Höchstzahl der Anhänge je Karte:
+
+```
+curl -H "X-Kanban-Token: …" https://localhost/api/kanban/attachments/limits
+```
+
+```json
+{ "maxBytes": 10485760, "maxPerCard": 20 }
+```
+
+Fragen darf jedes board-gebundene Token, ein Recht zum Hochladen braucht es dafür nicht. Genannt
+werden die tatsächlich eingestellten Werte; ändert der Betreiber die Grenze, nennt die Abfrage die
+neue (siehe [Betrieb](betrieb.md)).
+
+**Antworten beim Hochladen:**
+
+- **201** — der Anhang ist angelegt; der Rumpf nennt `id`, `cardId`, `filename`, `contentType`,
+  `size` und `createdAt`.
+- **400** — der Teil `file` fehlt in der Anfrage.
+- **403** — das Token ist nicht der Zugang der Desktop-App, oder die Rolle seines Inhabers umfasst
+  `ATTACHMENT_CREATE` nicht.
+- **404** „Karte nicht gefunden“ — für eine unbekannte Karte ebenso wie für eine Karte eines
+  anderen Boards, im Papierkorb oder dem Inhaber verborgen.
+- **409** — das Token ist an kein Board gebunden, die Karte trägt schon die Höchstzahl an Anhängen,
+  oder das Board des Projekts liegt in einem fremden System (`type` `fremdes-board`).
+- **413** — die Datei ist größer als die Grenze (Vorgabe 10 MB, also 10.485.760 Byte; eine Datei
+  mit genau dieser Größe wird angenommen).
+
+Bei jeder Abweisung bleiben die Anhänge der Karte unverändert.
+
+**Antworten der Abfrage:**
+
+- **200** — die geltenden Grenzen.
+- **404** — das Board des Projekts liegt in einem fremden System, dort gibt es kein Hochladen; die
+  Antwort gleicht dem Status einer Tafel, die das Hochladen nicht kennt. Ebenso, wenn der Inhaber kein
+  Mitglied des Projekts mehr ist.
+- **409** — das Token ist an kein Board gebunden.
 
 ### Archivierte Karten: Nummer, Suche, Herkunftskette
 

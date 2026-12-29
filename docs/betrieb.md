@@ -100,6 +100,16 @@ Host-Ports 80 und 443 und holt für `MANBAN_DOMAIN` ein Let's-Encrypt-Zertifikat
 Proxy betreibt, setzt `MANBAN_PROXY_PROFIL=eigener-proxy` in die `.env` — dann bleibt Caddy unten,
 80 und 443 bleiben frei, und der eigene Proxy spricht `manban-api` auf `127.0.0.1:8080` an. Er muss
 dabei das TLS beenden und `X-Forwarded-Proto`, `-Host` und `-For` setzen.
+Außerdem muss er Anfragen bis **11 MB** durchlassen: Anhänge dürfen 10 MB groß sein, dazu kommt der
+Rahmen der Anfrage. Eine kleinere Grenze im Proxy weist größere Dateien ab, bevor kanban-kit sie
+sieht, und die Meldung „Datei zu groß“ kommt nicht an.
+
+**Grenze für Anhänge ändern.** Die Grenze je Datei steht in `spring.servlet.multipart.max-file-size`
+(Vorgabe `10MB`), die Grenze je Anfrage in `spring.servlet.multipart.max-request-size` (Vorgabe
+`11MB`). Wer die Grenze je Datei ändert, hält die Grenze je Anfrage darüber, sonst scheitert eine
+Datei knapp unter der Grenze am Rahmen der Anfrage; ein eigener Proxy braucht dann ebenso viel. Ein
+unbegrenzter Wert (`-1`) wird nicht unterstützt, die Anwendung startet damit nicht. Die Abfrage
+`GET /api/kanban/attachments/limits` nennt stets den eingestellten Wert.
 
 Der vollständige Server-Ablauf des Projektservers (Traefik, DNS, Mail, erster Admin) steht in
 [docs/deployment-hostinger.md](deployment-hostinger.md) und wird hier nicht wiederholt.
