@@ -213,7 +213,8 @@ Rechten seines Inhabers hoch: Dessen Projekt-Rolle muss `ATTACHMENT_CREATE` umfa
 Zugang wird abgewiesen, auch der des Kits und der der Prüfung.
 
 **Hochladen:** `POST /api/kanban/items/{id}/attachments` nimmt die Datei als `multipart/form-data`
-im Feld `file`. Der Dateiname kommt aus dem Feld; fehlt er, heißt die Datei `datei`:
+im Feld `file`. Der Dateiname kommt aus dem Feld; fehlt er oder ist er leer, heißt die Datei
+`datei`. Nennt der Teil gar kein `filename`, gilt eine kleinere Grenze von 2 MB statt 10 MB:
 
 ```
 curl -H "X-Kanban-Token: …" -F "file=@skizze.png" \

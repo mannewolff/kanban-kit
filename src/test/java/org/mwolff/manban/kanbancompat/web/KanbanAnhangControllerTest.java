@@ -13,11 +13,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.servlet.Filter;
+import jakarta.servlet.MultipartConfigElement;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import java.io.ByteArrayInputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.Principal;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mwolff.manban.accesstoken.application.KanbanPrincipal;
 import org.mwolff.manban.attachment.application.AttachmentLimitsService.AttachmentLimits;
@@ -29,6 +43,10 @@ import org.mwolff.manban.common.web.JsonUmwandler;
 import org.mwolff.manban.kanbancompat.application.AnhangNurMitAppZugangException;
 import org.mwolff.manban.kanbancompat.application.KanbanAnhangService;
 import org.mwolff.manban.kanbancompat.application.TokenNotBoundException;
+import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
+import org.springframework.boot.web.server.servlet.context.AnnotationConfigServletWebServerApplicationContext;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.core.io.InputStreamSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.converter.ResourceHttpMessageConverter;
@@ -37,6 +55,9 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.multipart.support.StandardServletMultipartResolver;
+import org.springframework.web.servlet.DispatcherServlet;
+import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
 /**
  * Tests der Anhang-Aufrufe der Kanban-Strecke (Issues #1699, #2517 und #2518), Dienst gemockt.
@@ -44,6 +65,10 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
  * die {@code @ResponseStatus}-Abbildung der Ausnahmen tatsächlich auslösen. Die Board-Grenze gegen
  * den vollen Kontext belegt der Integrationstest des Folgepakets.
  */
+// PMD.ExcessiveImports: Neben MockMvc startet der Test für den echten Multipart-Parser einen
+// kleinen
+// Tomcat (Issue #2521) und braucht dafür dessen Typen und die des HTTP-Clients.
+@SuppressWarnings("PMD.ExcessiveImports")
 class KanbanAnhangControllerTest {
 
   private static final KanbanPrincipal PRINCIPAL = new KanbanPrincipal(7L, 1L, 2L, 3L, "Token");
@@ -183,17 +208,69 @@ class KanbanAnhangControllerTest {
     assertThat(inhalt.getValue().getInputStream().readAllBytes()).isEqualTo(bytes);
   }
 
-  @Test
-  void upload_ohneDateiname_nenntDieDateiWieImBrowser() throws Exception {
+  /**
+   * Der Ersatzname gegen den echten Multipart-Parser (Issue #2521): Ohne {@code filename} baut
+   * Spring gar kein {@code MultipartFile}, mit leerem {@code filename} eines mit leerem Namen. Ein
+   * gemocktes {@code MultipartFile} verdeckt beides, darum läuft dieser Test über Tomcat.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"", "; filename=\"\"", "; filename=\"  \""})
+  void upload_ohneDateiname_nenntDieDateiDatei(String dateiangabe) throws Exception {
     // Given
-    MockMultipartFile ohneNamen = mock(MockMultipartFile.class);
-    when(ohneNamen.getName()).thenReturn("file");
-    when(service.upload(eq(PRINCIPAL), eq(CARD), eq("datei"), any())).thenReturn(angelegt("datei"));
+    ArgumentCaptor<InputStreamSource> inhalt = ArgumentCaptor.forClass(InputStreamSource.class);
+    List<String> gelesen = new ArrayList<>();
+    when(service.upload(eq(PRINCIPAL), eq(CARD), eq("datei"), inhalt.capture()))
+        .thenAnswer(
+            aufruf -> {
+              // Der Teil lebt nur bis zum Ende der Anfrage, darum hier lesen.
+              gelesen.add(
+                  new String(
+                      inhalt.getValue().getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+              return angelegt("datei");
+            });
 
-    // When / Then
-    mvc.perform(multipart(LISTE).file(ohneNamen).principal(gebunden))
-        .andExpect(status().isCreated())
-        .andExpect(jsonPath("$.filename").value("datei"));
+    // When
+    HttpResponse<String> antwort = ueberTomcat("file", dateiangabe, "Inhalt");
+
+    // Then
+    assertThat(antwort.statusCode()).as(antwort.body()).isEqualTo(201);
+    assertThat(antwort.body()).contains("\"filename\":\"datei\"");
+    assertThat(gelesen).containsExactly("Inhalt");
+  }
+
+  @Test
+  void upload_mitDateiname_uebernimmtIhnAuchMitUmlaut() throws Exception {
+    // Given
+    when(service.upload(eq(PRINCIPAL), eq(CARD), eq("Entwürfe.png"), any()))
+        .thenReturn(angelegt("Entwürfe.png"));
+
+    // When
+    HttpResponse<String> antwort = ueberTomcat("file", "; filename=\"Entwürfe.png\"", "Inhalt");
+
+    // Then
+    assertThat(antwort.statusCode()).as(antwort.body()).isEqualTo(201);
+    assertThat(antwort.body()).contains("\"filename\":\"Entwürfe.png\"");
+  }
+
+  @Test
+  void upload_ohneDateinameUeber2Mb_ergibt413() throws Exception {
+    // When: Tomcat zählt einen Teil ohne filename als Formularfeld, dafür gilt seine Grenze von 2
+    // MB
+    HttpResponse<String> antwort = ueberTomcat("file", "", "x".repeat(2 * 1024 * 1024 + 1));
+
+    // Then
+    assertThat(antwort.statusCode()).as(antwort.body()).isEqualTo(413);
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void upload_ohneDenTeilFile_ergibt400AuchUeberTomcat() throws Exception {
+    // When
+    HttpResponse<String> antwort = ueberTomcat("anderes", "", "Inhalt");
+
+    // Then
+    assertThat(antwort.statusCode()).as(antwort.body()).isEqualTo(400);
+    verifyNoInteractions(service);
   }
 
   @Test
@@ -271,4 +348,60 @@ class KanbanAnhangControllerTest {
     return new AttachmentView(
         ANHANG, CARD, name, "image/png", 3L, Instant.parse("2026-12-29T08:15:00Z"));
   }
+
+  // --- Echter Multipart-Parser (Issue #2521) ----------------------------------
+
+  /** Schickt einen einzelnen multipart-Teil über echtes HTTP an den Aufruf, Dienst gemockt. */
+  private HttpResponse<String> ueberTomcat(String feld, String dateiangabe, String inhalt)
+      throws Exception {
+    String rumpf =
+        "--grenze\r\nContent-Disposition: form-data; name=\"%s\"%s\r\n\r\n%s\r\n--grenze--\r\n"
+            .formatted(feld, dateiangabe, inhalt);
+    try (var kontext = new AnnotationConfigServletWebServerApplicationContext();
+        HttpClient http = HttpClient.newHttpClient()) {
+      kontext.register(WebMvc.class);
+      kontext.registerBean(
+          TomcatServletWebServerFactory.class, () -> new TomcatServletWebServerFactory(0));
+      kontext.registerBean("multipartResolver", StandardServletMultipartResolver.class);
+      kontext.registerBean(KanbanAnhangController.class, () -> new KanbanAnhangController(service));
+      kontext.registerBean(
+          "mvc",
+          ServletRegistrationBean.class,
+          () -> {
+            var servlet = new ServletRegistrationBean<>(new DispatcherServlet(kontext), "/");
+            servlet.setMultipartConfig(new MultipartConfigElement(""));
+            return servlet;
+          });
+      kontext.registerBean(
+          "anmeldung",
+          FilterRegistrationBean.class,
+          () -> new FilterRegistrationBean<>(anmeldung()));
+      kontext.refresh();
+      int port = Objects.requireNonNull(kontext.getWebServer()).getPort();
+      HttpRequest anfrage =
+          HttpRequest.newBuilder(URI.create("http://localhost:" + port + LISTE))
+              .header(HttpHeaders.CONTENT_TYPE, "multipart/form-data; boundary=grenze")
+              .POST(HttpRequest.BodyPublishers.ofString(rumpf))
+              .build();
+      return http.send(anfrage, HttpResponse.BodyHandlers.ofString());
+    }
+  }
+
+  /** Meldet jede Anfrage mit dem gebundenen Zugang an und liest sie als UTF-8, wie im Betrieb. */
+  private Filter anmeldung() {
+    return (anfrage, antwort, kette) -> {
+      anfrage.setCharacterEncoding(StandardCharsets.UTF_8.name());
+      kette.doFilter(
+          new HttpServletRequestWrapper((HttpServletRequest) anfrage) {
+            @Override
+            public Principal getUserPrincipal() {
+              return gebunden;
+            }
+          },
+          antwort);
+    };
+  }
+
+  @EnableWebMvc
+  static class WebMvc {}
 }

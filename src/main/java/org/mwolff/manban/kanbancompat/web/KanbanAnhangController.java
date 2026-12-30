@@ -12,8 +12,13 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.media.SchemaProperty;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.Part;
 import java.io.IOException;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -39,6 +44,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 /**
  * Anhänge einer Karte über das board-gebundene Projekt-Token lesen (Issue #1699, Plan #1694) und
@@ -51,6 +57,10 @@ import org.springframework.web.multipart.MultipartFile;
  * Desktop-App darauf bauen; der Vertragsschnappschuss in {@code OpenApiIT} macht jede Änderung
  * sichtbar.
  */
+// PMD.ExcessiveImports: Rund die Hälfte der Importe beschreibt nur den Vertrag
+// (OpenAPI-Annotationen)
+// oder gehört zu Spring MVC; eine Aufteilung der vier Aufrufe wiederholte sie in beiden Klassen.
+@SuppressWarnings("PMD.ExcessiveImports")
 @Tag(name = TAG_NAME, description = TAG_BESCHREIBUNG)
 @RestController
 @RequestMapping("/api/kanban")
@@ -67,6 +77,12 @@ class KanbanAnhangController {
   private static final String ANHANG_FEHLT =
       "Anhang nicht gefunden — einheitlich für eine unbekannte oder unerreichbare Karte und einen"
           + " unbekannten oder unerreichbaren Anhang.";
+
+  /** Name des multipart-Teils mit der Datei. */
+  private static final String TEIL_DATEI = "file";
+
+  /** Name eines Anhangs, dessen Teil keinen Dateinamen nennt. */
+  private static final String ERSATZNAME = "datei";
 
   private final KanbanAnhangService service;
 
@@ -114,12 +130,29 @@ class KanbanAnhangController {
           "Lädt eine Datei als multipart/form-data im Feld file hoch und hängt sie an eine Karte"
               + " des gebundenen Boards. Erlaubt ist das nur dem Zugang der Desktop-App, mit den"
               + " Rechten seines Inhabers; jeder andere Zugang bekommt 403. Der Dateiname kommt aus"
-              + " dem Feld; fehlt er, heißt die Datei datei. Je Datei gelten höchstens 10 MB"
-              + " (10.485.760 Byte); eine größere ergibt 413. Dieselbe Datei zweimal hochgeladen"
+              + " dem Feld; fehlt er oder ist er leer, heißt die Datei datei. Je Datei gelten"
+              + " höchstens 10 MB (10.485.760 Byte), ganz ohne Angabe filename höchstens 2 MB;"
+              + " eine größere ergibt 413. Dieselbe Datei zweimal hochgeladen"
               + " ergibt zwei Anhänge. Eine Karte außerhalb des gebundenen Boards, im Papierkorb"
               + " oder dem Inhaber verborgen ergibt dieselbe Antwort 404 wie eine unbekannte; an"
               + " eine archivierte Karte lässt sich hochladen. "
-              + TOKEN_BINDUNG)
+              + TOKEN_BINDUNG,
+      // Ausdrücklich beschrieben: Der Parameter unten ist für Spring freiwillig, damit ein Teil
+      // ohne filename nicht vorab scheitert; für den Aufrufer ist der Teil Pflicht.
+      requestBody =
+          @RequestBody(
+              content =
+                  @Content(
+                      mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
+                      schema = @Schema(type = "object", requiredProperties = TEIL_DATEI),
+                      schemaProperties =
+                          @SchemaProperty(
+                              name = TEIL_DATEI,
+                              schema =
+                                  @Schema(
+                                      type = "string",
+                                      format = "binary",
+                                      description = "Die Datei; ihr Dateiname wird übernommen.")))))
   @ApiResponse(responseCode = "201", description = "Die Metadaten des angelegten Anhangs.")
   @ApiResponse(
       responseCode = "400",
@@ -168,11 +201,26 @@ class KanbanAnhangController {
   AttachmentView upload(
       @Nullable Authentication authentication,
       @Parameter(description = BESCHREIBUNG_ID, example = "4711") @PathVariable long id,
-      @Parameter(description = "Die Datei; ihr Dateiname wird übernommen.") @RequestParam("file")
-          MultipartFile file)
-      throws IOException {
-    String filename = file.getOriginalFilename() == null ? "datei" : file.getOriginalFilename();
-    return service.upload(principal(authentication), id, filename, file);
+      @Parameter(hidden = true) @RequestParam(name = TEIL_DATEI, required = false)
+          @Nullable MultipartFile file,
+      HttpServletRequest request)
+      throws IOException, ServletException {
+    if (file != null) {
+      return service.upload(
+          principal(authentication), id, dateiname(file.getOriginalFilename()), file);
+    }
+    // Einen Teil ohne filename hält Spring für ein Formularfeld und baut kein MultipartFile; der
+    // Inhalt liegt trotzdem als Teil der Anfrage vor (Issue #2521).
+    Part teil = request.getPart(TEIL_DATEI);
+    if (teil == null) {
+      throw new MissingServletRequestPartException(TEIL_DATEI);
+    }
+    return service.upload(principal(authentication), id, ERSATZNAME, teil::getInputStream);
+  }
+
+  /** Der Name aus dem Teil; fehlt er oder ist er leer, der zugesagte Ersatzname. */
+  private static String dateiname(@Nullable String angegeben) {
+    return angegeben == null || angegeben.isBlank() ? ERSATZNAME : angegeben;
   }
 
   @Operation(
