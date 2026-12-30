@@ -93,6 +93,12 @@ class AntwortTest {
         .isEmpty();
   }
 
+  /** Jackson wandelt 9.0 verlustfrei in long; als Kennung zählt trotzdem nur eine ganze Zahl. */
+  @Test
+  void kennungAlsDezimalzahlOhneNachkommawertIstKeineAntwort() {
+    assertThat(Antwort.lies("## Antwort\n```json kit-antwort\n{\"vorlage\": 9.0}\n```")).isEmpty();
+  }
+
   @Test
   void felderMitFalschemTypFallenWeg() {
     // Given
