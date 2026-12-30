@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { GESAMTFRIST_VARIABLE, gesamtfristMs } from './ci-board.mjs';
 import { yamlLesen } from './workflow-yaml.mjs';
 
 const ORDNER = new URL('../.github/workflows/', import.meta.url);
@@ -309,16 +310,31 @@ test('kein Lauf außerhalb von Haupt- und Prüfzweig sieht das Board-Secret', ()
   }
 });
 
-test('jede Stelle mit dem Board-Secret setzt das längere Board-Budget, und ihr Job hat Zeit dafür (Issue #2439)', () => {
-  for (const datei of ['pruefung.yml', 'ci.yml']) {
+/**
+ * Je Workflow das Board-Budget und die Gesamtfrist an jeder Stelle mit dem Board-Secret: Auf dem Prüfzweig
+ * bleiben 5 Minuten Budget und die Vorgabe der Gesamtfrist (Issue #2439), ci.yml überbrückt 30 Minuten
+ * (Issue #2523).
+ */
+const BOARD_WARTEN = {
+  'pruefung.yml': { budget: '300000', frist: undefined, fristMs: 360_000 },
+  'ci.yml': { budget: '1800000', frist: '1800000', fristMs: 1_800_000 },
+};
+
+test('jede Stelle mit dem Board-Secret setzt Budget und Frist ihres Workflows, und die Zeitgrenze des Jobs liegt darüber (Issue #2439, #2523)', () => {
+  for (const [datei, erwartet] of Object.entries(BOARD_WARTEN)) {
     const baum = baumVon(datei);
     const schritte = Object.entries(baum.jobs).flatMap(([name, job]) => (job.steps ?? [])
       .filter((s) => boardStellen({ env: s.env ?? {} }).length > 0).map((s) => ({ name, job, s })));
     assert.equal(schritte.length, boardStellen(baum).length, `${datei}: jede Stelle liegt in der env eines Schritts`);
     assert.ok(schritte.length > 0, datei);
     for (const { name, job, s } of schritte) {
-      assert.equal(s.env.TBX_BUDGET_MS, '300000', `${datei}, Job ${name}, Schritt ${s.name}`);
-      assert.ok(Number(job['timeout-minutes']) >= 10, `${datei}, Job ${name}: ${job['timeout-minutes']}`);
+      const wo = `${datei}, Job ${name}, Schritt ${s.name}`;
+      assert.equal(s.env.TBX_BUDGET_MS, erwartet.budget, wo);
+      assert.equal(s.env[GESAMTFRIST_VARIABLE], erwartet.frist, wo);
+      const fristMs = gesamtfristMs(s.env);
+      assert.equal(fristMs, erwartet.fristMs, wo);
+      assert.ok(Number(job['timeout-minutes']) * 60_000 > fristMs, `${wo}: Zeitgrenze ${job['timeout-minutes']} min, Frist ${fristMs / 1000} s`);
+      assert.ok(Number(job['timeout-minutes']) * 60_000 > Number(s.env.TBX_BUDGET_MS), `${wo}: Zeitgrenze unter dem Budget`);
     }
   }
 });

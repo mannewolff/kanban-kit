@@ -90,12 +90,13 @@ jobs:
         run: node .claude/kit/checks.mjs run --stage push --hotfix
 
   # Abdeckung: Messung gruen, keine Karte aelter als 7 Tage, Luecken auf Karten.
+  # Ein Board-Ausfall wird bis zu 30 Minuten ueberbrueckt (Issue #2523), darum 40 Minuten Zeitgrenze.
   backend:
     name: ${{ (startsWith(github.head_ref, 'sicherung/') || startsWith(github.head_ref, 'transfer/')) && 'Ungeprüft – ' || '' }}Backend (mvn verify)
     needs: backend-messung
     if: ${{ always() && !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 40
     steps:
       - name: Grüne Messung verlangen
         env:
@@ -117,7 +118,8 @@ jobs:
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) }}
         env:
           TBX_TOKEN: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && secrets.KANBAN_KIT_TOKEN || '' }}
-          TBX_BUDGET_MS: '300000'
+          TBX_BUDGET_MS: '1800000'
+          CI_BOARD_GESAMTFRIST_MS: '1800000'
         run: node scripts/ci-board.mjs "$RUNNER_TEMP/messung" abdeckung
 
   # Mutationsprüfung (CLAUDE-java.md §5, Issue #1567): Der Treiber fährt den Backend-Vollauf mit PIT
@@ -180,12 +182,13 @@ jobs:
         run: echo "Hotfix-Zweig — die verkürzte Prüfung läuft im Job 'Messung – Backend (mvn verify)'."
 
   # Mutation: Messung gruen, keine Karte aelter als 7 Tage, Ueberlebende auf Karten.
+  # Ein Board-Ausfall wird bis zu 30 Minuten ueberbrueckt (Issue #2523), darum 40 Minuten Zeitgrenze.
   mutation:
     name: ${{ (startsWith(github.head_ref, 'sicherung/') || startsWith(github.head_ref, 'transfer/')) && 'Ungeprüft – ' || '' }}Backend (PIT Mutation, Sperrschwelle 80 %)
     needs: mutation-messung
     if: ${{ always() && !startsWith(github.head_ref, 'sicherung/') && !startsWith(github.head_ref, 'transfer/') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 40
     steps:
       - name: Grüne Messung verlangen
         env:
@@ -207,7 +210,8 @@ jobs:
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) }}
         env:
           TBX_TOKEN: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'main' && github.base_ref == 'production' && github.event.pull_request.head.repo.full_name == github.repository) && secrets.KANBAN_KIT_TOKEN || '' }}
-          TBX_BUDGET_MS: '300000'
+          TBX_BUDGET_MS: '1800000'
+          CI_BOARD_GESAMTFRIST_MS: '1800000'
         run: node scripts/ci-board.mjs "$RUNNER_TEMP/messung" vollauf
 
   frontend:

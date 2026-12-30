@@ -24,7 +24,8 @@
  *    ersetzt (Issue #2427), die einer Abdeckungsluecke muss einer der beiden festen Wortlaute sein.
  * 3. Das Urteil ist dasselbe wie lokal: Liegezeit und Karten laufen ueber die Funktionen der beiden
  *    Treiber. Eine ueberfaellige Karte und ein Board-Fehler sind rot. Nach einem Board-Ausfall oder nach der
- *    Gesamtfrist fragt der Lauf das Board nicht erneut (`ausfallHuelle`, Plan #2434, E3).
+ *    Gesamtfrist fragt der Lauf das Board nicht erneut (`ausfallHuelle`, Plan #2434, E3). Die Gesamtfrist ist
+ *    360 Sekunden; `CI_BOARD_GESAMTFRIST_MS` setzt sie anders, in ci.yml auf 30 Minuten (Issue #2523).
  *
  * 4. Eine behaltene Pruefung (Issue #2419, Plan #2414) bekommt keine neue Karte, ihr Eintrag reist mit Commit,
  *    Quote und Karten seiner Messung weiter. Die Frist der Karten gilt trotzdem: Ist sie verletzt, sind
@@ -161,8 +162,22 @@ function behaltenenPruefen(eintrag, { pruefung, bestand, stand }) {
 
 // --- Der Teil am Board ----------------------------------------------------------
 
-/** Die Gesamtfrist eines Laufs fuer das Warten auf das Board (Plan #2434, E3). */
+/** Die Vorgabe der Gesamtfrist eines Laufs fuer das Warten auf das Board (Plan #2434, E3). */
 const GESAMTFRIST_MS = 360_000;
+
+/** Die Umgebungsvariable, die die Gesamtfrist in Millisekunden setzt (Issue #2523). */
+export const GESAMTFRIST_VARIABLE = 'CI_BOARD_GESAMTFRIST_MS';
+
+/**
+ * Die geltende Gesamtfrist (Issue #2523): `CI_BOARD_GESAMTFRIST_MS` setzt sie in Millisekunden, es gilt
+ * nur eine ganze Zahl ueber 0; ohne die Variable oder bei jedem anderen Wert gelten 360 Sekunden, wie
+ * `budgetMs` in `cli/tbx.mjs` fuer `TBX_BUDGET_MS`. ci.yml setzt 30 Minuten, pruefung.yml nichts.
+ */
+export function gesamtfristMs(env = process.env) {
+  const gesetzt = Number(String(env?.[GESAMTFRIST_VARIABLE] ?? '').trim());
+  if (Number.isSafeInteger(gesetzt) && gesetzt > 0) return gesetzt;
+  return GESAMTFRIST_MS;
+}
 
 /**
  * Umhuellt das Kartenmodul (Plan #2434, E3): Hat ein Auftrag mit `boardAusfall: true` geendet (E10) oder
@@ -325,7 +340,8 @@ export function laufen(argv, umgebung = {}) {
   const git = umgebung.git
     ?? ((...args) => spawnSync('git', args, { cwd: wurzel, encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 }));
   const jetzt = umgebung.jetzt ?? Date.now;
-  const karten = ausfallHuelle(umgebung.karten ?? kartenProzess(wurzel), { jetzt });
+  const env = umgebung.env ?? process.env;
+  const karten = ausfallHuelle(umgebung.karten ?? kartenProzess(wurzel), { jetzt, fristMs: gesamtfristMs(env) });
   const datum = new Date(jetzt()).toISOString();
   const melden = (...zeilen) => { if (zeilen.length > 0) ausgabe(`${zeilen.join('\n')}\n`); };
 
@@ -349,7 +365,7 @@ export function laufen(argv, umgebung = {}) {
   const ergebnisse = (einzelne ? [einzelne] : PRUEFUNGEN).map((pruefung) => pruefungFahren(
     pruefung, quellen.get(pruefung.job)?.get(pruefung.kommando), { ...grundlage, ordner, karten, datum, liegezeit, melden },
   ));
-  const lauf = (umgebung.env ?? process.env).GITHUB_RUN_ID ?? null;
+  const lauf = env.GITHUB_RUN_ID ?? null;
   const urteile = ergebnisse.map((e) => urteilVon(e, { stand: grundlage.stand, lauf }));
   let rot = ergebnisse.some(istRot);
   try {

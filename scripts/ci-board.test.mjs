@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { ERSETZUNG_FEST, ausfallHuelle, laufen } from './ci-board.mjs';
+import { ERSETZUNG_FEST, GESAMTFRIST_VARIABLE, ausfallHuelle, gesamtfristMs, laufen } from './ci-board.mjs';
 import { ausfuehren, kartenBody } from './mutationskarten.mjs';
 import { ABDECKUNG_PFAD, MUTATION_PFAD, PRUEFUNGEN, laufen as abholen } from './ci-ergebnisse.mjs';
 import { BERICHT_KOPF, ERGEBNIS_PFAD, JOBS, ergebnisSchreiben, jobPruefungen } from './ci-pruefung.mjs';
@@ -66,9 +66,10 @@ function schreiben(wurzel, pfad, inhalt) {
 /**
  * Fährt den Job über die drei Artefakte. `dateien` legt je Job Durchlassdateien hinein, `rot` nennt
  * rote Kommandos, `messungen` je Kommando abweichende Felder, `karten` antwortet für das Board,
- * `vorher(ordner, wurzel)` verändert den Aufbau, `wort` beschränkt den Lauf auf eine Prüfung, `jetzt` ist die Uhr.
+ * `vorher(ordner, wurzel)` verändert den Aufbau, `wort` beschränkt den Lauf auf eine Prüfung, `jetzt` ist die Uhr,
+ * `env` ergänzt die Umgebung des Laufs. `karten` bekommt als zweites Argument den Rahmen mit der Gesamtfrist.
  */
-function fahren(t, { dateien = {}, rot = [], messungen = {}, karten = jedeKarte, vorher = () => {}, wort, jetzt = () => JETZT } = {}) {
+function fahren(t, { dateien = {}, rot = [], messungen = {}, karten = jedeKarte, vorher = () => {}, wort, jetzt = () => JETZT, env = {} } = {}) {
   const basis = mkdtempSync(join(tmpdir(), 'ci-board-'));
   t.after(() => rmSync(basis, { recursive: true, force: true }));
   const ordner = join(basis, 'artefakte');
@@ -88,22 +89,24 @@ function fahren(t, { dateien = {}, rot = [], messungen = {}, karten = jedeKarte,
   }
   vorher(ordner, wurzel);
   const auftraege = [];
+  const rahmen = [];
   let text = '';
   const exit = laufen(wort === undefined ? [ordner] : [ordner, wort], {
     wurzel,
     ausgabe: (stueck) => { text += stueck; },
     jetzt,
-    env: { GITHUB_RUN_ID: LAUF },
+    env: { GITHUB_RUN_ID: LAUF, ...env },
     git: (kommando) => ({ status: 0, stdout: kommando === 'rev-parse' ? `${STAND}\n` : `${JAVA}\0${TSX}\0` }),
-    karten: (auftrag) => {
+    karten: (auftrag, r) => {
       auftraege.push(auftrag);
-      return karten(auftrag);
+      rahmen.push(r);
+      return karten(auftrag, r);
     },
   });
   const lesen = (pfad) => (existsSync(join(wurzel, pfad)) ? JSON.parse(readFileSync(join(wurzel, pfad), 'utf-8')) : null);
   const zeilen = text.split('\n');
   return {
-    exit, text, auftraege, ordner, wurzel, lesen,
+    exit, text, auftraege, rahmen, ordner, wurzel, lesen,
     block: zeilen.slice(zeilen.lastIndexOf(BERICHT_KOPF) + 1).filter(Boolean),
     geschrieben: auftraege.filter((a) => a.auftrag === 'schreiben'),
   };
@@ -336,6 +339,144 @@ test('ausfallHuelle: ein laufender Auftrag endet spätestens mit der Gesamtfrist
   assert.equal(code, 1);
   assert.equal(ausgabe.boardAusfall, true);
   assert.match(ausgabe.fehler, /Gesamtfrist/);
+});
+
+// --- Einstellbare Gesamtfrist (Issue #2523) ---------------------------------------------------------
+
+const MINUTE = 60_000;
+const DREISSIG_MINUTEN = { [GESAMTFRIST_VARIABLE]: String(30 * MINUTE) };
+
+test('gesamtfristMs: ohne Variable und mit ungültigem Wert gelten 360 Sekunden, sonst der gesetzte Wert', () => {
+  assert.equal(GESAMTFRIST_VARIABLE, 'CI_BOARD_GESAMTFRIST_MS');
+  assert.equal(gesamtfristMs({}), 360_000);
+  assert.equal(gesamtfristMs(undefined), 360_000);
+  for (const ungueltig of ['', '  ', 'abc', '0', '-5', '1.5', '30m', 'Infinity', '1e400']) {
+    assert.equal(gesamtfristMs({ [GESAMTFRIST_VARIABLE]: ungueltig }), 360_000, `Wert ${JSON.stringify(ungueltig)}`);
+  }
+  assert.equal(gesamtfristMs(DREISSIG_MINUTEN), 1_800_000);
+  assert.equal(gesamtfristMs({ [GESAMTFRIST_VARIABLE]: ' 45000 ' }), 45_000);
+});
+
+test('gesetzte Frist von 30 Minuten: antwortet das Board erst nach 20 Minuten, ist der Lauf grün und jede Karte entsteht einmal', (t) => {
+  for (const [wort, job] of [['abdeckung', 'backend'], ['vollauf', 'mutation-backend']]) {
+    let uhr = JETZT;
+    const lauf = einzeln(t, wort, { [job]: ALLES[job] }, {
+      env: DREISSIG_MINUTEN,
+      jetzt: () => uhr,
+      karten: (a) => {
+        if (uhr === JETZT) uhr += 20 * MINUTE;
+        return jedeKarte(a);
+      },
+    });
+    assert.equal(lauf.exit, 0, lauf.text);
+    assert.deepEqual(lauf.auftraege.map((a) => a.auftrag), ['liegezeit', 'schreiben'], wort);
+    assert.equal(lauf.geschrieben.length, 1, wort);
+    assert.deepEqual(lauf.rahmen, [{ frist: JETZT + 30 * MINUTE }, { frist: JETZT + 30 * MINUTE }], wort);
+  }
+});
+
+test('ohne Variable endet derselbe Lauf nach 360 Sekunden rot, und die Meldung nennt die Frist', (t) => {
+  for (const env of [{}, { [GESAMTFRIST_VARIABLE]: 'abc' }]) {
+    let uhr = JETZT;
+    const lauf = einzeln(t, 'vollauf', { 'mutation-backend': ALLES['mutation-backend'] }, {
+      env,
+      jetzt: () => uhr,
+      karten: (a) => {
+        if (uhr === JETZT) uhr += 20 * MINUTE;
+        return jedeKarte(a);
+      },
+    });
+    assert.equal(lauf.exit, 1, lauf.text);
+    assert.deepEqual(lauf.geschrieben, []);
+    assert.deepEqual(lauf.rahmen, [{ frist: JETZT + 360_000 }]);
+    assert.match(lauf.text, /Gesamtfrist von 360 Sekunden in diesem Lauf überschritten/);
+  }
+});
+
+test('gesetzte Frist von 30 Minuten: antwortet das Board darin gar nicht, ist der Lauf rot mit dem Satz zum Board-Ausfall', (t) => {
+  let uhr = JETZT;
+  const lauf = einzeln(t, 'vollauf', { 'mutation-backend': ALLES['mutation-backend'] }, {
+    env: DREISSIG_MINUTEN,
+    jetzt: () => uhr,
+    karten: (a, { frist }) => {
+      uhr = frist;
+      return { fehler: 'Board nicht erreichbar (h): fetch failed — Gesamtfrist des Laufs erreicht, nicht erneut gefragt', boardAusfall: true };
+    },
+  });
+  assert.equal(lauf.exit, 1, lauf.text);
+  assert.equal(uhr, JETZT + 30 * MINUTE);
+  assert.deepEqual(lauf.auftraege.map((a) => a.auftrag), ['liegezeit']);
+  assert.deepEqual(lauf.geschrieben, []);
+  assert.ok(lauf.text.includes('Das Board war nicht erreichbar; diese Zeile beanstandet den geprüften Stand nicht.'), lauf.text);
+  assert.ok(lauf.block.some((z) => z.startsWith(`Verursacher (${VOLLAUF}): `) && z.endsWith(BOARD_AUSFALL_ZUSATZ)), lauf.block.join('\n'));
+});
+
+test('gesetzte Frist von 30 Minuten: eine Karte, die länger als 7 Tage offen liegt, färbt den Lauf sofort rot', (t) => {
+  for (const [wort, job] of [['abdeckung', 'backend'], ['vollauf', 'mutation-backend']]) {
+    let uhr = JETZT;
+    const lauf = einzeln(t, wort, { [job]: ALLES[job] }, {
+      env: DREISSIG_MINUTEN,
+      jetzt: () => uhr,
+      karten: ueberfaellig,
+    });
+    assert.equal(lauf.exit, 1, wort);
+    assert.equal(uhr, JETZT, `${wort}: gewartet`);
+    assert.equal(lauf.auftraege.filter((a) => a.auftrag === 'liegezeit').length, 1, wort);
+    assert.match(lauf.text, /Überfällige Karten \(1\)/);
+    assert.ok(!lauf.text.includes(BOARD_AUSFALL_ZUSATZ), lauf.text);
+  }
+});
+
+/** Ein Board, das bis `bisMs` nach JETZT nicht erreichbar ist (`fetch failed`) und danach richtig antwortet. */
+function ausfallendesBoard(bisMs) {
+  let t = JETZT;
+  const uhr = {
+    jetzt: () => t,
+    schlaf: async (ms) => { t += ms; },
+    zufall: () => 0,
+    melde: () => {},
+    zeitgrenze: () => undefined,
+  };
+  const fetchImpl = async (url) => {
+    t += 1_000;
+    if (t < JETZT + bisMs) throw new TypeError('fetch failed');
+    const body = new URL(url).pathname === '/api/kanban/items'
+      ? { BACKLOG: [1, 2].map((id) => ({ id, number: id, title: `Mutations-Überlebende in ${JAVA}`, type: 'card' })) }
+      : [{ type: 'CREATED', createdAt: '2026-12-13T00:00:00Z' }];
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  return { uhr, fetchImpl, zeit: () => t };
+}
+
+async function liegezeitUeberAusfall(t, bisMs, env) {
+  const login = mkdtempSync(join(tmpdir(), 'ci-board-login-'));
+  t.after(() => rmSync(login, { recursive: true, force: true }));
+  writeFileSync(join(login, 'config.json'), JSON.stringify({ host: 'https://board.test' }));
+  const board = ausfallendesBoard(bisMs);
+  const karten = (auftrag, rahmen) => ausfuehren(JSON.stringify({ ...auftrag, ...rahmen }), {
+    env: { TBX_TOKEN: 'tk_test', ...env }, baseDir: login, projektDir: login,
+    fetchImpl: board.fetchImpl, uhr: board.uhr, jetzt: new Date(JETZT),
+  });
+  const huelle = ausfallHuelle(karten, { jetzt: board.uhr.jetzt, fristMs: gesamtfristMs(env) });
+  return { ...(await huelle({ auftrag: 'liegezeit', tage: 7 })), verstrichen: board.zeit() - JETZT };
+}
+
+test('Board-Modul: mit 30 Minuten Budget und Frist überbrückt der Lauf einen Ausfall von 20 Minuten', async (t) => {
+  const { code, ausgabe, verstrichen } = await liegezeitUeberAusfall(t, 20 * MINUTE, {
+    TBX_BUDGET_MS: String(30 * MINUTE), ...DREISSIG_MINUTEN,
+  });
+  assert.equal(code, 0, JSON.stringify(ausgabe));
+  assert.deepEqual(ausgabe.ueberfaellig, []);
+  assert.ok(verstrichen >= 20 * MINUTE && verstrichen < 30 * MINUTE, `verstrichen: ${verstrichen / 1000} s`);
+});
+
+test('Board-Modul: dauert der Ausfall länger als die Frist, endet der Auftrag an ihr als Board-Ausfall', async (t) => {
+  const { code, ausgabe, verstrichen } = await liegezeitUeberAusfall(t, 60 * MINUTE, {
+    TBX_BUDGET_MS: String(30 * MINUTE), ...DREISSIG_MINUTEN,
+  });
+  assert.equal(code, 1);
+  assert.equal(ausgabe.boardAusfall, true);
+  assert.ok(verstrichen <= 30 * MINUTE + 1_000, `verstrichen: ${verstrichen / 1000} s`);
 });
 
 test('eine rote Prüfung bekommt keine Karte und hier keine zweite Ursache, die anderen schreiben', (t) => {
