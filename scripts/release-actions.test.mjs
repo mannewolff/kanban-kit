@@ -256,3 +256,38 @@ for (const [datei, yaml, erwartet] of [
     assert.deepEqual(befundeAus(secretJobs(yaml).flatMap(jobBezuege)), []);
   });
 }
+
+// Maven-Bestand in pruefung.yml (Issue #2505): Die drei Maven-Jobs lesen kein Secret, aber
+// `actions/cache/restore` laeuft in ihnen vor dem Pruefschritt und fuellt den Bestand, aus dem Maven baut.
+// Verschoebe jemand ihren Tag, liefe fremder Code bei unveraendertem Projektstand und koennte die
+// Ergebnisse faelschen. Die Trennung des Board-Tokens hilft dagegen nicht.
+const CACHE_ACTION = 'actions/cache/restore';
+
+/** Die Fundstellen des Cache-Schritts je Job, die vor dem Pruefschritt laufen. */
+function cacheBezuege(yaml) {
+  return jobs(yaml).flatMap((job) => {
+    const pruefzeile = job.zeilen.find(({ text }) => text.includes(`run: exec node scripts/ci-pruefung.mjs ${job.name}`))?.nr;
+    return jobBezuege(job)
+      .filter((b) => b.repo === CACHE_ACTION && b.zeile < pruefzeile)
+      .map((b) => ({ ...b, job: job.name }));
+  });
+}
+
+test('pruefung.yml: genau die drei Maven-Jobs laden den Bestand vor ihrer Pruefung (sonst liefe die Pruefung leer)', () => {
+  assert.deepEqual(cacheBezuege(pruefung).map((b) => b.job), ['paket', 'backend', 'mutation-backend']);
+  const alle = aktionsBezuege(pruefung).filter((b) => b.repo.startsWith('actions/cache'));
+  assert.equal(alle.length, 3, 'eine Cache-Action ausserhalb der drei Maven-Jobs bliebe ungeprueft');
+});
+
+test('Angriff: ein verschobener Tag von actions/cache aendert den Code vor den Pruefungen nicht', () => {
+  const offen = verschiebbar(cacheBezuege(pruefung)).map((b) => `${b.job}, Zeile ${b.zeile}: ${b.repo}@${b.ref}`);
+  assert.deepEqual(
+    offen,
+    [],
+    `diese Fundstellen laden nach einem verschobenen Tag fremden Code vor den Pruefungen:\n${offen.join('\n')}`,
+  );
+});
+
+test('actions/cache/restore traegt in pruefung.yml vollen Commit-SHA und Versionskommentar', () => {
+  assert.deepEqual(befundeAus(cacheBezuege(pruefung)), []);
+});
