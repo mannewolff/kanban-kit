@@ -15,12 +15,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mwolff.manban.AbstractIntegrationTest;
 import org.mwolff.manban.TestAnmeldung;
+import org.mwolff.manban.attachment.application.ObjectStorageProperties;
 import org.mwolff.manban.auth.application.AppUserRepository;
 import org.mwolff.manban.auth.domain.PlatformRole;
 import org.mwolff.manban.project.application.ProjectMembershipRepository;
 import org.mwolff.manban.project.domain.ProjectMembership;
 import org.mwolff.manban.project.domain.ProjectRole;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -33,21 +35,26 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Anhänge einer Karte über das board-gebundene Projekt-Token lesen, Ende zu Ende gegen Postgres und
- * den echten Objektspeicher (Issue #1700, Plan #1694, fachliche Quelle #1665).
+ * Anhänge einer Karte über das board-gebundene Projekt-Token lesen und mit dem Zugang der
+ * Desktop-App hochladen, Ende zu Ende gegen Postgres und den echten Objektspeicher (Issue #1700,
+ * Plan #1694, fachliche Quelle #1665; Issue #2517, Plan #2513, fachliche Quelle #2512).
  *
- * <p>Anhänge legt der angemeldete Mensch über {@code POST /api/cards/{id}/attachments} an; gelesen
- * wird mit {@code X-Kanban-Token}. Jede unerreichbare Antwort vergleicht der Test in Status und
- * Rumpf mit der einer nie vergebenen Anhang-ID — das Token soll nicht erfahren, ob es den Anhang
- * gibt. Papierkorb und Archiv werden per SQL gesetzt: Der Test prüft die Lesesicht, nicht die Wege
- * dorthin.
+ * <p>In den Leseszenarien legt der angemeldete Mensch die Anhänge über {@code POST
+ * /api/cards/{id}/attachments} an; gelesen wird mit {@code X-Kanban-Token}. Jede unerreichbare
+ * Antwort vergleicht der Test in Status und Rumpf mit der einer nie vergebenen Anhang-ID — das
+ * Token soll nicht erfahren, ob es den Anhang gibt. Papierkorb und Archiv werden per SQL gesetzt:
+ * Der Test prüft die Lesesicht, nicht die Wege dorthin.
  */
+// PMD.TooManyMethods: je Szenario der beiden fachlichen Quellen ein Test durch die echte Strecke
+// samt den Request-Helfern; ein Zerschneiden verdoppelte den Aufbau aus Projekt und Zugängen.
+@SuppressWarnings("PMD.TooManyMethods")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @AutoConfigureMockMvc
 class KanbanCompatAttachmentIT extends AbstractIntegrationTest {
 
   private static final String TOKEN_HEADER = "X-Kanban-Token";
   private static final String ENTWURF = "entwurf.png";
+  private static final String SKIZZE = "skizze.png";
   private static final byte[] PNG = {
     (byte) 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 1, 2, 3, 4
   };
@@ -59,6 +66,10 @@ class KanbanCompatAttachmentIT extends AbstractIntegrationTest {
   @Autowired private TestAnmeldung anmeldung;
   @Autowired private ObjectMapper json;
   @Autowired private JdbcTemplate jdbc;
+  @Autowired private ObjectStorageProperties storage;
+
+  @Value("${manban.storage.max-per-card}")
+  private int hoechstzahl;
 
   // --- Szenarien der fachlichen Quelle ---------------------------------------
 
@@ -128,7 +139,7 @@ class KanbanCompatAttachmentIT extends AbstractIntegrationTest {
             multipart("/api/kanban/items/" + cardId + "/attachments")
                 .file(datei)
                 .header(TOKEN_HEADER, f.token))
-        .andExpect(status().isMethodNotAllowed());
+        .andExpect(status().isForbidden());
     mvc.perform(delete("/api/attachments/" + anhang).header(TOKEN_HEADER, f.token))
         .andExpect(status().isForbidden());
     mvc.perform(
@@ -172,6 +183,194 @@ class KanbanCompatAttachmentIT extends AbstractIntegrationTest {
     JsonNode liste = json.readTree(list(f.token, cardId, 200).getContentAsString());
     assertThat(filenames(liste)).containsExactly("notiz.png");
     assertThat(liste.get(0).get("id").asLong()).isEqualTo(bleibt);
+  }
+
+  // --- Hochladen mit dem Zugang der Desktop-App (fachliche Quelle #2512) -----
+
+  @Test
+  @DisplayName("Szenario: Bildschirmfoto aus der App anhängen")
+  void bildschirmfotoAusDerAppAnhaengen() throws Exception {
+    Fixture f = fixture("ap-foto");
+    long cardId = card(f.owner, f.boardId, "Karte");
+
+    JsonNode antwort =
+        json.readTree(hochladen(appToken(f.owner, f), cardId, SKIZZE, 201).getContentAsString());
+
+    assertThat(antwort.get("filename").asString()).isEqualTo(SKIZZE);
+    assertThat(antwort.get("contentType").asString()).isEqualTo("image/png");
+    assertThat(antwort.get("size").asLong()).isEqualTo(PNG.length);
+    assertThat(antwort.get("createdAt").isNull()).isFalse();
+    JsonNode imLeitstand = anhaenge(f.owner, cardId);
+    assertThat(imLeitstand).hasSize(1);
+    assertThat(imLeitstand.get(0).get("id")).isEqualTo(antwort.get("id"));
+    assertThat(filenames(imLeitstand)).containsExactly(SKIZZE);
+    assertThat(
+            perform(get("/api/attachments/" + antwort.get("id").asLong()).cookie(f.owner), 200)
+                .getContentAsByteArray())
+        .isEqualTo(PNG);
+  }
+
+  @Test
+  @DisplayName("Szenario: Ein anderer Zugang versucht hochzuladen")
+  void einAndererZugangVersuchtHochzuladen() throws Exception {
+    Fixture f = fixture("ap-anderer");
+    long cardId = card(f.owner, f.boardId, "Karte");
+    upload(f.owner, cardId, ENTWURF, PNG);
+    JsonNode vorher = anhaenge(f.owner, cardId);
+    String bindung = "\"projectId\":%d,\"boardId\":%d}".formatted(f.projectId, f.boardId);
+    String kit = token(f.owner, "/api/access-tokens/kit", "{\"name\":\"Kit\"," + bindung);
+    String pruefung = token(f.owner, "{\"name\":\"Prüfung\",\"art\":\"PRUEFUNG\"," + bindung);
+    String ungebunden = token(f.owner, "{\"name\":\"ungebunden\"}");
+
+    for (String zugang : List.of(f.token, kit, pruefung)) {
+      hochladen(zugang, cardId, SKIZZE, 403);
+      // Ohne Erlaubnis erfährt der Zugang nichts über Karten: auch die unbekannte ergibt 403.
+      hochladen(zugang, NIE_VERGEBEN, SKIZZE, 403);
+    }
+    hochladen(ungebunden, cardId, SKIZZE, 409);
+
+    assertThat(anhaenge(f.owner, cardId)).isEqualTo(vorher);
+  }
+
+  // --- Grenzen vorab abfragen (Issue #2518, fachliche Quelle #2512 V4) -------
+
+  @Test
+  @DisplayName("Szenario: Grenzen vorab abfragen")
+  void grenzenVorabAbfragen() throws Exception {
+    Fixture f = fixture("gr-abfrage");
+    String bindung = "\"projectId\":%d,\"boardId\":%d}".formatted(f.projectId, f.boardId);
+    String kit = token(f.owner, "/api/access-tokens/kit", "{\"name\":\"Kit\"," + bindung);
+    String ungebunden = token(f.owner, "{\"name\":\"ungebunden\"}");
+
+    JsonNode antwort = json.readTree(grenzen(appToken(f.owner, f), 200).getContentAsString());
+
+    assertThat(antwort.get("maxBytes").asLong()).isEqualTo(10_485_760L);
+    assertThat(antwort.get("maxPerCard").asInt()).isEqualTo(storage.maxPerCard());
+    assertThat(antwort.properties()).hasSize(2);
+    for (String zugang : List.of(f.token, kit)) {
+      assertThat(json.readTree(grenzen(zugang, 200).getContentAsString())).isEqualTo(antwort);
+    }
+    grenzen(ungebunden, 409);
+  }
+
+  @Test
+  void grenzenFuerEinenInhaberOhneMitgliedschaft_ergeben404() throws Exception {
+    Fixture f = fixture("gr-mitglied");
+    String email = "gr-mitglied-member@example.com";
+    Cookie member = session(email, PlatformRole.USER);
+    long memberId = users.findByEmail(email).orElseThrow().id();
+    memberships.save(
+        new ProjectMembership(null, f.projectId, memberId, ProjectRole.MEMBER, Instant.now()));
+    String memberToken = boundToken(member, f.projectId, f.boardId);
+    grenzen(memberToken, 200);
+
+    jdbc.update(
+        "DELETE FROM project_membership WHERE project_id = ? AND user_id = ?",
+        f.projectId,
+        memberId);
+
+    grenzen(memberToken, 404);
+  }
+
+  @Test
+  @DisplayName("Szenario: Höchstzahl erreicht")
+  void hoechstzahlErreicht() throws Exception {
+    Fixture f = fixture("ap-hoechstzahl");
+    long cardId = card(f.owner, f.boardId, "Karte");
+    String app = appToken(f.owner, f);
+    for (int i = 0; i < hoechstzahl; i++) {
+      hochladen(app, cardId, SKIZZE, 201);
+    }
+
+    MockHttpServletResponse abgewiesen = hochladen(app, cardId, SKIZZE, 409);
+
+    assertThat(json.readTree(abgewiesen.getContentAsString()).get("detail").asString())
+        .isEqualTo("Maximal " + hoechstzahl + " Anhänge pro Karte erlaubt");
+    assertThat(anhaenge(f.owner, cardId)).hasSize(hoechstzahl);
+  }
+
+  @Test
+  @DisplayName("Szenario: Archivierte Karte")
+  void hochladenAnArchivierteKarte() throws Exception {
+    Fixture f = fixture("ap-archiv");
+    long cardId = card(f.owner, f.boardId, "Karte");
+    jdbc.update("UPDATE card SET archived = true WHERE id = ?", cardId);
+
+    hochladen(appToken(f.owner, f), cardId, SKIZZE, 201);
+
+    assertThat(filenames(anhaenge(f.owner, cardId))).containsExactly(SKIZZE);
+  }
+
+  @Test
+  @DisplayName("Szenario: Karte einer anderen Tafel")
+  void hochladenAnKarteEinerAnderenTafel() throws Exception {
+    Fixture f = fixture("ap-tafel");
+    String app = appToken(f.owner, f);
+    long karteB = card(f.owner, createBoard(f.owner, f.projectId, "Tafel B"), "Karte B");
+    long imPapierkorb = card(f.owner, f.boardId, "Gelöscht");
+    jdbc.update("UPDATE card SET deleted_at = now() WHERE id = ?", imPapierkorb);
+    MockHttpServletResponse unbekannt = hochladen(app, NIE_VERGEBEN, SKIZZE, 404);
+
+    assertThat(json.readTree(unbekannt.getContentAsString()).get("detail").asString())
+        .isEqualTo("Karte nicht gefunden");
+    assertGleicheAntwort(hochladen(app, karteB, SKIZZE, 404), unbekannt);
+    assertGleicheAntwort(hochladen(app, imPapierkorb, SKIZZE, 404), unbekannt);
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM attachment_meta", Long.class)).isZero();
+  }
+
+  @Test
+  void hochladenOhneDasRechtDerRolle_wirdAbgewiesen() throws Exception {
+    Fixture f = fixture("ap-recht");
+    long cardId = card(f.owner, f.boardId, "Karte");
+    upload(f.owner, cardId, ENTWURF, PNG);
+    JsonNode vorher = anhaenge(f.owner, cardId);
+    String app = appToken(f.owner, f);
+
+    // role_permission setzt AbstractIntegrationTest nicht zurück, darum das finally.
+    int entzogen =
+        jdbc.update(
+            "DELETE FROM role_permission WHERE role = 'OWNER' AND permission_id ="
+                + " (SELECT id FROM permission WHERE key = 'ATTACHMENT_CREATE')");
+    try {
+      assertThat(entzogen).isEqualTo(1);
+      hochladen(app, cardId, SKIZZE, 403);
+    } finally {
+      jdbc.update(
+          "INSERT INTO role_permission (role, permission_id)"
+              + " SELECT 'OWNER', id FROM permission WHERE key = 'ATTACHMENT_CREATE'"
+              + " ON CONFLICT DO NOTHING");
+    }
+
+    assertThat(anhaenge(f.owner, cardId)).isEqualTo(vorher);
+  }
+
+  @Test
+  void dieselbeDateiZweimal_ergibtZweiAnhaengeOhneVerlaufseintrag() throws Exception {
+    Fixture f = fixture("ap-doppelt");
+    long cardId = card(f.owner, f.boardId, "Karte");
+    String app = appToken(f.owner, f);
+    long vorher = verlaufseintraege(cardId);
+
+    hochladen(app, cardId, SKIZZE, 201);
+    hochladen(app, cardId, SKIZZE, 201);
+
+    assertThat(filenames(anhaenge(f.owner, cardId))).containsExactly(SKIZZE, SKIZZE);
+    assertThat(verlaufseintraege(cardId)).isEqualTo(vorher);
+  }
+
+  @Test
+  void loeschenMitDemZugangDerApp_gibtEsNicht() throws Exception {
+    Fixture f = fixture("ap-loeschen");
+    long cardId = card(f.owner, f.boardId, "Karte");
+    String app = appToken(f.owner, f);
+    long anhang =
+        json.readTree(hochladen(app, cardId, SKIZZE, 201).getContentAsString()).get("id").asLong();
+
+    perform(
+        delete("/api/kanban/items/" + cardId + "/attachments/" + anhang).header(TOKEN_HEADER, app),
+        405);
+
+    assertThat(anhaenge(f.owner, cardId)).hasSize(1);
   }
 
   // --- Weitere Fälle --------------------------------------------------------
@@ -293,6 +492,29 @@ class KanbanCompatAttachmentIT extends AbstractIntegrationTest {
     return mvc.perform(request).andExpect(status().is(expected)).andReturn().getResponse();
   }
 
+  /** Lädt {@link #PNG} über die Kanban-Strecke hoch. */
+  private MockHttpServletResponse hochladen(
+      String token, long cardId, String filename, int expected) throws Exception {
+    return mvc.perform(
+            multipart("/api/kanban/items/" + cardId + "/attachments")
+                .file(new MockMultipartFile("file", filename, "image/png", PNG))
+                .header(TOKEN_HEADER, token))
+        .andExpect(status().is(expected))
+        .andReturn()
+        .getResponse();
+  }
+
+  private MockHttpServletResponse grenzen(String token, int expected) throws Exception {
+    return perform(get("/api/kanban/attachments/limits").header(TOKEN_HEADER, token), expected);
+  }
+
+  /** Die Anhänge der Karte, wie die Sitzung im Browser sie sieht. */
+  private JsonNode anhaenge(Cookie session, long cardId) throws Exception {
+    return json.readTree(
+        perform(get("/api/cards/" + cardId + "/attachments").cookie(session), 200)
+            .getContentAsString());
+  }
+
   private static List<String> filenames(JsonNode liste) {
     List<String> namen = new ArrayList<>();
     liste.forEach(a -> namen.add(a.get("filename").asString()));
@@ -365,13 +587,21 @@ class KanbanCompatAttachmentIT extends AbstractIntegrationTest {
             .formatted(projectId, boardId));
   }
 
+  /** Der Zugang der Desktop-App an der Tafel der Fixture. */
+  private String appToken(Cookie session, Fixture f) throws Exception {
+    return token(
+        session,
+        "/api/access-tokens/app",
+        "{\"projectId\":%d,\"boardId\":%d}".formatted(f.projectId, f.boardId));
+  }
+
   private String token(Cookie session, String request) throws Exception {
+    return token(session, "/api/access-tokens", request);
+  }
+
+  private String token(Cookie session, String pfad, String request) throws Exception {
     return json.readTree(
-            mvc.perform(
-                    post("/api/access-tokens")
-                        .cookie(session)
-                        .contentType("application/json")
-                        .content(request))
+            mvc.perform(post(pfad).cookie(session).contentType("application/json").content(request))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse()

@@ -16,7 +16,8 @@ export interface HochgeladenerAnhang {
  * `hochladen` liefert `null`, wenn der Upload scheitert, und setzt dann `fehler`. Upload und
  * Vorschau-Abruf sind zwei Aufrufe: Scheitert nur die Vorschau, ist der Anhang angekommen und kommt
  * zurück — ein erneuter Versuch wäre ein zweiter, unnötiger Anhang. Mit `vorschau: false` holt es
- * auch bei einem Bild keine.
+ * auch bei einem Bild keine. `beiFehler` erfährt den Grund eines gescheiterten Uploads — denselben
+ * Text wie `fehler` —, damit ein Aufrufer mit mehreren Dateien ihn je Datei nennen kann (Issue #2516).
  */
 export function useAnhangHochladen(api: Pick<AttachmentsApi, 'upload' | 'fetchBlob'>) {
   const t = useT()
@@ -25,14 +26,16 @@ export function useAnhangHochladen(api: Pick<AttachmentsApi, 'upload' | 'fetchBl
   const hochladen = async (
     cardId: number,
     datei: File,
-    { vorschau = true }: { vorschau?: boolean } = {},
+    { vorschau = true, beiFehler }: { vorschau?: boolean; beiFehler?: (grund: string) => void } = {},
   ): Promise<HochgeladenerAnhang | null> => {
     setFehler(null)
     let anhang: Attachment
     try {
       anhang = await api.upload(cardId, datei)
     } catch (error_: unknown) {
-      setFehler(apiErrorMessage(error_, t.KARTE.UPLOAD_FEHLER))
+      const grund = apiErrorMessage(error_, t.KARTE.UPLOAD_FEHLER)
+      setFehler(grund)
+      beiFehler?.(grund)
       return null
     }
     if (!vorschau || !anhang.contentType.startsWith('image/')) {

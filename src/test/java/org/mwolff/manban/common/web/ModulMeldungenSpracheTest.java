@@ -9,6 +9,7 @@ import org.mwolff.manban.accesstoken.application.AccessTokenNotFoundException;
 import org.mwolff.manban.accesstoken.application.InvalidTokenBindingException;
 import org.mwolff.manban.attachment.application.AttachmentLimitExceededException;
 import org.mwolff.manban.attachment.application.AttachmentNotFoundException;
+import org.mwolff.manban.attachment.application.AttachmentUploadUnavailableException;
 import org.mwolff.manban.auth.application.InvalidLoginCodeException;
 import org.mwolff.manban.auth.application.UserNotApprovedException;
 import org.mwolff.manban.board.application.BoardNotFoundException;
@@ -20,6 +21,7 @@ import org.mwolff.manban.card.application.InvalidDerivedFromException;
 import org.mwolff.manban.comment.application.CommentNotFoundException;
 import org.mwolff.manban.common.i18n.SprachFixture;
 import org.mwolff.manban.common.i18n.Sprache;
+import org.mwolff.manban.kanbancompat.application.AnhangNurMitAppZugangException;
 import org.mwolff.manban.kanbancompat.application.IdempotencyKeyReusedException;
 import org.mwolff.manban.kanbancompat.application.InvalidKanbanColumnException;
 import org.mwolff.manban.kanbancompat.application.TokenNotBoundException;
@@ -98,6 +100,10 @@ class ModulMeldungenSpracheTest {
         .isEqualTo("Unknown Kanban column: ANSTEHEND");
     assertThat(englischesDetail(new TokenNotBoundException()))
         .isEqualTo("Token is not bound to a board. Please use a board-bound Kanban token.");
+    assertThat(englischesDetail(new AnhangNurMitAppZugangException()))
+        .isEqualTo(
+            "This access cannot upload attachments; that is only possible after signing in with"
+                + " the browser or with the access of the desktop app.");
   }
 
   @Test
@@ -152,5 +158,9 @@ class ModulMeldungenSpracheTest {
         .isEqualTo("Attachment not found");
     assertThat(englischesDetail(new AttachmentLimitExceededException(20)))
         .isEqualTo("At most 20 attachments per card are allowed");
+    assertThat(englischesDetail(new AttachmentUploadUnavailableException()))
+        .isEqualTo(
+            "There is no uploading of attachments for this board: it lives in an external"
+                + " system.");
   }
 }

@@ -182,6 +182,27 @@ function folgeDerVorschau(status: number, type: string | undefined): void {
 }
 
 /**
+ * Liest eine Fehlerantwort zu einem {@link ApiError}: Status, `detail`/`title`, `fieldErrors` und `type`
+ * aus dem RFC-9457-Rumpf, sonst der Roh-Rumpf bzw. `statusText` als `message` (Issue #2516).
+ *
+ * Löst bewusst nichts aus — weder den 401-Haken noch eine Folge der Vorschau: Das entscheidet der
+ * Aufrufer. So nutzen {@link apiFetch} und die Direktaufrufe an ihm vorbei (Multipart-Upload)
+ * dieselbe Lesart, und die Meldung des Servers kommt auch dort an.
+ */
+export async function fehlerAusAntwort(response: Response): Promise<ApiError> {
+  // Stryker disable next-line ArrowFunction: gleichwertig — ein undefinierter Body scheitert in `parseProblem` am JSON und fällt wie `''` auf `statusText`
+  const body = await response.text().catch(() => '')
+  const problem = parseProblem(body)
+  return new ApiError(
+    response.status,
+    problem.message ?? (body || response.statusText),
+    problem.fieldErrors,
+    problem.message,
+    problem.type,
+  )
+}
+
+/**
  * Dünner Fetch-Wrapper. Sendet Cookies mit (Session-Auth), setzt JSON-Header und `X-Vorschau` und
  * wirft {@link ApiError} bei nicht-2xx-Antworten. Leere Antworten -> undefined.
  */
@@ -199,19 +220,11 @@ export async function apiFetch<T>(
   })
 
   if (!response.ok) {
-    // Stryker disable next-line ArrowFunction: gleichwertig — ein undefinierter Body scheitert in `parseProblem` am JSON und fällt wie `''` auf `statusText`
-    const body = await response.text().catch(() => '')
-    const problem = parseProblem(body)
+    const error = await fehlerAusAntwort(response)
     notifyUnauthorized(response.status)
-    folgeDerVorschau(response.status, problem.type)
+    folgeDerVorschau(response.status, error.type)
     // Auch nach dem Neuladen wirft der Aufruf, damit kein Aufrufer mit leeren Daten weitermacht.
-    throw new ApiError(
-      response.status,
-      problem.message ?? (body || response.statusText),
-      problem.fieldErrors,
-      problem.message,
-      problem.type,
-    )
+    throw error
   }
 
   const text = await response.text()

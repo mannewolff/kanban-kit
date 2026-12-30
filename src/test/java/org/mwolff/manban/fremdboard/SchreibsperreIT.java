@@ -74,11 +74,12 @@ class SchreibsperreIT extends AbstractIntegrationTest {
   private static final String STANDING_CONSENT = "/api/kanban/publish-standing-consent";
 
   /**
-   * Aufrufe, die nur der Zugang der Desktop-App ausführen darf (Issues #2340, #2350 und #2483): Mit
-   * dem gewöhnlichen Zugang endeten sie an der Art des Zugangs, noch vor der Sperre.
+   * Aufrufe, die nur der Zugang der Desktop-App ausführen darf (Issues #2340, #2350, #2483 und
+   * #2517): Mit dem gewöhnlichen Zugang endeten sie an der Art des Zugangs, noch vor der Sperre.
    */
   private static final Set<String> NUR_APP_ZUGANG =
       Set.of(
+          "POST /api/kanban/items/{id}/attachments",
           "POST " + PUBLISH_ORDERS + "/{id}/confirmation",
           "POST " + PUBLISH_ORDERS + "/{id}/phrase-confirmation",
           "POST " + STANDING_CONSENT,
@@ -271,6 +272,7 @@ class SchreibsperreIT extends AbstractIntegrationTest {
             "POST /api/cards/{cardId}/attachments",
             "DELETE /api/attachments/{id}",
             "POST /api/kanban/items",
+            "POST /api/kanban/items/{id}/attachments",
             "POST /api/kanban/items/{id}/comments",
             "PATCH /api/kanban/items/{id}/comments/{commentId}",
             "PUT /api/kanban/items/{id}/move",
@@ -317,6 +319,31 @@ class SchreibsperreIT extends AbstractIntegrationTest {
             jdbc.queryForObject(
                 "SELECT count(*) FROM comment WHERE card_id = ?", Integer.class, ids.get("card")))
         .isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("Szenario: Grenzen bei einem Board in einem fremden System")
+  void grenzenBeiEinemBoardInEinemFremdenSystem() throws Exception {
+    // Given: Eine Tafel, die kein Hochladen kennt, kennt auch die Abfrage nicht; ein unbekannter
+    // Pfad steht für sie. Verglichen wird nur der Status, der Text weicht bewusst ab (Plan #2513
+    // E5).
+    int ohneHochladen =
+        mvc.perform(get("/api/kanban/gibt-es-nicht").header(TOKEN_HEADER, appToken))
+            .andReturn()
+            .getResponse()
+            .getStatus();
+
+    // When / Then: für den Zugang der App wie für den gewöhnlichen
+    for (String zugang : List.of(appToken, token)) {
+      MockHttpServletResponse antwort =
+          mvc.perform(get("/api/kanban/attachments/limits").header(TOKEN_HEADER, zugang))
+              .andReturn()
+              .getResponse();
+      assertThat(antwort.getStatus()).isEqualTo(404).isEqualTo(ohneHochladen);
+      assertThat(antwort.getContentAsString(StandardCharsets.UTF_8))
+          .contains("fremden System")
+          .doesNotContain("maxBytes");
+    }
   }
 
   @Test

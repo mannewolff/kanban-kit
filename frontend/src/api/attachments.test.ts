@@ -8,6 +8,7 @@ function spyFetch(overrides: Partial<Response> = {}) {
     status: 200,
     statusText: 'OK',
     json: () => Promise.resolve({}),
+    text: () => Promise.resolve(''),
     blob: () => Promise.resolve(new Blob(['data'])),
     ...overrides,
   } as Response)
@@ -56,6 +57,24 @@ describe('attachmentsApi', () => {
     spyFetch({ ok: false, status: 413, statusText: 'Payload Too Large' })
     const file = new File(['content'], 'doc.pdf', { type: 'application/pdf' })
     await expect(attachmentsApi.upload(7, file)).rejects.toBeInstanceOf(ApiError)
+  })
+
+  it.each([
+    [413, 'Payload Too Large', 'Die Datei ist zu groß.'],
+    [409, 'Conflict', 'Die Karte hat schon die Höchstzahl an Anhängen.'],
+  ])('upload trägt bei %i Status und detail der Antwort im ApiError', async (status, statusText, detail) => {
+    spyFetch({ ok: false, status, statusText, text: () => Promise.resolve(JSON.stringify({ detail })) })
+    const file = new File(['content'], 'doc.pdf', { type: 'application/pdf' })
+    await expect(attachmentsApi.upload(7, file)).rejects.toMatchObject({ status, detail })
+  })
+
+  it('upload lässt detail bei einem nicht lesbaren Rumpf leer', async () => {
+    spyFetch({ ok: false, status: 413, statusText: 'Payload Too Large', text: () => Promise.reject(new Error('kaputt')) })
+    const file = new File(['content'], 'doc.pdf', { type: 'application/pdf' })
+    const error: unknown = await attachmentsApi.upload(7, file).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).status).toBe(413)
+    expect((error as ApiError).detail).toBeUndefined()
   })
 
   it('remove ruft DELETE /api/attachments/{id}', async () => {

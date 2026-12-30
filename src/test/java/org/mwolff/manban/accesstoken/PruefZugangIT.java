@@ -2,6 +2,7 @@ package org.mwolff.manban.accesstoken;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
@@ -29,7 +30,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpMethod;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
@@ -290,6 +293,24 @@ class PruefZugangIT extends AbstractIntegrationTest {
     }
   }
 
+  /** Issue #2517: Hochladen darf nur der Zugang der Desktop-App, auch mit einer echten Datei. */
+  @Test
+  void hochladenMitEinerDateiIstGesperrt() throws Exception {
+    long id = karteAnlegen(boardId, "Bestand");
+
+    erwarteGesperrt(
+        multipart(ITEMS + "/" + id + "/attachments")
+            .file(new MockMultipartFile("file", "skizze.png", "image/png", new byte[] {1})));
+
+    assertThat(lese(get("/api/cards/" + id + "/attachments").cookie(owner))).isEmpty();
+  }
+
+  /** Issue #2518: Die Grenzen für Anhänge fragt der Zugang der Prüfung nicht ab. */
+  @Test
+  void grenzenAbfragenIstGesperrt() throws Exception {
+    erwarteGesperrt(get("/api/kanban/attachments/limits"));
+  }
+
   @Test
   void dieUebrigeApiIstGesperrt() throws Exception {
     long id = karteAnlegen(boardId, "Bestand");
@@ -372,7 +393,7 @@ class PruefZugangIT extends AbstractIntegrationTest {
     assertThat(spalten.findValues("title")).isEmpty();
   }
 
-  private void erwarteGesperrt(MockHttpServletRequestBuilder aufruf) throws Exception {
+  private void erwarteGesperrt(AbstractMockHttpServletRequestBuilder<?> aufruf) throws Exception {
     var ergebnis = mvc.perform(aufruf.header(TOKEN_HEADER, pruefung)).andReturn();
     String beschreibung =
         ergebnis.getRequest().getMethod() + " " + ergebnis.getRequest().getRequestURI();

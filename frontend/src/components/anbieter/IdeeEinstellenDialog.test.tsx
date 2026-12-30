@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Board } from '../../api/boards'
+import { ApiError } from '../../api/client'
 import { renderMitSprache } from '../../i18n/renderMitSprache'
 import { IdeeEinstellenDialog } from './IdeeEinstellenDialog'
 
@@ -80,7 +81,7 @@ describe('IdeeEinstellenDialog', () => {
 
     expect(
       await screen.findByText(
-        'Die Idee ist angelegt, aber diese Dateien ließen sich nicht anhängen: liste.pdf. Hänge sie an der Karte erneut an.',
+        'Die Idee ist angelegt, aber diese Dateien ließen sich nicht anhängen: liste.pdf (Upload fehlgeschlagen: Die Datei ist zu groß, oder die Karte hat schon die Höchstzahl an Anhängen.). Hänge sie an der Karte erneut an.',
       ),
     ).toBeInTheDocument()
     expect(upload).toHaveBeenCalledTimes(2)
@@ -205,7 +206,40 @@ describe('IdeeEinstellenDialog', () => {
 
     expect(
       await screen.findByText(
-        'The idea has been created, but these files could not be attached: sketch.pdf. Attach them to the card again.',
+        'The idea has been created, but these files could not be attached: sketch.pdf (Upload failed: the file is too large, or the card already has the maximum number of attachments.). Attach them to the card again.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  const zweiGruende = vi.fn((_karte: number, datei: File) =>
+    Promise.reject(
+      datei.name === 'skizze.pdf'
+        ? new ApiError(413, 'Die Datei ist zu groß.', undefined, 'Die Datei ist zu groß.')
+        : new ApiError(409, 'Höchstzahl erreicht.', undefined, 'Höchstzahl erreicht.'),
+    ),
+  )
+
+  it('nennt hinter jeder nicht angehängten Datei ihren eigenen Grund', async () => {
+    zeigen(zweiGruende)
+    ausfuellen('Export als CSV', dateien())
+    fireEvent.click(screen.getByRole('button', { name: 'Einstellen' }))
+
+    expect(
+      await screen.findByText(
+        'Die Idee ist angelegt, aber diese Dateien ließen sich nicht anhängen: skizze.pdf (Die Datei ist zu groß.), liste.pdf (Höchstzahl erreicht.). Hänge sie an der Karte erneut an.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('nennt hinter jeder nicht angehängten Datei ihren eigenen Grund auch englisch', async () => {
+    zeigen(zweiGruende, undefined, BOARDS, 'en')
+    fireEvent.change(screen.getByLabelText('Your idea'), { target: { value: 'CSV export' } })
+    fireEvent.change(screen.getByLabelText('Attach files'), { target: { files: dateien() } })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+
+    expect(
+      await screen.findByText(
+        'The idea has been created, but these files could not be attached: skizze.pdf (Die Datei ist zu groß.), liste.pdf (Höchstzahl erreicht.). Attach them to the card again.',
       ),
     ).toBeInTheDocument()
   })

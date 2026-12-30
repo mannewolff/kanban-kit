@@ -693,7 +693,7 @@ export const en: Woerterbuch = {
     KOMMENTAR_ANLEGEN_FEHLER: 'Creating the comment failed.',
     KOMMENTAR_LOESCHEN_FEHLER: 'Deleting the comment failed.',
     KOMMENTAR_SPEICHERN_FEHLER: 'Saving the comment failed.',
-    UPLOAD_FEHLER: 'Upload failed (attachment limit may have been reached).',
+    UPLOAD_FEHLER: 'Upload failed: the file is too large, or the card already has the maximum number of attachments.',
     VORSCHAU_NACH_UPLOAD_FEHLER: 'Attachment uploaded, but the preview could not be loaded.',
     ANHANG_LOESCHEN_FEHLER: 'Deleting the attachment failed.',
     VORSCHAU_FEHLER: 'The preview could not be loaded.',

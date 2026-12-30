@@ -18,6 +18,15 @@ spring:
     basename: i18n/messages
     fallback-to-system-locale: false
 
+  # Größe von Anhängen (Issue #2515, Plan #2513 A4, E1). Je Datei 10 MB (10.485.760 Byte), im
+  # Browser wie in der Desktop-App; eine Datei mit genau 10 MB wird angenommen. Die Grenze setzt
+  # allein Spring beim Lesen der Anfrage, eine zweite Prüfung im Dienst gibt es nicht. Je Anfrage
+  # 1 MB mehr, damit eine Datei mit genau 10 MB samt multipart-Rahmen durchgeht.
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+
   datasource:
     url: ${MANBAN_DB_URL:jdbc:postgresql://localhost:5432/manban}
     username: ${MANBAN_DB_USER:manban}
@@ -102,6 +111,11 @@ server:
   tomcat:
     threads:
       max: ${MANBAN_SERVER_THREADS_MAX:600}
+    # Ungelesener Rest einer abgewiesenen Anfrage (Issue #2515, Plan #2513 E1). Tomcat liest nach
+    # einer Abweisung bis zu dieser Menge weiter und verwirft sie; mit der Vorgabe von 2 MB trennte
+    # er bei einer zu großen Datei die Verbindung, und statt „zu groß“ (413) käme ein Netzfehler an.
+    # Unbegrenzt ließe jeden beliebig lange senden; über etwa 50 MB bleibt der Netzfehler möglich.
+    max-swallow-size: 50MB
 
 manban:
   # Ausdrücklicher Entwicklungs-/Testbetrieb. Ohne diesen Schalter gilt jeder Start als

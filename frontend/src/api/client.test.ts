@@ -3,6 +3,7 @@ import {
   apiFetch,
   ApiError,
   apiErrorMessage,
+  fehlerAusAntwort,
   istVorschauVerborgen,
   notifyUnauthorized,
   setNeuLaden,
@@ -529,5 +530,45 @@ describe('apiErrorMessage', () => {
     expect(apiErrorMessage(new ApiError(409, 'x', undefined, 'Column not empty'), en.FEHLER_UNBEKANNT)).toBe(
       'Column not empty',
     )
+  })
+})
+
+describe('fehlerAusAntwort', () => {
+  it('liest Status, detail, fieldErrors und type aus einer Fehlerantwort', async () => {
+    const antwort = {
+      status: 413,
+      statusText: 'Payload Too Large',
+      text: () =>
+        Promise.resolve(JSON.stringify({ detail: 'Die Datei ist zu groß.', type: 'zu-gross', fieldErrors: { file: 'zu groß' } })),
+    } as Response
+    const error = await fehlerAusAntwort(antwort)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.status).toBe(413)
+    expect(error.message).toBe('Die Datei ist zu groß.')
+    expect(error.detail).toBe('Die Datei ist zu groß.')
+    expect(error.type).toBe('zu-gross')
+    expect(error.fieldErrors).toEqual({ file: 'zu groß' })
+  })
+
+  it('lässt detail bei einem nicht lesbaren Rumpf leer und nimmt statusText als message', async () => {
+    const antwort = { status: 500, statusText: 'Server Error', text: () => Promise.reject(new Error('kaputt')) } as Response
+    const error = await fehlerAusAntwort(antwort)
+    expect(error.detail).toBeUndefined()
+    expect(error.message).toBe('Server Error')
+  })
+
+  it('löst weder den 401-Haken noch eine Folge der Vorschau aus', async () => {
+    const handler = vi.fn()
+    const laden = vi.fn()
+    setUnauthorizedHandler(handler)
+    setNeuLaden(laden)
+    await fehlerAusAntwort({ status: 401, statusText: 'Unauthorized', text: () => Promise.resolve('') } as Response)
+    await fehlerAusAntwort({
+      status: 409,
+      statusText: 'Conflict',
+      text: () => Promise.resolve(JSON.stringify({ type: 'vorschau-gewechselt' })),
+    } as Response)
+    expect(handler).not.toHaveBeenCalled()
+    expect(laden).not.toHaveBeenCalled()
   })
 })

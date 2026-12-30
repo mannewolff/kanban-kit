@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /**
@@ -80,6 +81,11 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
    * Schlüssel des {@code detail} für Unique-Kollisionen — ohne Constraint-Namen oder Treibertext.
    */
   static final String CONFLICT_DETAIL = "common.fehler.konflikt";
+
+  /**
+   * Schlüssel des {@code detail} für eine zu große Datei (Issue #2515) — ohne die Grenze als Zahl.
+   */
+  static final String ZU_GROSS_DETAIL = "common.fehler.datei-zu-gross";
 
   /** SQLState einer Unique-Verletzung ({@code unique_violation}, SQL-Standard-Klasse 23). */
   private static final String SQLSTATE_UNIQUE_VIOLATION = "23505";
@@ -193,6 +199,27 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
     problem.setProperty("fieldErrors", fieldErrors);
     return ResponseEntity.status(status).headers(headers).body(problem);
+  }
+
+  /**
+   * Zu große Datei oder Anfrage: 413 mit eigenem Text in der Sprache der Anfrage (Issue #2515, Plan
+   * #2513 A7). Die Grenze setzt allein Spring beim Lesen der Anfrage; der Text nennt sie nicht als
+   * Zahl (E6), weil die Ausnahme sie nicht trägt (−1) und ein Betreiber sie ändern kann. So
+   * unterscheidet ein Client „zu groß“ (413) von „Höchstzahl erreicht“ (409, {@code
+   * attachment.limit}).
+   *
+   * <p>Rückgabetyp {@code @Nullable} wie in der Basisklasse (siehe {@link
+   * #handleMethodArgumentNotValid}); diese Implementierung gibt nie null zurück.
+   */
+  @Override
+  protected @Nullable ResponseEntity<Object> handleMaxUploadSizeExceededException(
+      MaxUploadSizeExceededException ex,
+      HttpHeaders headers,
+      HttpStatusCode status,
+      WebRequest request) {
+    return ResponseEntity.status(status)
+        .headers(headers)
+        .body(problem(status, text(ZU_GROSS_DETAIL)));
   }
 
   /**

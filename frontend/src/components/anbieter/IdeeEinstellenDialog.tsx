@@ -70,10 +70,14 @@ export function IdeeEinstellenDialog({
       setSendet(false)
       return
     }
+    // Je nicht angehängter Datei ihr Name mit dem Grund in Klammern (Plan #2513, E7).
     const gescheitert: string[] = []
     for (const datei of dateien) {
       // eslint-disable-next-line no-await-in-loop -- nacheinander: Die Anhangsgrenze des Servers trifft dann die letzten Dateien, nicht zufällige
-      if ((await hochladen(karteId, datei, { vorschau: false })) == null) gescheitert.push(datei.name)
+      await hochladen(karteId, datei, {
+        vorschau: false,
+        beiFehler: (grund) => gescheitert.push(`${datei.name} (${grund})`),
+      })
     }
     onEingestellt()
     if (gescheitert.length === 0) {

@@ -1,7 +1,8 @@
 // Diese vier Aufrufe laufen bewusst an `apiFetch` vorbei (Multipart-Upload, Blob-Abruf) und
 // melden eine `401` deshalb selbst, damit auch hier die Sitzungsregel greift. Die Kopfzeile
-// `X-Vorschau` tragen sie wie jeder andere Aufruf (Plan #1914, E8).
-import { ApiError, notifyUnauthorized, vorschauKopf } from './client'
+// `X-Vorschau` tragen sie wie jeder andere Aufruf (Plan #1914, E8). `upload` liest den Rumpf
+// einer Fehlerantwort, damit der Grund des Servers (etwa „Datei zu groß“) ankommt (Issue #2516).
+import { ApiError, fehlerAusAntwort, notifyUnauthorized, vorschauKopf } from './client'
 
 export interface Attachment {
   id: number
@@ -32,7 +33,7 @@ async function upload(cardId: number, file: File): Promise<Attachment> {
   })
   if (!res.ok) {
     notifyUnauthorized(res.status)
-    throw new ApiError(res.status, res.statusText)
+    throw await fehlerAusAntwort(res)
   }
   return res.json()
 }

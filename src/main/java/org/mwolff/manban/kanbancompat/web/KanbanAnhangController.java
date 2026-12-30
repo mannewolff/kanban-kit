@@ -14,8 +14,10 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.io.IOException;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import org.mwolff.manban.attachment.application.AttachmentLimitsService.AttachmentLimits;
 import org.mwolff.manban.attachment.application.AttachmentService.AttachmentView;
 import org.mwolff.manban.attachment.application.AttachmentService.Download;
 import org.mwolff.manban.common.web.api.ApiSchemas;
@@ -25,21 +27,29 @@ import org.mwolff.manban.kanbancompat.application.KanbanAnhangService;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
- * Anhänge einer Karte über das board-gebundene Projekt-Token lesen (Issue #1699, Plan #1694).
+ * Anhänge einer Karte über das board-gebundene Projekt-Token lesen (Issue #1699, Plan #1694) und
+ * mit dem Zugang der Desktop-App hochladen (Issue #2517, Plan #2513); die Grenzen dafür vorab
+ * abfragen (Issue #2518).
  *
- * <p>Nur lesende Aufrufe: Hochladen und Löschen über das Token gibt es unter {@code /api/kanban}
- * nicht, sie bleiben dem angemeldeten Menschen an {@code /api/cards/**} und {@code
- * /api/attachments/**} vorbehalten. Beide Aufrufe sind {@code VERLAESSLICH}, weil das Kit darauf
- * ein Kommando baut; der Vertragsschnappschuss in {@code OpenApiIT} macht jede Änderung sichtbar.
+ * <p>Lesen und die Grenzen abfragen darf jedes gebundene Token, hochladen allein der Zugang der
+ * Desktop-App. Löschen gibt es unter {@code /api/kanban} nicht, es bleibt dem angemeldeten Menschen
+ * an {@code /api/attachments/**} vorbehalten. Alle Aufrufe sind {@code VERLAESSLICH}, weil Kit und
+ * Desktop-App darauf bauen; der Vertragsschnappschuss in {@code OpenApiIT} macht jede Änderung
+ * sichtbar.
  */
 @Tag(name = TAG_NAME, description = TAG_BESCHREIBUNG)
 @RestController
@@ -96,6 +106,106 @@ class KanbanAnhangController {
       @Nullable Authentication authentication,
       @Parameter(description = BESCHREIBUNG_ID, example = "4711") @PathVariable long id) {
     return service.list(principal(authentication), id);
+  }
+
+  @Operation(
+      summary = "Anhang an eine Karte hochladen",
+      description =
+          "Lädt eine Datei als multipart/form-data im Feld file hoch und hängt sie an eine Karte"
+              + " des gebundenen Boards. Erlaubt ist das nur dem Zugang der Desktop-App, mit den"
+              + " Rechten seines Inhabers; jeder andere Zugang bekommt 403. Der Dateiname kommt aus"
+              + " dem Feld; fehlt er, heißt die Datei datei. Je Datei gelten höchstens 10 MB"
+              + " (10.485.760 Byte); eine größere ergibt 413. Dieselbe Datei zweimal hochgeladen"
+              + " ergibt zwei Anhänge. Eine Karte außerhalb des gebundenen Boards, im Papierkorb"
+              + " oder dem Inhaber verborgen ergibt dieselbe Antwort 404 wie eine unbekannte; an"
+              + " eine archivierte Karte lässt sich hochladen. "
+              + TOKEN_BINDUNG)
+  @ApiResponse(responseCode = "201", description = "Die Metadaten des angelegten Anhangs.")
+  @ApiResponse(
+      responseCode = "400",
+      description = "Der Teil file fehlt in der Anfrage.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "403",
+      description =
+          "Der Zugang ist nicht der der Desktop-App, oder die Projekt-Rolle seines Inhabers"
+              + " umfasst ATTACHMENT_CREATE nicht.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "404",
+      description =
+          "Karte nicht gefunden — einheitlich für eine unbekannte und eine unerreichbare Karte.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "409",
+      description =
+          "Der Zugang ist an kein Board gebunden, die Karte hat schon die Höchstzahl an"
+              + " Anhängen, oder das Board des Projekts liegt in einem fremden System (type"
+              + " fremdes-board).",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "413",
+      description = "Die Datei ist größer als 10 MB (10.485.760 Byte).",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiVertrag(stabilitaet = Stabilitaet.VERLAESSLICH, recht = "ATTACHMENT_CREATE")
+  @PostMapping(path = "/items/{id}/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  @ResponseStatus(HttpStatus.CREATED)
+  AttachmentView upload(
+      @Nullable Authentication authentication,
+      @Parameter(description = BESCHREIBUNG_ID, example = "4711") @PathVariable long id,
+      @Parameter(description = "Die Datei; ihr Dateiname wird übernommen.") @RequestParam("file")
+          MultipartFile file)
+      throws IOException {
+    String filename = file.getOriginalFilename() == null ? "datei" : file.getOriginalFilename();
+    return service.upload(principal(authentication), id, filename, file);
+  }
+
+  @Operation(
+      summary = "Grenzen für Anhänge abfragen",
+      description =
+          "Nennt die größte erlaubte Datei in Byte (maxBytes) und die Höchstzahl der Anhänge je"
+              + " Karte (maxPerCard), so wie sie beim Hochladen tatsächlich gelten. Damit kann die"
+              + " Desktop-App vor einem vergeblichen Versuch warnen. Jedes gültige board-gebundene"
+              + " Token darf fragen, ein Recht zum Hochladen braucht es nicht. Liegt das Board des"
+              + " Projekts in einem fremden System, gibt es dort kein Hochladen, und die Antwort"
+              + " ist 404 wie bei einer Tafel, die das Hochladen nicht kennt. "
+              + TOKEN_BINDUNG)
+  @ApiResponse(responseCode = "200", description = "Die geltenden Grenzen.")
+  @ApiResponse(
+      responseCode = "404",
+      description =
+          "Das Board des Projekts liegt in einem fremden System, oder der Inhaber des Zugangs ist"
+              + " kein Mitglied des Projekts mehr.",
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiResponse(
+      responseCode = "409",
+      description = NICHT_GEBUNDEN,
+      content =
+          @Content(
+              mediaType = ApiSchemas.PROBLEM_JSON,
+              schema = @Schema(ref = ApiSchemas.PROBLEM_DETAIL_REF)))
+  @ApiVertrag(stabilitaet = Stabilitaet.VERLAESSLICH)
+  @GetMapping("/attachments/limits")
+  AttachmentLimits limits(@Nullable Authentication authentication) {
+    return service.limits(principal(authentication));
   }
 
   /**
