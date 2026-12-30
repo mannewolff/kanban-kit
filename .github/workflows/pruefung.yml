@@ -39,6 +39,11 @@ name: Volle Prüfung
 # von `setup-java`; dafuer muss der Pfad woertlich derselbe sein, `~` faende sie nicht. Findet er nichts,
 # bleibt es beim vollen Laden.
 #
+# `mutation-backend` hat dabei einen eigenen Schluessel (Issue #2522). Ein Schluessel wird nur einmal
+# gespeichert, und bei einem gemeinsamen war das immer der schnelle Job `paket`. Dessen Bestand traegt kein
+# PIT, darum lud jeder Mutationslauf es neu und scheiterte an einem 429. Der eigene Eintrag beginnt mit
+# demselben Namen: Nach einem Release-Commit finden ihn auch die anderen Maven-Jobs.
+#
 # Die fuenf Pruefschritte starten den Treiber mit `exec` (Issue #2416): Beim Abbruch eines Laufs schickt
 # GitHub das Signal nur an die Shell des Schritts. `exec` setzt den Treiber an ihre Stelle, und er legt
 # noch ab, was gruen zu Ende lief.
@@ -254,6 +259,11 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
+          # Eigener Schluessel (Issue #2522): scripts/mutationspruefung.mjs unterscheidet ihn von den
+          # beiden anderen Maven-Jobs.
+          cache-dependency-path: |
+            pom.xml
+            scripts/mutationspruefung.mjs
       - name: Früheren Maven-Bestand laden
         if: steps.jdk.outputs.cache-hit != 'true'
         continue-on-error: true

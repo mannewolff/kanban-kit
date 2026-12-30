@@ -699,6 +699,18 @@ test('verfehlt der Maven-Cache seinen Schlüssel, lädt jeder Maven-Job den jün
   }
 });
 
+test('mutation-backend speichert seinen Maven-Bestand unter einem eigenen Schlüssel (Issue #2522)', () => {
+  // Ein Schlüssel wird nur einmal gespeichert. Teilen sich die Maven-Jobs einen, gewinnt der schnellste,
+  // `paket`, und dessen Bestand trägt kein PIT: Jeder Vollauf lüde es neu und hinge an Maven Central.
+  const quellen = (job) => nutzt(job, 'actions/setup-java')[0].with['cache-dependency-path'];
+  const mitPit = Object.keys(JOBS).filter((job) => jobPruefungen(job, KOMMANDOS).includes('node scripts/mutationspruefung.mjs vollauf backend'));
+  assert.deepEqual(mitPit, ['mutation-backend']);
+  // pom.xml bleibt dabei, sonst träfe der Schlüssel auch nach einer geänderten Abhängigkeit.
+  assert.deepEqual(quellen('mutation-backend')?.split('\n'), ['pom.xml', 'scripts/mutationspruefung.mjs']);
+  for (const pfad of quellen('mutation-backend').split('\n')) assert.ok(existsSync(join(WURZEL, pfad)), pfad);
+  for (const job of ['paket', 'backend']) assert.equal(quellen(job), undefined, job);
+});
+
 test('das Gedächtnis wird vor der Mutationsprüfung geladen', () => {
   const { steps } = WORKFLOW.jobs['mutation-backend'];
   const [laden] = treiberSchritte('mutation-backend', 'gedaechtnis');
