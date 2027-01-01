@@ -264,7 +264,8 @@
     "stage2": true,
     "stage3": true,
     "publish": true,
-    "dailyCostUsd": 500
+    "dailyCostUsd": 500,
+    "intervalMinutes": 10
   }, "pushCheck": {
     "location": "buildService",
     "branch": "kit-pruefung"
