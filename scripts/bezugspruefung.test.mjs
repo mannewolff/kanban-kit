@@ -466,12 +466,16 @@ test('abbilderAusJava liest alle drei Testcontainers-Muster', () => {
   );
 });
 
+// zuschnitt:anfang unterlagen
+// In der Kopie fallen die Abbilder von kanban-kit aus der Liste, Compose nennt sie dort aber bis
+// Issue #2533 noch. Sobald Compose in der Kopie aus dem Quelltext baut, gehört dieser Fall wieder in die Kopie.
 test('der Bestand des Projekts und die Liste deckten sich in beide Richtungen', () => {
   const bausteine = bausteineLesen(join(HIER, 'bausteine.json'));
   const { fehlen, ueberzaehlig } = abgleich(bausteine, bestandAbbilder(WURZEL));
   assert.deepEqual(fehlen, [], 'Abbild im Bestand ohne Eintrag in scripts/bausteine.json');
   assert.deepEqual(ueberzaehlig, [], 'Eintrag in scripts/bausteine.json ohne Fundstelle im Bestand');
 });
+// zuschnitt:ende
 
 test('bestandAbbilder findet das Abbild des Speichers und das der IT-Suite', () => {
   const bestand = bestandAbbilder(WURZEL);
@@ -816,12 +820,16 @@ test('die Liste traegt verwendung "bau" genau an den Bauwerkzeugen', () => {
   assert.deepEqual(bau, ['Bau: Backend', 'Bau: Frontend', 'Sicherung: Werkzeugstufe']);
 });
 
+// zuschnitt:anfang unterlagen
+// Die Abbilder von kanban-kit fehlen in der Liste der Kopie (Issue #2532).
 test('die Liste traegt basis genau an Anwendung und Sicherung', () => {
   const bausteine = bausteineLesen(join(HIER, 'bausteine.json'));
   const basis = Object.fromEntries(bausteine.filter((b) => b.basis !== undefined).map((b) => [b.name, b.basis]));
   assert.deepEqual(basis, { Anwendung: 'Laufzeit', Sicherung: 'Sicherung: Basis' });
 });
+// zuschnitt:ende
 
+// zuschnitt:anfang unterlagen
 test('das letzte FROM jedes eigenen Dockerfiles ist die Bezugsstelle der basis seines Abbilds', () => {
   const bausteine = bausteineLesen(join(HIER, 'bausteine.json'));
   const nachName = new Map(bausteine.map((b) => [b.name, b]));
@@ -834,3 +842,4 @@ test('das letzte FROM jedes eigenen Dockerfiles ist die Bezugsstelle der basis s
     assert.equal(letztes, basis.bezugsstelle, `${datei}: letztes FROM gegen basis von ${abbild}`);
   }
 });
+// zuschnitt:ende

@@ -735,6 +735,8 @@ test('zieleBilden: ein eigenes Abbild traegt den Namen seines Basis-Ziels', asyn
   });
 });
 
+// zuschnitt:anfang unterlagen
+// Die Abbilder von kanban-kit fehlen in der Liste der Kopie (Issue #2532).
 test('zieleBilden: die eigenen Abbilder der echten Liste tragen ihre Basis', async () => {
   const bausteine = bausteineLesen(join(HIER, 'bausteine.json'));
   const ziele = await zieleBilden(bausteine, {
@@ -747,6 +749,7 @@ test('zieleBilden: die eigenen Abbilder der echten Liste tragen ihre Basis', asy
     assert.ok(ziele.some((z) => z.name === name && !z.rolle), name);
   }
 });
+// zuschnitt:ende
 
 test('zieleBilden: die echte Liste bekommt je fremdem Betriebs-Abbild ein Referenzziel, Bauwerkzeuge keines', async () => {
   const bausteine = bausteineLesen(join(HIER, 'bausteine.json'));

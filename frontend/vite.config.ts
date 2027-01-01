@@ -49,6 +49,7 @@ export default defineConfig({
     globals: true,
     setupFiles: './src/test/setup.ts',
     css: false,
+    // zuschnitt:anfang unterlagen
     // Stryker kopiert das gesamte `frontend/` in einen Sandkasten unter `.stryker-tmp/`. Bricht
     // ein Mutationslauf ab, bleibt diese Kopie liegen — samt aller Testdateien. Vitests
     // Default-`exclude` kennt sie nicht, also sammelt der naechste Testlauf jede Datei doppelt
@@ -60,6 +61,7 @@ export default defineConfig({
     // Die Default-Liste wird durch eine eigene ersetzt, deshalb stehen die Vitest-Defaults hier
     // ausgeschrieben.
     exclude: ['**/node_modules/**', '**/dist/**', '**/.stryker-tmp/**'],
+    // zuschnitt:ende
     // Coverage-Gate (CLAUDE-react.md §Tests): v8-Provider, Build bricht bei Unterschreitung.
     // lcov zusätzlich zu text/html: wird von SonarQube importiert (sonar-project.properties).
     coverage: {

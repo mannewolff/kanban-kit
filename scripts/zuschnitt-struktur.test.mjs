@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { dateienListen } from './zuschnitt/kopie.mjs';
@@ -19,6 +19,29 @@ import { TEILE } from './zuschnitt/teile.mjs';
 
 const WURZEL = fileURLToPath(new URL('..', import.meta.url));
 const AUSWAHLEN = [['mit gitlab', []], ['ohne gitlab', ['gitlab']]];
+
+/**
+ * Manfreds Arbeitsunterlagen (Issue #2532, Plan #2527, E18): Sie fehlen in jeder Kopie. Die Liste steht hier
+ * eigens und nicht aus `teile.mjs`, damit eine Lücke in der Beschreibung des Teils auffällt.
+ */
+const UNTERLAGEN = [
+  /^CLAUDE[^/]*\.md$/, /^(?:AGENTS|RELEASING|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY|deployment-spec)\.md$/,
+  /^sonar-project\.properties$/, /^renovate\.json$/, /^\.(?:claude|githooks|github)\//,
+  /^2026-09-[^/]*\.md$/, /^(?:praesentationen|Bilder|perf)\//,
+  /^docs\/(?:ARCHITEKTUR-ANALYSE|befund-interaktive-sitzungen|deployment-hostinger)\.md$/, /^docs\/(?:entwurf|mockup)-[^/]*\.html$/,
+  /^docker-compose\.(?:prod|bau|backup-bau)\.yml$/,
+  /^frontend\/stryker\//, /^frontend\/stryker\.config\.mjs$/, /^frontend\/mutation[^/]*$/, /^frontend\/vitest\.mutation\.config[^/]*$/,
+  /^frontend\/src\/designQuelle\.test\.ts$/, /^frontend\/src\/lib\/(?:mutationsstufen|strykerUmfang)\.test\.ts$/,
+  /^src\/test\/java\/org\/mwolff\/manban\/BefundInteraktiveSitzungenTest\.java$/,
+];
+/** Was von `scripts/` in der Kopie bleibt; alles andere darunter fällt weg. */
+const SKRIPTE_BLEIBEN = [
+  /^scripts\/(?:vapid-schluessel|sicherheitspruefung|bezugspruefung)(?:\.test)?\.mjs$/, /^scripts\/warte-auf-bereitschaft\.sh$/,
+  /^scripts\/dockerfile\.test\.mjs$/, /^scripts\/(?:bausteine|sicherheitsausnahmen)\.json$/, /^scripts\/testdaten\/sicherheit\//,
+];
+const QUELLTEXT = /\.(?:[cm]?js|jsx|ts|tsx)$/;
+const BEZUG = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*|new URL\(\s*)(['"])(\.{1,2}\/[^'"]+)\1/g;
+const ENDUNGEN = ['', '.ts', '.tsx', '.js', '.mjs', '.cjs', '.jsx', '/index.ts', '/index.tsx', '/index.js'];
 
 let basis;
 let arbeitsstand;
@@ -55,6 +78,29 @@ function geschnitten(abgewaehlt) {
   return ordner;
 }
 
+/** Die relativen Bezüge einer Quelldatei auf eine Datei, die im Arbeitsstand liegt. */
+function bezuege(pfad, inhalt, vorhanden) {
+  return [...inhalt.matchAll(BEZUG)].flatMap(([, , angabe]) => {
+    const ziel = posix.normalize(posix.join(posix.dirname(pfad), angabe.replace(/\?.*$/, '')));
+    const datei = ENDUNGEN.map((endung) => ziel + endung).find((kandidat) => vorhanden.has(kandidat));
+    return datei ? [datei] : [];
+  });
+}
+
+/** Fährt die Tests `scripts/*.test.mjs` der Kopie ohne Netz und ohne Zugangsdaten. */
+function skripttestsFahren(ordner) {
+  const tests = dateienListen(ordner).filter((pfad) => /^scripts\/[^/]+\.test\.mjs$/.test(pfad));
+  const heim = mkdtempSync(join(basis, 'heim-'));
+  // Ohne Variablen, die ein Board, einen Zugang oder ein Repository nennen, und mit leerem Heimordner.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/TOKEN|KANBAN|BOARD|KIT_|GIT|^GH_|NODE_OPTIONS|NODE_TEST/i.test(name)));
+  // Das Rechtemodell von Node sperrt das Netz, auch für Kindprozesse; lesen und schreiben bleibt.
+  const res = spawnSync(process.execPath, [
+    '--permission', '--allow-fs-read=*', `--allow-fs-write=${tmpdir()}`, `--allow-fs-write=${ordner}`, '--allow-child-process',
+    '--test', ...tests,
+  ], { cwd: ordner, env: { ...env, HOME: heim, USERPROFILE: heim, TMPDIR: tmpdir() }, encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 });
+  return { tests, res };
+}
+
 function abbild(ordner) {
   return new Map(dateienListen(ordner).map((pfad) => {
     const voll = join(ordner, pfad);
@@ -72,7 +118,8 @@ test('Arbeitsstand: er enthält das Werkzeug und die Anwendung', () => {
 
 for (const [name, abgewaehlt] of AUSWAHLEN) {
   test(`Zuschnitt ${name}`, async (t) => {
-    const kopie = abbild(geschnitten(abgewaehlt));
+    const ordner = geschnitten(abgewaehlt);
+    const kopie = abbild(ordner);
 
     await t.test('die Anwendung bleibt', () => {
       for (const pfad of ['pom.xml', 'frontend/package.json', 'LICENSE']) assert.ok(kopie.has(pfad), pfad);
@@ -83,6 +130,38 @@ for (const [name, abgewaehlt] of AUSWAHLEN) {
     });
     await t.test('das Werkzeug fehlt', () => {
       assert.deepEqual([...kopie.keys()].filter((pfad) => pfad.startsWith('scripts/zuschnitt')), []);
+    });
+    await t.test('Manfreds Arbeitsunterlagen fehlen', () => {
+      const uebrig = [...kopie.keys()].filter((pfad) => UNTERLAGEN.some((muster) => muster.test(pfad))
+        || (pfad.startsWith('scripts/') && !SKRIPTE_BLEIBEN.some((muster) => muster.test(pfad))));
+      assert.deepEqual(uebrig, []);
+      for (const pfad of ['scripts/sicherheitspruefung.mjs', 'scripts/bezugspruefung.mjs', 'scripts/vapid-schluessel.mjs', 'scripts/testdaten/sicherheit/']) {
+        assert.ok([...kopie.keys()].some((datei) => datei.startsWith(pfad)), pfad);
+      }
+    });
+    await t.test('LICENSE ist Byte für Byte gleich, cli/ ist da', () => {
+      assert.ok(readFileSync(join(ordner, 'LICENSE')).equals(readFileSync(join(arbeitsstand, 'LICENSE'))));
+      assert.ok([...kopie.keys()].some((pfad) => pfad.startsWith('cli/')));
+    });
+    await t.test('keine Datei unter scripts/ oder frontend/ bezieht sich auf eine entfernte', () => {
+      const vorher = new Set(dateienListen(arbeitsstand));
+      const verwaist = [...kopie].filter(([pfad]) => /^(?:scripts|frontend)\//.test(pfad) && QUELLTEXT.test(pfad))
+        .flatMap(([pfad, inhalt]) => bezuege(pfad, inhalt, vorher).filter((ziel) => !kopie.has(ziel)).map((ziel) => `${pfad} -> ${ziel}`));
+      assert.deepEqual(verwaist, []);
+    });
+    await t.test('die Einstellungen des Frontends nennen nichts Entferntes', () => {
+      const paket = JSON.parse(readFileSync(join(ordner, 'frontend/package.json'), 'utf-8'));
+      assert.equal(paket.scripts.lint, 'eslint src');
+      assert.equal(paket.scripts['test:mutation'], undefined);
+      const { include } = JSON.parse(readFileSync(join(ordner, 'frontend/tsconfig.json'), 'utf-8'));
+      assert.deepEqual(include.filter((eintrag) => !kopie.has(`frontend/${eintrag}`) && eintrag !== 'src'), []);
+      const { bausteine } = JSON.parse(readFileSync(join(ordner, 'scripts/bausteine.json'), 'utf-8'));
+      assert.deepEqual(bausteine.filter((b) => b.bezugsstelle.includes('mannewolff')).map((b) => b.name), []);
+    });
+    await t.test('die verbliebenen Tests unter scripts/ sind grün, ohne Netz und ohne Board', () => {
+      const { tests, res } = skripttestsFahren(ordner);
+      assert.ok(tests.length > 0);
+      assert.equal(res.status, 0, `${res.stdout.split('\n').filter((zeile) => /^not ok|✖|Error/.test(zeile)).join('\n')}\n${res.stderr}`);
     });
     await t.test('zwei Läufe sind Datei für Datei gleich', () => {
       const zweite = abbild(geschnitten(abgewaehlt));

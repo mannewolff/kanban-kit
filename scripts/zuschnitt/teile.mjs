@@ -49,7 +49,43 @@ export const TEILE = [
     name: 'Arbeitsunterlagen',
     beschreibung: 'Regeln, Einstellungen, Prüfberichte und Präsentationen aus der Entwicklung von kanban-kit.',
     abwaehlbar: false,
-    pfade: [],
+    // Issue #2532, Plan #2527, Schritt 2, E13, E18, E20.
+    pfade: [
+      // Regeln und Einstellungen
+      'CLAUDE*.md', 'AGENTS.md', 'RELEASING.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'SECURITY.md',
+      'deployment-spec.md', 'sonar-project.properties', 'renovate.json', '.claude/', '.githooks/', '.github/',
+      // Berichte und Entwürfe
+      '2026-09-*.md', 'praesentationen/', 'Bilder/', 'perf/', 'docs/ARCHITEKTUR-ANALYSE.md',
+      'docs/befund-interaktive-sitzungen.md', 'docs/deployment-hostinger.md', 'docs/entwurf-*.html', 'docs/mockup-*.html',
+      // Betrieb
+      'docker-compose.prod.yml', 'docker-compose.bau.yml', 'docker-compose.backup-bau.yml',
+      // Frontend: Mutationsprüfung und die Prüfung gegen CLAUDE-design.md
+      'frontend/stryker/', 'frontend/stryker.config.mjs', 'frontend/mutation*', 'frontend/vitest.mutation.config*',
+      'frontend/src/designQuelle.test.ts', 'frontend/src/lib/mutationsstufen.test.ts', 'frontend/src/lib/strykerUmfang.test.ts',
+      // Backend
+      'src/test/java/org/mwolff/manban/BefundInteraktiveSitzungenTest.java',
+      // Skripte: Die Liste nennt, was bleibt; ein neues Skript fällt damit von selbst weg.
+      {
+        pfad: 'scripts/',
+        ausser: [
+          'scripts/vapid-schluessel.mjs', 'scripts/vapid-schluessel.test.mjs', 'scripts/warte-auf-bereitschaft.sh',
+          'scripts/dockerfile.test.mjs', 'scripts/sicherheitspruefung.mjs', 'scripts/sicherheitspruefung.test.mjs',
+          'scripts/bezugspruefung.mjs', 'scripts/bezugspruefung.test.mjs', 'scripts/bausteine.json',
+          'scripts/sicherheitsausnahmen.json', 'scripts/testdaten/sicherheit/',
+        ],
+      },
+    ],
+    regeln: [
+      { art: 'json', datei: 'frontend/package.json', stelle: ['scripts', 'test:mutation'] },
+      { art: 'json', datei: 'frontend/package.json', stelle: ['scripts', 'lint'], durch: 'eslint src' },
+      { art: 'json', datei: 'frontend/tsconfig.json', stelle: ['include'], eintrag: 'vitest.mutation.config.ts' },
+      { art: 'json', datei: 'frontend/tsconfig.json', stelle: ['include'], eintrag: 'mutationTestUmfang.ts' },
+      // Die Abbilder von kanban-kit: Die Kopie baut ihre eigenen (Issue #2533).
+      {
+        art: 'json', datei: 'scripts/bausteine.json', stelle: ['bausteine'], feld: 'bezugsstelle',
+        eintrag: /^ghcr\.io\/mannewolff\/kanban-kit(?:-backup)?:/,
+      },
+    ],
   },
   {
     kennung: 'werkzeug',

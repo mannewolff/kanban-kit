@@ -104,6 +104,7 @@ export default tseslint.config(
       'no-await-in-loop': 'off',
     },
   },
+  // zuschnitt:anfang unterlagen
   {
     // Stryker-Plugins (Issue #1277): reines JavaScript ausserhalb des `tsconfig`-Projekts, darum
     // ohne Typed Linting. Der Block oben griffe fuer `stryker/**` nicht; ohne diesen hier bliebe
@@ -117,4 +118,5 @@ export default tseslint.config(
       'no-nested-ternary': 'error',
     },
   },
+  // zuschnitt:ende
 )
