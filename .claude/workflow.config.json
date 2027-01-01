@@ -262,9 +262,10 @@
     "enabled": true,
     "machine": "manne",
     "stage2": true,
-    "dailyCostUsd": 150
-  },
-  "pushCheck": {
+    "stage3": true,
+    "publish": true,
+    "dailyCostUsd": 500
+  }, "pushCheck": {
     "location": "buildService",
     "branch": "kit-pruefung"
   },
