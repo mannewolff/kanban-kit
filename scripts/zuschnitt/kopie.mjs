@@ -17,6 +17,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const KENNUNG = '.zuschnitt-kopie.json';
+/** Kennzeichnet eine Kopie, deren Zuschnitt begonnen hat und nicht in Ordnung geendet ist (E10). */
+export const KENNZEICHEN = 'NICHT-UEBERGABEFAEHIG.md';
 
 /** Ein erwarteter Abbruch: Die Meldung richtet sich an den Menschen, ohne Aufrufliste. */
 export class Ablehnung extends Error {}
@@ -172,6 +174,9 @@ export function frischePruefen(wurzel) {
   if (vorhanden(join(wurzel, '.git'))) {
     gruende.push('.git ist vorhanden: Eine frische Kopie hat keine Versionsgeschichte.');
   }
+  if (vorhanden(join(wurzel, KENNZEICHEN))) {
+    gruende.push(`${KENNZEICHEN} ist vorhanden: Hier lief schon ein Zuschnitt. Beginne mit einer neuen frischen Kopie.`);
+  }
   const kennung = vorhanden(join(wurzel, KENNUNG));
   if (!kennung) {
     gruende.push(`${KENNUNG} fehlt: Der Ordner ist nicht mit dem Kommando „kopie“ entstanden.`);
@@ -188,7 +193,7 @@ export function frischePruefen(wurzel) {
     else if (gefunden.get(pfad) !== summe) gruende.push(`Datei weicht ab: ${pfad}`);
   }
   for (const pfad of gefunden.keys()) {
-    if (!erwartet.has(pfad)) gruende.push(`Datei hinzugekommen: ${pfad}`);
+    if (!erwartet.has(pfad) && pfad !== KENNZEICHEN) gruende.push(`Datei hinzugekommen: ${pfad}`);
   }
   return gruende;
 }

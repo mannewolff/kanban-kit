@@ -1,5 +1,6 @@
 /**
- * Tests zu `scripts/zuschnitt.mjs` (Issue #2529, Plan #2527): Kopie für eine Firma und Frischeprüfung.
+ * Tests zu `scripts/zuschnitt.mjs` (Issue #2529, #2531, Plan #2527): Kopie für eine Firma,
+ * Frischeprüfung, Auswahl der Teile und ihre Bestätigung.
  *
  * Jeder Test arbeitet an einem kleinen Beispiel-Repository in einem temporären Ordner. Das Werkzeug
  * liegt darin wie in kanban-kit und läuft als eigener Prozess — in der Kopie also das mitkopierte.
@@ -15,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { KENNUNG } from './zuschnitt/kopie.mjs';
+import { KENNUNG, KENNZEICHEN } from './zuschnitt/kopie.mjs';
 import { TEILE } from './zuschnitt/teile.mjs';
 
 const SKRIPTE = fileURLToPath(new URL('.', import.meta.url));
@@ -35,7 +36,8 @@ function git(ordner, ...args) {
   return res.stdout.trim();
 }
 
-function beispielProjekt(name) {
+/** Ein Projekt wie kanban-kit im Kleinen; `dateien` kommen dazu oder ersetzen vorhandene. */
+function beispielProjekt(name, dateien = {}) {
   const ordner = join(basis, name);
   mkdirSync(join(ordner, 'scripts'), { recursive: true });
   mkdirSync(join(ordner, 'docs'));
@@ -48,15 +50,17 @@ function beispielProjekt(name) {
   writeFileSync(join(ordner, 'start.sh'), '#!/bin/sh\n');
   chmodSync(join(ordner, 'start.sh'), 0o755);
   symlinkSync('README.md', join(ordner, 'verweis'));
+  for (const [pfad, inhalt] of Object.entries(dateien)) writeFileSync(join(ordner, pfad), inhalt);
   git(ordner, 'init', '-q');
   git(ordner, 'add', '.');
   git(ordner, 'commit', '-q', '-m', 'start');
   return ordner;
 }
 
-function werkzeug(ordner, args, umgebung = {}) {
+/** Ruft das Werkzeug des Ordners auf; `eingabe` steht für das, was Manfred tippt, und endet danach. */
+function werkzeug(ordner, args, umgebung = {}, eingabe = '') {
   const res = spawnSync(process.execPath, [join(ordner, 'scripts', 'zuschnitt.mjs'), ...args], {
-    cwd: ordner, encoding: 'utf-8', env: { ...process.env, ...umgebung },
+    cwd: ordner, encoding: 'utf-8', env: { ...process.env, ...umgebung }, input: eingabe,
   });
   return { code: res.status, text: `${res.stdout}${res.stderr}` };
 }
@@ -64,9 +68,9 @@ function werkzeug(ordner, args, umgebung = {}) {
 let zaehler = 0;
 const neuerPfad = () => join(basis, `kopie-${zaehler += 1}`);
 
-function frischeKopie(...commit) {
+function frischeKopie(vorlage = projekt) {
   const ziel = neuerPfad();
-  const { code, text } = werkzeug(projekt, ['kopie', ziel, ...commit]);
+  const { code, text } = werkzeug(vorlage, ['kopie', ziel]);
   assert.equal(code, 0, text);
   return ziel;
 }
@@ -150,14 +154,163 @@ test('Frischeprüfung: viele Abweichungen werden gekürzt und gezählt', () => {
   lehntAb(kopie, /neu-10/, /und 10 weitere/);
 });
 
-test('zuschneiden: in einer frischen Kopie endet es mit dem Hinweis auf die fehlende Auswahl', () => {
+// --- Auswahl und Bestätigung --------------------------------------------------------------------
+
+const zuschneiden = (ordner, eingabe) => werkzeug(ordner, ['zuschneiden'], {}, eingabe);
+
+/** Der Teil der Ausgabe ab der Übersicht. */
+function uebersicht(text) {
+  const anfang = text.indexOf('Das fällt weg:');
+  assert.notEqual(anfang, -1, text);
+  return text.slice(anfang);
+}
+
+test('Szenario: Abbruch vor dem Entfernen', async (t) => {
   const kopie = frischeKopie();
   const vorher = abbild(kopie);
-  const { code, text } = werkzeug(kopie, ['zuschneiden']);
-  assert.equal(code, 1);
-  assert.match(text, /Kopie ist frisch/);
-  assert.match(text, /Auswahl .*noch nicht gebaut/);
+  const eingaben = {
+    nein: '1\n\nnein\n', 'leere Zeile': '1\n\n\n', 'großes Ja': '1\n\nJa\n', 'ja mit Zusatz': '1\n\nja bitte\n',
+    'Ende der Eingabe': '1\n\n',
+  };
+  for (const [name, eingabe] of Object.entries(eingaben)) {
+    await t.test(name, () => {
+      const { code, text } = zuschneiden(kopie, eingabe);
+      assert.equal(code, 1, text);
+      assert.match(uebersicht(text), /GitLab-Anbindung/);
+      assert.match(text, /Abgebrochen\. Es wurde nichts verändert\./);
+      assert.deepEqual(abbild(kopie), vorher);
+    });
+  }
+});
+
+test('Auswahl: das Ende der Eingabe in der Liste bricht ab, ohne Übersicht und ohne Änderung', () => {
+  const kopie = frischeKopie();
+  const vorher = abbild(kopie);
+  for (const eingabe of ['', '1\n']) {
+    const { code, text } = zuschneiden(kopie, eingabe);
+    assert.equal(code, 1);
+    assert.match(text, /Abgebrochen/);
+    assert.doesNotMatch(text, /Das fällt weg/);
+  }
   assert.deepEqual(abbild(kopie), vorher);
+});
+
+test('Auswahl: die Liste zeigt nur abwählbare Teile, mit Name und Beschreibung, und alle bleiben zuerst', () => {
+  const { text } = zuschneiden(frischeKopie(), '');
+  const [gitlab, ...immerWeg] = TEILE;
+  assert.ok(text.includes(`1 [x] ${gitlab.name}`), text);
+  assert.ok(text.includes(gitlab.beschreibung), text);
+  for (const { name } of immerWeg) assert.equal(text.includes(name), false, name);
+});
+
+test('Auswahl: eine Nummer schaltet um, beim zweiten Mal zurück; alles andere ändert nichts', () => {
+  const kopie = frischeKopie();
+  const einmal = zuschneiden(kopie, '1\n\n').text;
+  assert.match(einmal, /1 \[ \] GitLab-Anbindung/);
+  assert.match(uebersicht(einmal), /GitLab-Anbindung/);
+  assert.doesNotMatch(uebersicht(zuschneiden(kopie, '1\n1\n\n').text), /GitLab-Anbindung/);
+
+  const { text } = zuschneiden(kopie, '0\n2\n-1\nja\n\n');
+  for (const falsch of ['0', '2', '-1', 'ja']) assert.ok(text.includes(`„${falsch}“ ist keine Nummer aus der Liste.`), falsch);
+  assert.doesNotMatch(uebersicht(text), /GitLab-Anbindung/);
+});
+
+test('Übersicht: sie erscheint auch ohne abgewählten Teil und nennt Arbeitsunterlagen und Werkzeug', () => {
+  const text = uebersicht(zuschneiden(frischeKopie(), '\nnein\n').text);
+  for (const { name, beschreibung } of TEILE.slice(1)) {
+    assert.ok(text.includes(name), name);
+    assert.ok(text.includes(beschreibung), beschreibung);
+  }
+  assert.doesNotMatch(text, /GitLab/);
+});
+
+// --- Schnitt in der Kopie -----------------------------------------------------------------------
+
+/** Eigene Teile, damit diese Tests nicht an der echten Beschreibung hängen. */
+const BEISPIEL_TEILE = `export const TEILE = [
+  { kennung: 'gitlab', name: 'GitLab-Anbindung', beschreibung: 'Zum Abwählen.', abwaehlbar: true, pfade: ['bild.bin'] },
+  { kennung: 'unterlagen', name: 'Arbeitsunterlagen', beschreibung: 'Immer weg.', abwaehlbar: false, pfade: ['start.sh'] },
+  { kennung: 'werkzeug', name: 'Werkzeug', beschreibung: 'Immer weg.', abwaehlbar: false, pfade: ['scripts/'] },
+];
+`;
+const MIT_MARKER = '# Seite\n<!-- zuschnitt:anfang gitlab -->\nGitLab\n<!-- zuschnitt:ende -->\n';
+const schnittProjekt = (name, seite = MIT_MARKER) => beispielProjekt(name, {
+  'scripts/zuschnitt/teile.mjs': BEISPIEL_TEILE, 'docs/seite.md': seite,
+});
+const inhalt = (ordner, pfad) => readFileSync(join(ordner, pfad), 'utf-8');
+
+test('zuschneiden: nach „ja“ fällt das Abgewählte weg, das Kennzeichen bleibt und nennt die fehlenden Prüfungen', () => {
+  const vorlage = schnittProjekt('schnitt');
+  const ohne = frischeKopie(vorlage);
+  const { code, text } = zuschneiden(ohne, '1\n\nja\n');
+  assert.equal(code, 1, text);
+  assert.match(text, /Prüfungen/);
+  assert.match(text, new RegExp(KENNZEICHEN));
+  for (const weg of ['bild.bin', 'start.sh', 'scripts']) assert.equal(existsSync(join(ohne, weg)), false, weg);
+  assert.equal(inhalt(ohne, 'docs/seite.md'), '# Seite\n');
+  assert.match(inhalt(ohne, KENNZEICHEN), /nicht übergabefähig/);
+  assert.match(inhalt(ohne, KENNZEICHEN), /Prüfungen .*noch nicht gebaut/);
+
+  const mit = frischeKopie(vorlage);
+  zuschneiden(mit, '\nja\n');
+  assert.equal(existsSync(join(mit, 'bild.bin')), true);
+  assert.equal(existsSync(join(mit, 'start.sh')), false);
+  assert.equal(inhalt(mit, 'docs/seite.md'), '# Seite\nGitLab\n');
+
+  const nochmal = frischeKopie(vorlage);
+  zuschneiden(nochmal, '1\n\nja\n');
+  assert.deepEqual(abbild(nochmal), abbild(ohne));
+});
+
+test('zuschneiden: scheitert der Schnitt, bleibt das Kennzeichen und nennt Schritt, Datei und Zeile', () => {
+  const kopie = frischeKopie(schnittProjekt('kaputt', '# Seite\n\n<!-- zuschnitt:anfang gitlab -->\nGitLab\n'));
+  const { code, text } = zuschneiden(kopie, '\nja\n');
+  assert.equal(code, 1);
+  for (const ausgabe of [text, inhalt(kopie, KENNZEICHEN)]) {
+    assert.match(ausgabe, /Marker auflösen: docs\/seite\.md:3: /);
+  }
+  assert.match(inhalt(kopie, KENNZEICHEN), /nicht übergabefähig/);
+  assert.match(inhalt(kopie, KENNZEICHEN), /neuen frischen Kopie/);
+});
+
+test('zuschneiden: das Kennzeichen ist die erste Änderung; lässt es sich nicht anlegen, fällt nichts weg', (t) => {
+  if (process.getuid?.() === 0) {
+    t.skip('root darf auch in einen schreibgeschützten Ordner schreiben');
+    return;
+  }
+  const kopie = frischeKopie(schnittProjekt('gesperrt'));
+  const vorher = abbild(kopie);
+  chmodSync(kopie, 0o555);
+  try {
+    const { code, text } = zuschneiden(kopie, '1\n\nja\n');
+    assert.equal(code, 1);
+    assert.match(text, new RegExp(KENNZEICHEN));
+    assert.deepEqual(abbild(kopie), vorher);
+  } finally {
+    chmodSync(kopie, 0o755);
+  }
+});
+
+test('zuschneiden: ein zweiter Aufruf in derselben Kopie wird abgelehnt', async (t) => {
+  const schonBegonnen = /NICHT-UEBERGABEFAEHIG\.md ist vorhanden: .*schon ein Zuschnitt/;
+  await t.test('nach einem gescheiterten Schnitt, der das Werkzeug noch nicht gelöscht hat', () => {
+    const kopie = frischeKopie(beispielProjekt('zweimal-kaputt', {
+      'scripts/zuschnitt/teile.mjs': BEISPIEL_TEILE.replace('start.sh', 'gibt-es-nicht.sh'),
+    }));
+    assert.match(zuschneiden(kopie, '\nja\n').text, /Pfade löschen: gibt-es-nicht\.sh: /);
+    lehntAb(kopie, schonBegonnen);
+  });
+  await t.test('nach einem gelungenen Schnitt, auch wenn das Werkzeug zurückgelegt wird', () => {
+    const vorlage = schnittProjekt('zweimal');
+    const kopie = frischeKopie(vorlage);
+    zuschneiden(kopie, '\nja\n');
+    const vorher = abbild(kopie);
+    assert.notEqual(zuschneiden(kopie, '\nja\n').code, 0);
+    assert.deepEqual(abbild(kopie), vorher);
+
+    cpSync(join(vorlage, 'scripts'), join(kopie, 'scripts'), { recursive: true });
+    lehntAb(kopie, schonBegonnen, /Datei fehlt: start\.sh/);
+  });
 });
 
 test('kopie: nicht festgeschriebene Änderungen werden abgelehnt, es entsteht kein Zielordner', () => {

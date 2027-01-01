@@ -401,3 +401,10 @@ test('Dateien, die keine Regel trifft, bleiben Byte für Byte gleich, auch Binä
   assert.equal(vorher.length, unberuehrt.length);
   assert.deepEqual(nur(abbild(ordner)), vorher);
 });
+
+test('Schnitt: ein Fehler des Dateisystems nennt Schritt und Stelle', () => {
+  scheitert({
+    dateien: { 'README.md': 'x\n', [`${ERSATZ}/neu.md`]: 'neu\n' },
+    teile: [teil('a', { ersatz: [{ von: 'neu.md', nach: 'README.md/neu.md' }] })],
+  }, /^Ersatzdateien legen: /, /README\.md/);
+});

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * zuschnitt.mjs — kanban-kit für eine Firma zuschneiden (Issue #2529, Plan #2527).
+ * zuschnitt.mjs — kanban-kit für eine Firma zuschneiden (Issue #2529, #2531, Plan #2527).
  *
  * Nutzung:
  *   node scripts/zuschnitt.mjs kopie <zielordner> [<commit>]   frische Kopie eines Commits, sonst HEAD
@@ -9,12 +9,21 @@
  *
  * Das Werkzeug arbeitet immer an dem Projekt, in dem es selbst liegt, gleich aus welchem Ordner es
  * aufgerufen wird. `zuschneiden` lehnt alles außer einer frischen Kopie ab (`zuschnitt/kopie.mjs`).
+ * Danach kommen Auswahl, Übersicht und Bestätigung (`zuschnitt/auswahl.mjs`) und erst dann der Schnitt.
+ * Dessen erste Änderung ist `NICHT-UEBERGABEFAEHIG.md` im Wurzelordner der Kopie. Solange die Prüfungen
+ * der Kopie nicht gebaut sind, bleibt sie auch nach einem gelungenen Schnitt, und der Exit ist 1.
+ *
  * Exit 0 heißt: getan, was verlangt war. Jede Ablehnung und alles noch nicht Gebaute endet mit Exit 1.
  */
-import { realpathSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-import { Ablehnung, frischePruefen, kopieErstellen } from './zuschnitt/kopie.mjs';
+import { auswaehlen } from './zuschnitt/auswahl.mjs';
+import { Ablehnung, KENNZEICHEN, frischePruefen, kopieErstellen } from './zuschnitt/kopie.mjs';
+import { schneiden } from './zuschnitt/schnitt.mjs';
+import { TEILE } from './zuschnitt/teile.mjs';
 
 const WURZEL = fileURLToPath(new URL('..', import.meta.url));
 const HOECHSTENS_GENANNT = 20;
@@ -29,7 +38,7 @@ function kopie(zielordner, commit) {
   return 0;
 }
 
-function zuschneiden() {
+function frischeVerlangen() {
   const gruende = frischePruefen(WURZEL);
   if (gruende.length > 0) {
     const weitere = gruende.length - HOECHSTENS_GENANNT;
@@ -39,11 +48,53 @@ function zuschneiden() {
       ...(weitere > 0 ? [`- und ${weitere} weitere`] : []),
     ].join('\n'));
   }
-  console.error('Die Kopie ist frisch. Die Auswahl der Teile ist noch nicht gebaut, es wurde nichts verändert.');
+}
+
+/** Die Auswahl im Terminal; `null` ohne Bestätigung. */
+async function auswahlErfragen() {
+  const eingabe = createInterface({ input: process.stdin });
+  const zeilen = eingabe[Symbol.asyncIterator]();
+  try {
+    return await auswaehlen({
+      teile: TEILE,
+      lesen: async () => {
+        const { done, value } = await zeilen.next();
+        return done ? null : value.trim();
+      },
+      schreiben: (text) => console.log(text),
+    });
+  } finally {
+    eingabe.close();
+  }
+}
+
+/** Schreibt das Kennzeichen sofort auf die Platte, damit es auch einen Stromausfall übersteht. */
+function kennzeichnen(...absaetze) {
+  const text = ['# Diese Kopie ist nicht übergabefähig', ...absaetze].join('\n\n');
+  writeFileSync(join(WURZEL, KENNZEICHEN), `${text}\n`, { flush: true });
+}
+
+async function zuschneiden() {
+  frischeVerlangen();
+  const abgewaehlt = await auswahlErfragen();
+  if (abgewaehlt === null) throw new Ablehnung('Abgebrochen. Es wurde nichts verändert.');
+
+  const vonVorn = 'Verwende sie nicht weiter und beginne mit einer neuen frischen Kopie.';
+  kennzeichnen('Der Zuschnitt hat begonnen und ist nicht zu Ende gelaufen.', vonVorn);
+  try {
+    schneiden({ ordner: WURZEL, teile: TEILE, abgewaehlt });
+  } catch (fehler) {
+    kennzeichnen('Der Zuschnitt ist gescheitert:', fehler.message, vonVorn);
+    console.error(`Der Zuschnitt ist gescheitert. ${KENNZEICHEN} kennzeichnet die Kopie. ${vonVorn}`);
+    throw fehler;
+  }
+  const ungeprueft = 'Die Teile sind entfernt, aber die Prüfungen der Kopie sind noch nicht gebaut.';
+  kennzeichnen(ungeprueft);
+  console.error(`${ungeprueft} Darum bleibt ${KENNZEICHEN} in der Kopie.`);
   return 1;
 }
 
-function laufen([kommando, ...args]) {
+async function laufen([kommando, ...args]) {
   if (kommando === 'kopie' && args[0] && args.length <= 2) return kopie(...args);
   if (kommando === 'zuschneiden' && args.length === 0) return zuschneiden();
   if (kommando === 'probe' && args.length === 0) {
@@ -58,7 +109,7 @@ const direktAufgerufen = process.argv[1]
   && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
 if (direktAufgerufen) {
   try {
-    process.exitCode = laufen(process.argv.slice(2));
+    process.exitCode = await laufen(process.argv.slice(2));
   } catch (fehler) {
     console.error(fehler instanceof Ablehnung ? fehler.message : `Unerwarteter Fehler: ${fehler.stack}`);
     process.exitCode = 1;

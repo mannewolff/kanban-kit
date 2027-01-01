@@ -33,6 +33,16 @@ function abbrechen(schritt, datei, zeile, grund) {
   throw new Ablehnung(`${schritt}: ${datei}${zeile ? `:${zeile}` : ''}: ${grund}`);
 }
 
+/** Führt einen Schritt aus. Ein Fehler des Dateisystems nennt seinen Pfad, aber nicht den Schritt. */
+function imSchritt(schritt, ausfuehren) {
+  try {
+    return ausfuehren();
+  } catch (fehler) {
+    if (!fehler.syscall) throw fehler;
+    throw new Ablehnung(`${schritt}: ${fehler.message}`, { cause: fehler });
+  }
+}
+
 const istDatei = (pfad) => lstatSync(pfad, { throwIfNoEntry: false })?.isFile() ?? false;
 
 /** Der Inhalt als Text. Was kein UTF-8 ist, käme verändert zurück und wird darum abgelehnt. */
@@ -334,10 +344,10 @@ export function schneiden({ ordner, teile, abgewaehlt }) {
 
   const dateien = dateienListen(ordner);
   const weg = wegfallende(wegfallend, dateien);
-  const ersatz = ersatzLesen(ordner, wegfallend);
+  const ersatz = imSchritt(SCHRITT.ersatz, () => ersatzLesen(ordner, wegfallend));
 
-  loeschen(ordner, weg);
-  alleMarkerAufloesen(ordner, dateien.filter((datei) => !weg.has(datei)), faelltWeg);
-  ersatzLegen(ordner, ersatz);
-  regelnAnwenden(ordner, wegfallend);
+  imSchritt(SCHRITT.pfade, () => loeschen(ordner, weg));
+  imSchritt(SCHRITT.marker, () => alleMarkerAufloesen(ordner, dateien.filter((datei) => !weg.has(datei)), faelltWeg));
+  imSchritt(SCHRITT.ersatz, () => ersatzLegen(ordner, ersatz));
+  imSchritt(SCHRITT.regeln, () => regelnAnwenden(ordner, wegfallend));
 }
