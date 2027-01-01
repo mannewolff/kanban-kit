@@ -64,6 +64,8 @@ export const TEILE = [
       'frontend/src/designQuelle.test.ts', 'frontend/src/lib/mutationsstufen.test.ts', 'frontend/src/lib/strykerUmfang.test.ts',
       // Backend
       'src/test/java/org/mwolff/manban/BefundInteraktiveSitzungenTest.java',
+      // Veröffentlichte Abbilder, Bau-Overlays, Workflows und Projektserver (Issue #2533)
+      'src/test/java/org/mwolff/manban/VeroeffentlichungsdateienTest.java',
       // Skripte: Die Liste nennt, was bleibt; ein neues Skript fällt damit von selbst weg.
       {
         pfad: 'scripts/',
@@ -75,6 +77,8 @@ export const TEILE = [
         ],
       },
     ],
+    // Die Kopie baut aus ihrem eigenen Quelltext; der Test dazu ersetzt den der Veröffentlichung (Issue #2533).
+    ersatz: [{ von: 'QuelltextBauTest.java', nach: 'src/test/java/org/mwolff/manban/QuelltextBauTest.java' }],
     regeln: [
       { art: 'json', datei: 'frontend/package.json', stelle: ['scripts', 'test:mutation'] },
       { art: 'json', datei: 'frontend/package.json', stelle: ['scripts', 'lint'], durch: 'eslint src' },

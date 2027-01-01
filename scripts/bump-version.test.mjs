@@ -145,6 +145,31 @@ test('betriebsdateienNachziehen setzt beide Compose-Zeilen und beide Bausteine',
   }
 });
 
+// Die image-Zeilen stehen in einem Block des Zuschnitts, dessen zweiter Teil den Bau aus dem
+// Quelltext auskommentiert traegt (Issue #2533). Nachgezogen wird allein die image-Zeile.
+test('betriebsdateienNachziehen aendert je Compose-Datei nur die image-Zeile im markierten Block', () => {
+  const verzeichnis = wegwerfkopie();
+  const marker = (art) => `# zuschnitt${':'}${art}`;
+  try {
+    const dateien = ['docker-compose.yml', 'docker-compose.backup.yml'];
+    const vorher = dateien.map((datei) => lies(verzeichnis, datei).split('\n'));
+    betriebsdateienNachziehen(verzeichnis, zielNach(fassungIn(verzeichnis)));
+    dateien.forEach((datei, index) => {
+      const nachher = lies(verzeichnis, datei).split('\n');
+      assert.equal(nachher.length, vorher[index].length, datei);
+      const geaendert = nachher.flatMap((zeile, nummer) => (zeile === vorher[index][nummer] ? [] : [nummer]));
+      assert.equal(geaendert.length, 1, datei);
+      const zeilen = nachher.map((zeile) => zeile.trim());
+      const anfang = zeilen.lastIndexOf(`${marker('anfang')} unterlagen`, geaendert[0]);
+      const statt = zeilen.indexOf(marker('statt'), anfang);
+      assert.ok(anfang !== -1 && anfang < geaendert[0] && geaendert[0] < statt, datei);
+      assert.match(zeilen[geaendert[0]], /^image: ghcr\.io\//, datei);
+    });
+  } finally {
+    rmSync(verzeichnis, { recursive: true, force: true });
+  }
+});
+
 test('betriebsdateienNachziehen laesst fremde Abbilder unberuehrt', () => {
   const verzeichnis = wegwerfkopie();
   try {

@@ -1,5 +1,6 @@
 # Sicherungs-Overlay (Issue #829, Plan #825).
 #
+# zuschnitt:anfang unterlagen
 # Zuschalten (Normalfall, zieht die veroeffentlichten Abbilder — kein Bau, Issue #1265):
 #   docker compose -f docker-compose.yml -f docker-compose.backup.yml up -d
 # Wer vor Ort bauen will, legt beide Bau-Overlays dazu; das des Sicherungsdienstes steht hinter
@@ -9,6 +10,10 @@
 # In Produktion zusaetzlich mit dem Prod-Overlay — das ist der Deploy-Weg des Projektservers:
 #   docker compose -f docker-compose.yml -f docker-compose.bau.yml -f docker-compose.prod.yml \
 #     -f docker-compose.backup.yml -f docker-compose.backup-bau.yml up -d --build
+# zuschnitt:statt
+# # Zuschalten; Anwendung und Sicherungsdienst entstehen dabei aus dem Quelltext dieser Kopie:
+# #   docker compose -f docker-compose.yml -f docker-compose.backup.yml up -d --build
+# zuschnitt:ende
 #
 # Genau ein Schalter (E6): Zugeschaltet wird allein ueber dieses `-f`. Das Overlay setzt
 # MANBAN_BACKUP_ENABLED an manban-api selbst; die Variable steht nicht in .env.example und wird von
@@ -61,10 +66,16 @@ services:
       MANBAN_BACKUP_TARGET_LABEL: ${MANBAN_BACKUP_TARGET:-nicht benannt}
 
   manban-backup:
+    # zuschnitt:anfang unterlagen
     # Wie manban-api im Basis-Stack: das veroeffentlichte Abbild statt `build:` (Issue #1265).
     # Auch ein Betrieb mit Sicherung soll ohne Bauen auskommen; das `build:` dieses Dienstes liegt
     # in docker-compose.bau.yml. Volle Fassung aus derselben Ueberlegung wie dort.
     image: ghcr.io/mannewolff/kanban-kit-backup:3.31.0
+    # zuschnitt:statt
+    # # Wie manban-api im Basis-Stack: gebaut aus dem Quelltext dieser Kopie, hier aus backup/.
+    # build:
+    #   context: ./backup
+    # zuschnitt:ende
     # Der Dienst startet cron neben seiner eigenen Schleife — ein Init raeumt deren Kinder ab.
     init: true
     environment:

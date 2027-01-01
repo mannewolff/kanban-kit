@@ -466,16 +466,12 @@ test('abbilderAusJava liest alle drei Testcontainers-Muster', () => {
   );
 });
 
-// zuschnitt:anfang unterlagen
-// In der Kopie fallen die Abbilder von kanban-kit aus der Liste, Compose nennt sie dort aber bis
-// Issue #2533 noch. Sobald Compose in der Kopie aus dem Quelltext baut, gehört dieser Fall wieder in die Kopie.
 test('der Bestand des Projekts und die Liste deckten sich in beide Richtungen', () => {
   const bausteine = bausteineLesen(join(HIER, 'bausteine.json'));
   const { fehlen, ueberzaehlig } = abgleich(bausteine, bestandAbbilder(WURZEL));
   assert.deepEqual(fehlen, [], 'Abbild im Bestand ohne Eintrag in scripts/bausteine.json');
   assert.deepEqual(ueberzaehlig, [], 'Eintrag in scripts/bausteine.json ohne Fundstelle im Bestand');
 });
-// zuschnitt:ende
 
 test('bestandAbbilder findet das Abbild des Speichers und das der IT-Suite', () => {
   const bestand = bestandAbbilder(WURZEL);

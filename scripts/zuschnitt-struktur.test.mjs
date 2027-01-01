@@ -32,7 +32,7 @@ const UNTERLAGEN = [
   /^docker-compose\.(?:prod|bau|backup-bau)\.yml$/,
   /^frontend\/stryker\//, /^frontend\/stryker\.config\.mjs$/, /^frontend\/mutation[^/]*$/, /^frontend\/vitest\.mutation\.config[^/]*$/,
   /^frontend\/src\/designQuelle\.test\.ts$/, /^frontend\/src\/lib\/(?:mutationsstufen|strykerUmfang)\.test\.ts$/,
-  /^src\/test\/java\/org\/mwolff\/manban\/BefundInteraktiveSitzungenTest\.java$/,
+  /^src\/test\/java\/org\/mwolff\/manban\/(?:BefundInteraktiveSitzungen|Veroeffentlichungsdateien)Test\.java$/,
 ];
 /** Was von `scripts/` in der Kopie bleibt; alles andere darunter fällt weg. */
 const SKRIPTE_BLEIBEN = [
@@ -101,6 +101,16 @@ function skripttestsFahren(ordner) {
   return { tests, res };
 }
 
+/** Die wirksamen, getrimmten Zeilen eines Dienstes in einer Compose-Datei, ohne Kommentare. */
+function dienst(ordner, datei, name) {
+  const zeilen = readFileSync(join(ordner, datei), 'utf-8').split('\n');
+  const start = zeilen.findIndex((zeile) => zeile === `  ${name}:`);
+  assert.notEqual(start, -1, `${name} in ${datei}`);
+  const ende = zeilen.findIndex((zeile, index) => index > start && /^ {0,2}\S/.test(zeile));
+  return zeilen.slice(start + 1, ende === -1 ? undefined : ende).map((zeile) => zeile.trim())
+    .filter((zeile) => zeile !== '' && !zeile.startsWith('#'));
+}
+
 function abbild(ordner) {
   return new Map(dateienListen(ordner).map((pfad) => {
     const voll = join(ordner, pfad);
@@ -162,6 +172,30 @@ for (const [name, abgewaehlt] of AUSWAHLEN) {
       const { tests, res } = skripttestsFahren(ordner);
       assert.ok(tests.length > 0);
       assert.equal(res.status, 0, `${res.stdout.split('\n').filter((zeile) => /^not ok|✖|Error/.test(zeile)).join('\n')}\n${res.stderr}`);
+    });
+    await t.test('Compose nennt kein Abbild von kanban-kit, Anwendung und Sicherung bauen aus dem Quelltext', () => {
+      const compose = [...kopie.keys()].filter((pfad) => /^docker-compose[^/]*\.ya?ml$/.test(pfad));
+      assert.ok(compose.includes('docker-compose.yml') && compose.includes('docker-compose.backup.yml'), compose.join(', '));
+      for (const pfad of compose) {
+        assert.doesNotMatch(readFileSync(join(ordner, pfad), 'utf-8'), /ghcr\.io\/mannewolff|kanban-kit(?:-backup)?:\d/, pfad);
+      }
+      assert.deepEqual(dienst(ordner, 'docker-compose.yml', 'manban-api').filter((zeile) => /^(?:image|build):/.test(zeile)), ['build: .']);
+      const sicherung = dienst(ordner, 'docker-compose.backup.yml', 'manban-backup');
+      assert.deepEqual(sicherung.filter((zeile) => /^(?:image|build|context):/.test(zeile)), ['build:', 'context: ./backup']);
+    });
+    await t.test('die Umgebungsvorlage nennt weder Manfreds Server noch das Bau-Overlay', () => {
+      const vorlage = readFileSync(join(ordner, '.env.example'), 'utf-8');
+      for (const wort of ['Traefik', 'Hostinger', 'kanban.mwolff.org', 'docker-compose.prod.yml', 'docker-compose.bau.yml', 'deployment-hostinger']) {
+        assert.ok(!vorlage.includes(wort), wort);
+      }
+      assert.match(vorlage, /^MANBAN_SESSION_SECRET=$/m);
+    });
+    await t.test('statt der Prüfung der Veröffentlichung liegt der Test des Baus aus dem Quelltext', () => {
+      const java = 'src/test/java/org/mwolff/manban/';
+      assert.ok(kopie.has(`${java}BetriebsdateienTest.java`));
+      assert.ok(!kopie.has(`${java}VeroeffentlichungsdateienTest.java`));
+      assert.ok(readFileSync(join(ordner, `${java}QuelltextBauTest.java`))
+        .equals(readFileSync(join(arbeitsstand, 'scripts/zuschnitt/ersatz/QuelltextBauTest.java'))));
     });
     await t.test('zwei Läufe sind Datei für Datei gleich', () => {
       const zweite = abbild(geschnitten(abgewaehlt));

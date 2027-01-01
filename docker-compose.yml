@@ -63,6 +63,7 @@ services:
       retries: 20
 
   manban-api:
+    # zuschnitt:anfang unterlagen
     # Das veroeffentlichte Abbild statt `build: .` (Issue #1265, fachliche Quelle #675): Eine
     # Installation nach docs/betrieb.md soll von der leeren Maschine zur laufenden Instanz kommen,
     # ohne dass etwas uebersetzt wird — Node-, Maven- und JDK-Bauzeit stuenden sonst vor dem ersten
@@ -72,6 +73,12 @@ services:
     # abschafft. Das Abbild dieser Nummer steht erst mit ihrem Release in der Registry — die
     # Pruefart `eigen` in scripts/bausteine.json haelt den CI-Job deshalb gruen (Issue #1264).
     image: ghcr.io/mannewolff/kanban-kit:3.31.0
+    # zuschnitt:statt
+    # # Die Anwendung entsteht aus dem Quelltext dieser Kopie: Ein veroeffentlichtes Abbild
+    # # enthielte Teile, die hier fehlen. Der erste Start baut darum, danach `up -d --build` nach
+    # # jeder Aenderung am Quelltext.
+    # build: .
+    # zuschnitt:ende
     environment:
       MANBAN_BASE_URL: ${MANBAN_BASE_URL:-https://localhost}
       # Dies ist der lokale Entwicklungs-Stack: Der Schalter erlaubt den Start mit den
