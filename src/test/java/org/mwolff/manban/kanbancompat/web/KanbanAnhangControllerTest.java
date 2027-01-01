@@ -238,6 +238,28 @@ class KanbanAnhangControllerTest {
     assertThat(gelesen).containsExactly("Inhalt");
   }
 
+  /**
+   * {@code MultipartFile} darf laut Vertrag {@code null} als Namen nennen (Issue #2526). Weder
+   * Tomcat noch {@code MockMultipartFile} liefern das, darum überschreibt der Test den Namen.
+   */
+  @Test
+  void upload_mitNullAlsDateiname_nenntDieDateiDatei() throws Exception {
+    // Given
+    var ohneNamen =
+        new MockMultipartFile("file", new byte[] {1}) {
+          @Override
+          public String getOriginalFilename() {
+            return null;
+          }
+        };
+    when(service.upload(eq(PRINCIPAL), eq(CARD), eq("datei"), any())).thenReturn(angelegt("datei"));
+
+    // When / Then
+    mvc.perform(multipart(LISTE).file(ohneNamen).principal(gebunden))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.filename").value("datei"));
+  }
+
   @Test
   void upload_mitDateiname_uebernimmtIhnAuchMitUmlaut() throws Exception {
     // Given
