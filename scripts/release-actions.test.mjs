@@ -15,7 +15,9 @@
 // eine Fundstelle erst, wenn sie in beiden Lagen denselben Commit laedt.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const workflowPfad = (name) => fileURLToPath(new URL(`../.github/workflows/${name}`, import.meta.url));
@@ -170,8 +172,10 @@ test('jede Action in sonarqube.yml traegt vollen Commit-SHA und Versionskommenta
 // `mutation`, in pruefung.yml `board` — fuehren nach Checkout, Node-Einrichtung und Artefakt-Download
 // `scripts/ci-board.mjs` mit `TBX_TOKEN` aus. Eine Action, deren Tag der Angreifer verschiebt, laeuft
 // auf demselben Runner davor und koennte das Board-Skript umschreiben und darueber das Token
-// abgreifen. Geprueft wird jeder Job, der das Secret liest, nicht die ganze Datei: Die Messjobs ohne
-// Secret liefern nur Artefakte, deren Daten der Board-Job selbst prueft (Issue #2384).
+// abgreifen. Die Tests hier pruefen gezielt die Jobs, die das Secret lesen, und dass dort die Actions
+// vor dem Board-Skript stehen. Die Messjobs ohne Secret sind seit Issue #2525 ebenso gebunden: Ihre
+// Artefakte prueft zwar der Board-Job (Issue #2384), aber ein verschobener Tag koennte die Messung
+// selbst faelschen. Das deckt die Pruefung ueber alle Workflow-Dateien am Ende dieser Datei ab.
 const CI_YML = workflowPfad('ci.yml');
 const PRUEFUNG_YML = workflowPfad('pruefung.yml');
 const BOARD_SECRET = 'secrets.KANBAN_KIT_TOKEN';
@@ -290,4 +294,61 @@ test('Angriff: ein verschobener Tag von actions/cache aendert den Code vor den P
 
 test('actions/cache/restore traegt in pruefung.yml vollen Commit-SHA und Versionskommentar', () => {
   assert.deepEqual(befundeAus(cacheBezuege(pruefung)), []);
+});
+
+// Alle Workflow-Dateien (Issue #2525): Jede eingebundene Action in `.github/workflows` ist an einen vollen
+// Commit gebunden, nicht nur in den Jobs mit Rechten oder Secrets. Wer einen Tag verschieben kann, liesse
+// sonst bei unveraendertem Projektstand fremden Code im Build-Dienst laufen und koennte Pruefergebnisse
+// faelschen. Die Pruefung liest den Ordner, nicht eine feste Liste: Eine kuenftige Workflow-Datei faellt
+// damit ohne weiteren Test unter dieselbe Regel.
+const WORKFLOW_ORDNER = fileURLToPath(new URL('../.github/workflows/', import.meta.url));
+
+/** Alle Workflow-Dateien eines Ordners mit Namen und Inhalt, alphabetisch. */
+function workflowDateien(ordner) {
+  return readdirSync(ordner)
+    .filter((name) => /\.ya?ml$/.test(name))
+    .sort()
+    .map((name) => ({ name, yaml: readFileSync(join(ordner, name), 'utf-8') }));
+}
+
+/** Bewegliche Fundstellen und Formbefunde aller Workflow-Dateien eines Ordners, je mit Dateiname. */
+function ordnerBefunde(ordner) {
+  return workflowDateien(ordner).flatMap(({ name, yaml }) => {
+    const bezuege = aktionsBezuege(yaml);
+    const beweglich = verschiebbar(bezuege).map((b) => `${name}, Zeile ${b.zeile}: ${b.repo}@${b.ref} ist verschiebbar`);
+    return [...beweglich, ...befundeAus(bezuege).map((f) => `${name}, ${f}`)];
+  });
+}
+
+test('alle Workflow-Dateien: Dateien und uses-Zeilen gefunden (sonst liefe die Pruefung leer)', () => {
+  const dateien = workflowDateien(WORKFLOW_ORDNER);
+  const namen = dateien.map((d) => d.name);
+  for (const name of ['bezug.yml', 'ci.yml', 'pruefung.yml', 'release-images.yml', 'sonarqube.yml']) {
+    assert.ok(namen.includes(name), `${name} fehlt in .github/workflows`);
+  }
+  const anzahl = dateien.reduce((summe, d) => summe + aktionsBezuege(d.yaml).length, 0);
+  assert.ok(anzahl >= 70, `nur ${anzahl} uses-Zeilen in ${dateien.length} Workflow-Dateien gefunden`);
+});
+
+test('Angriff: verschobene Tags aendern in keiner Workflow-Datei den geladenen Code', () => {
+  const offen = ordnerBefunde(WORKFLOW_ORDNER);
+  assert.deepEqual(offen, [], `diese Fundstellen sind nicht an einen vollen Commit mit Versionskommentar gebunden:\n${offen.join('\n')}`);
+});
+
+test('eine bewegliche Einbindung in einer beliebigen weiteren Workflow-Datei wird gemeldet', () => {
+  const ordner = mkdtempSync(join(tmpdir(), 'workflows-'));
+  try {
+    writeFileSync(
+      join(ordner, 'gebunden.yml'),
+      'jobs:\n  a:\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n',
+    );
+    writeFileSync(join(ordner, 'neu.yaml'), 'jobs:\n  a:\n    steps:\n      - uses: actions/setup-node@v4\n');
+    writeFileSync(join(ordner, 'notiz.md'), '- uses: actions/checkout@v4\n');
+    assert.deepEqual(ordnerBefunde(ordner), [
+      'neu.yaml, Zeile 4: actions/setup-node@v4 ist verschiebbar',
+      'neu.yaml, Zeile 4: actions/setup-node@v4 ist kein voller Commit-SHA',
+    ]);
+  } finally {
+    rmSync(ordner, { recursive: true, force: true });
+  }
 });
