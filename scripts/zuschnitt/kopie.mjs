@@ -52,8 +52,8 @@ function pruefsumme(pfad) {
   return summe(stat.mode & 0o100 ? 'ausfuehrbar' : 'datei', readFileSync(pfad));
 }
 
-/** Alle Dateien des Ordners mit Prüfsumme, nach Pfad sortiert, ohne Kennung und `.git` der Wurzel. */
-function bestand(wurzel) {
+/** Alle Dateien und Verweise des Ordners, nach Pfad sortiert, ohne Kennung und `.git` der Wurzel. */
+export function dateienListen(wurzel) {
   const pfade = [];
   const sammeln = (ordner) => {
     for (const eintrag of readdirSync(join(wurzel, ordner), { withFileTypes: true })) {
@@ -64,8 +64,10 @@ function bestand(wurzel) {
     }
   };
   sammeln('');
-  return pfade.sort().map((pfad) => ({ pfad, pruefsumme: pruefsumme(join(wurzel, pfad)) }));
+  return pfade.sort();
 }
+
+const bestand = (wurzel) => dateienListen(wurzel).map((pfad) => ({ pfad, pruefsumme: pruefsumme(join(wurzel, pfad)) }));
 
 /**
  * Lehnt ab, wenn die Kopie nicht genau die Dateien des Commits enthält. Ursachen: `export-ignore`,
