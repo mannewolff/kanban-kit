@@ -1,0 +1,21 @@
+{
+  "zeit": "2027-01-02T06:37:38.694Z",
+  "takt": 10,
+  "zustand": "bereit",
+  "karteInArbeit": null,
+  "zuletztAbgeschlossen": {
+    "nummer": "2549",
+    "titel": "Zuschnitt: Auswertung des Probestücks GitLab",
+    "ergebnis": "gescheitertFreigeben",
+    "zeit": "2027-01-01T20:55:16Z"
+  },
+  "kartenpruefung": {
+    "nummer": "2533",
+    "ergebnis": "gruen",
+    "zeit": "2027-01-01T21:47:58.580Z"
+  },
+  "warten": null,
+  "projekte": [
+    "kanban-kit"
+  ]
+}
